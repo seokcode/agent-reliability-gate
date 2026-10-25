@@ -1,0 +1,15 @@
+# ARG Web(PWA) 이미지. API 주소는 빌드 시점에 고정한다(브라우저가 직접 호출하는 ARG API 의 공개 주소).
+#   docker build -f deploy/docker/Dockerfile.web --build-arg VITE_ARG_API_URL=http://127.0.0.1:8000 -t arg-web:dev .
+FROM node:24-slim AS build
+WORKDIR /w
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+ARG VITE_ARG_API_URL=
+ENV VITE_ARG_API_URL=${VITE_ARG_API_URL}
+RUN npm run build
+
+FROM nginxinc/nginx-unprivileged:1.29-alpine
+COPY deploy/docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /w/dist /usr/share/nginx/html
+EXPOSE 8080
