@@ -12,6 +12,7 @@ class Settings:
     dev_token: str | None = None            # ARG_DEV_TOKEN
     cors_origins: tuple[str, ...] = ()      # ARG_CORS_ORIGINS(쉼표 구분). 같은 출처 배포면 비워 둔다
     executor: str = "noop"                  # ARG_EXECUTOR: noop | local | k8s
+    run_timeout_seconds: int = 3600         # ARG_RUN_TIMEOUT_SECONDS: running 이 이 시간을 넘으면 timed_out
 
     @staticmethod
     def from_env() -> "Settings":
@@ -22,4 +23,5 @@ class Settings:
             dev_token=os.environ.get("ARG_DEV_TOKEN") or None,
             cors_origins=origins,
             executor=os.environ.get("ARG_EXECUTOR", "noop"),
+            run_timeout_seconds=int(os.environ.get("ARG_RUN_TIMEOUT_SECONDS", "3600")),
         )

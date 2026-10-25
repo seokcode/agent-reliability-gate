@@ -30,7 +30,7 @@ class FakeExecutor:
     name = "local"
 
     def __init__(self):
-        self.submitted, self.cancelled, self.fail = [], [], False
+        self.submitted, self.cancelled, self.fail, self.state = [], [], False, "running"
 
     def submit(self, req):
         if self.fail:
@@ -41,6 +41,9 @@ class FakeExecutor:
     def cancel(self, job):
         self.cancelled.append(job)
         return True
+
+    def status(self, job):
+        return self.state
 
 
 def _auth(tmp_path):

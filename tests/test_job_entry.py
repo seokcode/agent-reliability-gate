@@ -1,0 +1,108 @@
+"""평가 Job 진입점 시험: 데이터셋 지문 검증, 업로드 본문, 실패 처리, 비밀값 가리기. 모델 호출은 하지 않는다(cmd_run 을 대체)."""
+import json
+import pathlib
+
+import pytest
+
+from arg import common as ac
+from arg import job_entry as je
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CASES = ROOT / "data" / "ci" / "ci_failure_cases.jsonl"
+FX = ROOT / "tests" / "fixtures"
+
+
+@pytest.fixture
+def digest():
+    return ac.cases_digest(CASES)
+
+
+def test_fetch_dataset_accepts_matching_digest_and_rejects_mismatch(tmp_path, digest):
+    got = je.fetch_dataset(str(CASES), tmp_path, digest)
+    assert got.read_bytes() == CASES.read_bytes()
+    with pytest.raises(je.JobError, match="지문이 승인된 값과 다르다"):
+        je.fetch_dataset(CASES.as_uri(), tmp_path, "0000deadbeef0000")          # 승인되지 않은 내용으로는 평가하지 않는다
+
+
+def test_fetch_dataset_rejects_bad_sources(tmp_path, digest):
+    with pytest.raises(je.JobError, match="허용하지 않는"):
+        je.fetch_dataset("ftp://example.invalid/x.jsonl", tmp_path, digest)
+    with pytest.raises(je.JobError, match="허용하지 않는"):
+        je.fetch_dataset("http://example.invalid/x.jsonl", tmp_path, digest)     # 평문 http 는 받지 않는다
+    with pytest.raises(je.JobError, match="찾을 수 없다"):
+        je.fetch_dataset(str(tmp_path / "missing.jsonl"), tmp_path, digest)
+    with pytest.raises(je.JobError, match="비어"):
+        je.fetch_dataset("", tmp_path, digest)
+    broken = tmp_path / "broken.jsonl"
+    broken.write_text("not json\n", encoding="utf-8")
+    with pytest.raises(je.JobError, match="읽을 수 없다"):
+        je.fetch_dataset(str(broken), tmp_path, digest)
+
+
+def test_redact_hides_secrets():
+    assert je.redact("키 sk-abcdef123456 가 노출", ["sk-abcdef123456", ""]) == "키 *** 가 노출"
+    assert je.redact("짧은 값 abc", ["abc"]) == "짧은 값 abc"      # 6자 미만은 오탐 방지로 건드리지 않는다
+
+
+class Capture:
+    def __init__(self, code=200):
+        self.bodies, self.code = [], code
+
+    def __call__(self, api_url, token, project, run_id, body, timeout=60):
+        self.bodies.append((api_url, token, project, run_id, body))
+        return self.code
+
+
+def _env(monkeypatch, tmp_path, digest, **over):
+    base = {"ARG_RUN_ID": "run-1", "ARG_PROJECT": "p1", "ARG_API_URL": "http://api.invalid", "ARG_API_TOKEN": "job-token-123456",
+            "ARG_MODEL": "solar-mini4", "ARG_PROMPT_ID": "ci_full", "ARG_DATASET_URI": str(CASES), "ARG_DATASET_DIGEST": digest,
+            "ARG_OUT_DIR": str(tmp_path / "out")}
+    base.update(over)
+    for k, v in base.items():
+        monkeypatch.setenv(k, v)
+
+
+def test_job_success_uploads_result(monkeypatch, tmp_path, digest):
+    _env(monkeypatch, tmp_path, digest)
+    cap = Capture()
+    monkeypatch.setattr(je, "upload", cap)
+    from arg import cli
+
+    def fake_cmd_run(ns):            # 모델 호출 없이 결과 파일만 만든다
+        pathlib.Path(ns.out).write_text((FX / "base.json").read_text(encoding="utf-8"), encoding="utf-8")
+        assert ns.judge == "none" and ns.cases.endswith("cases.jsonl") and ns.run_id == "run-1"
+
+    monkeypatch.setattr(cli, "cmd_run", fake_cmd_run)
+    assert je.main([]) == 0
+    _, token, project, run_id, body = cap.bodies[0]
+    assert (token, project, run_id) == ("job-token-123456", "p1", "run-1")
+    assert body["status"] == "succeeded" and body["result"]["run"] and body["artifact_uri"].startswith("file:")
+
+
+def test_job_failure_paths_upload_failed_without_secrets(monkeypatch, tmp_path, digest):
+    _env(monkeypatch, tmp_path, digest, ARG_DATASET_DIGEST="ffffffffffffffff")       # 지문 불일치
+    cap = Capture()
+    monkeypatch.setattr(je, "upload", cap)
+    assert je.main([]) == 1
+    assert cap.bodies[0][4]["status"] == "failed" and "지문" in cap.bodies[0][4]["error"]
+    # 평가 중 예외: 메시지에 토큰이 섞여 있어도 가려진다
+    _env(monkeypatch, tmp_path, digest)
+    from arg import cli
+
+    def boom(ns):
+        raise RuntimeError("호출 실패 job-token-123456 가 응답에 포함됨")
+
+    monkeypatch.setattr(cli, "cmd_run", boom)
+    cap2 = Capture()
+    monkeypatch.setattr(je, "upload", cap2)
+    assert je.main([]) == 1
+    err = cap2.bodies[0][4]["error"]
+    assert "job-token-123456" not in err and "***" in err and "RuntimeError" in err
+
+
+def test_job_upload_failure_returns_2_and_missing_config(monkeypatch, tmp_path, digest, capsys):
+    _env(monkeypatch, tmp_path, digest, ARG_DATASET_DIGEST="ffffffffffffffff")
+    monkeypatch.setattr(je, "upload", Capture(code=503))
+    assert je.main([]) == 2                                                        # API 에 사유조차 못 올렸다
+    monkeypatch.delenv("ARG_API_TOKEN")
+    assert je.main([]) == 2 and "ARG_API_TOKEN" in capsys.readouterr().err

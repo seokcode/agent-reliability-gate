@@ -196,42 +196,110 @@ def approve_thresholds(policy_id: str, body: ApprovalIn, ctx: Ctx = Depends(proj
 
 
 # ----------------------------------------------------------------------------- 평가 실행
+def _aware(t: dt.datetime | None) -> dt.datetime | None:
+    return t if t is None or t.tzinfo else t.replace(tzinfo=dt.timezone.utc)      # SQLite 는 시간대 정보를 잃는다
+
+
+def reconcile(db: Session, run: EvaluationRun, executor, timeout_seconds: int) -> bool:
+    """실행 상태를 실제와 맞춘다. 바뀌면 True.
+    - 실행기가 '결과 없이 끝났다'고 하면 failed (결과는 Job 이 API 로 올리므로, 끝났는데 결과가 없으면 실패다)
+    - running 이 timeout 을 넘으면 실행기에 취소를 요청하고 timed_out"""
+    if run.status != RunStatus.running:
+        return False
+    if run.job_name:
+        try:
+            st = executor.status(run.job_name)
+        except Exception:
+            st = "unknown"
+        if st in ("failed", "succeeded"):
+            run.status, run.finished_at = RunStatus.failed, _now()
+            run.error = f"실행기가 결과를 올리지 않고 종료했다(상태: {st})"
+            audit.record(db, "system", "run.reconcile_failed", "run", run.id, run.project_id, {"executor_status": st})
+            return True
+    started = _aware(run.started_at) or _aware(run.created_at)
+    if started and (_now() - started).total_seconds() > timeout_seconds:
+        if run.job_name:
+            try:
+                executor.cancel(run.job_name)
+            except Exception:
+                pass
+        run.status, run.finished_at, run.error = RunStatus.timed_out, _now(), f"시간 초과({timeout_seconds}초)로 중단했다"
+        audit.record(db, "system", "run.timed_out", "run", run.id, run.project_id, {"timeout_seconds": timeout_seconds})
+        return True
+    return False
+
+
+def _reconcile_all(ctx: Ctx, request: Request, runs) -> None:
+    changed = False
+    for r in runs:
+        changed |= reconcile(ctx.db, r, request.app.state.executor, request.app.state.settings.run_timeout_seconds)
+    if changed:
+        ctx.db.commit()
+
+
 @router.get("/projects/{slug}/runs", tags=["runs"])
-def list_runs(limit: int = 50, offset: int = 0, ctx: Ctx = Depends(project_access(Role.viewer))):
+def list_runs(request: Request, limit: int = 50, offset: int = 0, ctx: Ctx = Depends(project_access(Role.viewer))):
     q = select(EvaluationRun).where(EvaluationRun.project_id == ctx.project.id).order_by(EvaluationRun.created_at.desc()).limit(min(limit, 200)).offset(offset)
-    return [run_out(r) for r in ctx.db.scalars(q)]
+    runs = list(ctx.db.scalars(q))
+    _reconcile_all(ctx, request, runs)
+    return [run_out(r) for r in runs]
 
 
 @router.get("/projects/{slug}/runs/{run_id}", tags=["runs"])
-def get_run(run_id: str, include_result: bool = False, ctx: Ctx = Depends(project_access(Role.viewer))):
-    return run_out(_get(ctx.db, EvaluationRun, _uuid(run_id, "run_id"), ctx.project, "실행"), with_result=include_result)
+def get_run(run_id: str, request: Request, include_result: bool = False, ctx: Ctx = Depends(project_access(Role.viewer))):
+    run = _get(ctx.db, EvaluationRun, _uuid(run_id, "run_id"), ctx.project, "실행")
+    _reconcile_all(ctx, request, [run])
+    return run_out(run, with_result=include_result)
+
+
+def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, model: str, prompt_id: str, repeats: int, judge: str | None,
+               action: str, extra: dict | None = None) -> tuple[EvaluationRun, list[str]]:
+    """실행 레코드를 만들고 실행기에 넘긴다(제출·재시도 공용). 실행기 오류는 요청을 실패시키지 않고 레코드에 남긴다."""
+    warnings = []
+    gw = request.app.state.model_gateway
+    if gw.configured and not gw.price_registered(model):
+        warnings.append(f"모델 {model} 의 가격이 등록되어 있지 않아 비용이 '미측정'으로 기록된다")
+    ex = request.app.state.executor
+    run = EvaluationRun(project_id=ctx.project.id, dataset_id=ds.id, policy_id=policy_id, ref=RunRef(ref), model=model,
+                        prompt_id=prompt_id, repeats=repeats, judge=judge, status=RunStatus.queued,
+                        executor=Executor(ex.name) if ex.name in {e.value for e in Executor} else Executor.ci, requested_by=ctx.principal.subject)
+    ctx.db.add(run)
+    ctx.db.flush()
+    try:
+        run.job_name = ex.submit(RunRequest(run_id=str(run.id), project_slug=ctx.project.slug, ref=ref, model=model, prompt_id=prompt_id,
+                                            repeats=repeats, judge=judge, dataset_name=ds.name, dataset_version=ds.version,
+                                            dataset_digest=ds.digest, dataset_source_uri=ds.source_uri))
+        if ex.name != "noop":
+            run.status, run.started_at = RunStatus.running, _now()
+    except Exception as e:   # 내부 오류 문자열은 길이만 제한한다
+        run.status, run.error, run.finished_at = RunStatus.failed, f"실행기 오류: {type(e).__name__}: {str(e)[:300]}", _now()
+    audit.record(ctx.db, ctx.principal.subject, action, "run", run.id, ctx.project.id,
+                 {"model": model, "prompt_id": prompt_id, "repeats": repeats, "dataset": ds.digest, **(extra or {})})
+    return run, warnings
 
 
 @router.post("/projects/{slug}/runs", status_code=202, tags=["runs"])
 def submit_run(body: RunIn, request: Request, ctx: Ctx = Depends(project_access(Role.evaluator))):
     ds = _get(ctx.db, Dataset, _uuid(body.dataset_id, "dataset_id"), ctx.project, "데이터셋")
     pid = _get(ctx.db, Policy, _uuid(body.policy_id, "policy_id"), ctx.project, "정책").id if body.policy_id else None
-    warnings = []
-    gw = request.app.state.model_gateway
-    if gw.configured and not gw.price_registered(body.model):
-        warnings.append(f"모델 {body.model} 의 가격이 등록되어 있지 않아 비용이 '미측정'으로 기록된다")
-    ex = request.app.state.executor
-    run = EvaluationRun(project_id=ctx.project.id, dataset_id=ds.id, policy_id=pid, ref=RunRef(body.ref), model=body.model,
-                        prompt_id=body.prompt_id, repeats=body.repeats, judge=body.judge, status=RunStatus.queued,
-                        executor=Executor(ex.name) if ex.name in {e.value for e in Executor} else Executor.ci, requested_by=ctx.principal.subject)
-    ctx.db.add(run)
-    ctx.db.flush()
-    try:
-        run.job_name = ex.submit(RunRequest(str(run.id), ctx.project.slug, body.ref, body.model, body.prompt_id, body.repeats, body.judge,
-                                            ds.name, ds.version, ds.source_uri))
-        if ex.name != "noop":
-            run.status, run.started_at = RunStatus.running, _now()
-    except Exception as e:   # 실행기 오류는 요청 전체를 실패시키지 않고 실행 레코드에 남긴다(내부 오류 문자열은 길이만 제한)
-        run.status, run.error, run.finished_at = RunStatus.failed, f"실행기 오류: {type(e).__name__}: {str(e)[:300]}", _now()
-    audit.record(ctx.db, ctx.principal.subject, "run.submit", "run", run.id, ctx.project.id,
-                 {"model": body.model, "prompt_id": body.prompt_id, "repeats": body.repeats, "dataset": ds.digest})
+    run, warnings = _start_run(ctx, request, ds, pid, body.ref, body.model, body.prompt_id, body.repeats, body.judge, "run.submit")
     ctx.db.commit()
     return {**run_out(run), "warnings": warnings}
+
+
+@router.post("/projects/{slug}/runs/{run_id}/retry", status_code=202, tags=["runs"])
+def retry_run(run_id: str, request: Request, ctx: Ctx = Depends(project_access(Role.evaluator))):
+    """실패·시간 초과·취소된 실행을 같은 설정으로 새 실행으로 다시 시작한다(원래 실행 레코드는 그대로 남는다)."""
+    old = _get(ctx.db, EvaluationRun, _uuid(run_id, "run_id"), ctx.project, "실행")
+    if old.status not in (RunStatus.failed, RunStatus.timed_out, RunStatus.cancelled):
+        raise HTTPException(409, f"재시도는 failed/timed_out/cancelled 실행에만 쓸 수 있다(현재 {old.status.value})")
+    ds = ctx.db.get(Dataset, old.dataset_id) if old.dataset_id else None
+    if ds is None:
+        raise HTTPException(409, "원래 데이터셋을 찾을 수 없어 재시도할 수 없다")
+    run, warnings = _start_run(ctx, request, ds, old.policy_id, old.ref.value, old.model, old.prompt_id, old.repeats, old.judge,
+                               "run.retry", {"retry_of": str(old.id)})
+    ctx.db.commit()
+    return {**run_out(run), "warnings": warnings, "retry_of": str(old.id)}
 
 
 @router.post("/projects/{slug}/runs/{run_id}/cancel", tags=["runs"])
@@ -255,7 +323,7 @@ def upload_result(run_id: str, body: RunResultIn, ctx: Ctx = Depends(project_acc
     """CI 또는 일회성 Job 이 결과를 올린다. 형식이 틀리면 실행을 failed 로 기록하고 422 를 돌려준다(결과 형식 오류는 항상 차단)."""
     from ..adapter import validate
     run = _get(ctx.db, EvaluationRun, _uuid(run_id, "run_id"), ctx.project, "실행")
-    if run.status in {RunStatus.cancelled, RunStatus.succeeded}:
+    if run.status in {RunStatus.cancelled, RunStatus.succeeded, RunStatus.timed_out}:
         raise HTTPException(409, f"이미 {run.status.value} 상태라 결과를 받을 수 없다")
     if body.status == "failed":
         run.status, run.error, run.finished_at = RunStatus.failed, (body.error or "평가 실행 실패")[:2000], _now()
