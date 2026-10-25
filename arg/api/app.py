@@ -3,7 +3,8 @@
 브라우저는 이 API 만 호출한다. LiteLLM·Langfuse·DB 주소와 키는 서버 쪽에서만 읽고 응답에 싣지 않는다."""
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
@@ -15,6 +16,7 @@ from ..executor import Executor, NoopExecutor
 from .auth import AuthBackend, TokenFileBackend
 from .routes import router
 from .settings import Settings
+from .telemetry import Telemetry, TelemetryMiddleware, setup_logging, tracer_provider_from_env
 
 
 def _executor(name: str) -> Executor:
@@ -25,7 +27,7 @@ def _executor(name: str) -> Executor:
 
 
 def create_app(settings: Settings | None = None, session_factory: sessionmaker[Session] | None = None, auth: AuthBackend | None = None,
-               executor: Executor | None = None, model_gateway=None, trace_store=None) -> FastAPI:
+               executor: Executor | None = None, model_gateway=None, trace_store=None, telemetry: Telemetry | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     app = FastAPI(title="ARG API", version="0.1.0", docs_url="/docs", openapi_url="/openapi.json")
     app.state.settings = settings
@@ -37,7 +39,18 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST"],
                            allow_headers=["Authorization", "Content-Type"], allow_credentials=False)
+    setup_logging()
+    app.state.telemetry = telemetry or Telemetry(tracer_provider=tracer_provider_from_env())
+    app.add_middleware(TelemetryMiddleware, telemetry=app.state.telemetry)     # 마지막에 추가 = 가장 바깥(CORS 거절 응답도 센다)
     app.include_router(router)
+
+    @app.get("/metrics", tags=["meta"], include_in_schema=False)
+    def metrics(request: Request):
+        t = request.app.state.telemetry
+        if not t.authorized(request.headers.get("authorization", "")):
+            return JSONResponse({"detail": "인증이 필요하다"}, status_code=401)
+        body, ctype = t.exposition()
+        return Response(body, media_type=ctype)
 
     @app.get("/healthz", tags=["meta"])
     def healthz():
@@ -45,7 +58,6 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
 
     @app.get("/readyz", tags=["meta"])
     def readyz():
-        from fastapi.responses import JSONResponse
         try:
             with app.state.session_factory() as db:
                 db.execute(text("select 1"))

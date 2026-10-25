@@ -9,7 +9,7 @@ from arg.db.session import database_url
 
 config = context.config
 if config.config_file_name:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)   # 같은 프로세스의 ARG 로거를 끄지 않는다
 target_metadata = Base.metadata
 
 

@@ -200,6 +200,15 @@ def _aware(t: dt.datetime | None) -> dt.datetime | None:
     return t if t is None or t.tzinfo else t.replace(tzinfo=dt.timezone.utc)      # SQLite 는 시간대 정보를 잃는다
 
 
+def observe_run(request: Request, run: EvaluationRun) -> None:
+    """끝난 실행을 metrics 에 센다(상태 enum 과 소요 시간만; 모델·프롬프트·사용자는 라벨로 쓰지 않는다)."""
+    t = getattr(request.app.state, "telemetry", None)
+    if t is None:
+        return
+    st, fin = _aware(run.started_at) or _aware(run.created_at), _aware(run.finished_at)
+    t.run_done(run.status.value, (fin - st).total_seconds() if st and fin else None)
+
+
 def reconcile(db: Session, run: EvaluationRun, executor, timeout_seconds: int) -> bool:
     """실행 상태를 실제와 맞춘다. 바뀌면 True.
     - 실행기가 '결과 없이 끝났다'고 하면 failed (결과는 Job 이 API 로 올리므로, 끝났는데 결과가 없으면 실패다)
@@ -231,10 +240,15 @@ def reconcile(db: Session, run: EvaluationRun, executor, timeout_seconds: int) -
 
 def _reconcile_all(ctx: Ctx, request: Request, runs) -> None:
     changed = False
+    done = []
     for r in runs:
-        changed |= reconcile(ctx.db, r, request.app.state.executor, request.app.state.settings.run_timeout_seconds)
+        if reconcile(ctx.db, r, request.app.state.executor, request.app.state.settings.run_timeout_seconds):
+            changed = True
+            done.append(r)
     if changed:
         ctx.db.commit()
+        for r in done:
+            observe_run(request, r)
 
 
 @router.get("/projects/{slug}/runs", tags=["runs"])
@@ -273,6 +287,7 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
             run.status, run.started_at = RunStatus.running, _now()
     except Exception as e:   # 내부 오류 문자열은 길이만 제한한다
         run.status, run.error, run.finished_at = RunStatus.failed, f"실행기 오류: {type(e).__name__}: {str(e)[:300]}", _now()
+        observe_run(request, run)
     audit.record(ctx.db, ctx.principal.subject, action, "run", run.id, ctx.project.id,
                  {"model": model, "prompt_id": prompt_id, "repeats": repeats, "dataset": ds.digest, **(extra or {})})
     return run, warnings
@@ -315,11 +330,12 @@ def cancel_run(run_id: str, request: Request, ctx: Ctx = Depends(project_access(
     run.status, run.finished_at = RunStatus.cancelled, _now()
     audit.record(ctx.db, ctx.principal.subject, "run.cancel", "run", run.id, ctx.project.id)
     ctx.db.commit()
+    observe_run(request, run)
     return run_out(run)
 
 
 @router.post("/projects/{slug}/runs/{run_id}/result", tags=["runs"])
-def upload_result(run_id: str, body: RunResultIn, ctx: Ctx = Depends(project_access(Role.evaluator))):
+def upload_result(run_id: str, body: RunResultIn, request: Request, ctx: Ctx = Depends(project_access(Role.evaluator))):
     """CI 또는 일회성 Job 이 결과를 올린다. 형식이 틀리면 실행을 failed 로 기록하고 422 를 돌려준다(결과 형식 오류는 항상 차단)."""
     from ..adapter import validate
     run = _get(ctx.db, EvaluationRun, _uuid(run_id, "run_id"), ctx.project, "실행")
@@ -329,6 +345,7 @@ def upload_result(run_id: str, body: RunResultIn, ctx: Ctx = Depends(project_acc
         run.status, run.error, run.finished_at = RunStatus.failed, (body.error or "평가 실행 실패")[:2000], _now()
         audit.record(ctx.db, ctx.principal.subject, "run.result_failed", "run", run.id, ctx.project.id, {"error": (body.error or "")[:200]})
         ctx.db.commit()
+        observe_run(request, run)
         return run_out(run)
     if not body.result:
         raise HTTPException(422, "status=succeeded 에는 result 가 필요하다")
@@ -338,11 +355,13 @@ def upload_result(run_id: str, body: RunResultIn, ctx: Ctx = Depends(project_acc
         run.status, run.error, run.finished_at = RunStatus.failed, f"결과 형식 오류: {str(e)[:300]}", _now()
         audit.record(ctx.db, ctx.principal.subject, "run.result_invalid", "run", run.id, ctx.project.id)
         ctx.db.commit()
+        observe_run(request, run)
         raise HTTPException(422, "결과가 arg-result 스키마에 맞지 않아 실행을 실패로 기록했다")
     run.result_summary = slim(body.result)
     run.status, run.artifact_uri, run.finished_at, run.error = RunStatus.succeeded, body.artifact_uri, _now(), None
     audit.record(ctx.db, ctx.principal.subject, "run.result", "run", run.id, ctx.project.id, {"cases": len(body.result.get("cases", []))})
     ctx.db.commit()
+    observe_run(request, run)
     return run_out(run)
 
 
@@ -392,7 +411,7 @@ def _effective_policy(ctx: Ctx, policy_row: Policy, comparison: Comparison) -> p
 
 
 @router.post("/projects/{slug}/comparisons/{comparison_id}/decision", status_code=201, tags=["decisions"])
-def create_decision(comparison_id: str, body: DecisionIn, ctx: Ctx = Depends(project_access(Role.evaluator))):
+def create_decision(comparison_id: str, body: DecisionIn, request: Request, ctx: Ctx = Depends(project_access(Role.evaluator))):
     c = _comparison(ctx, comparison_id)
     pr = _get(ctx.db, Policy, _uuid(body.policy_id, "policy_id"), ctx.project, "정책")
     out = pol.decide(c.result, _effective_policy(ctx, pr, c))
@@ -401,6 +420,8 @@ def create_decision(comparison_id: str, body: DecisionIn, ctx: Ctx = Depends(pro
     ctx.db.flush()
     audit.record(ctx.db, ctx.principal.subject, "decision.create", "decision", d.id, ctx.project.id, {"decision": out["decision"], "comparison": str(c.id)})
     ctx.db.commit()
+    if getattr(request.app.state, "telemetry", None) is not None:
+        request.app.state.telemetry.decision(out["decision"])
     return {**decision_out(d), "exit_code": out["exit_code"], "approved": out["approved"]}
 
 
