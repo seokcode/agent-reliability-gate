@@ -1,7 +1,7 @@
 # ARG 제품(Web/API/DB/Monitoring) 구현 계획 — 2026-10-25
 
 > **독자**: ARG 제품 개발 담당자와 구현자. 복잡도에 따라 Claude Bedrock Haiku/Sonnet/Opus를 사용하고, 인프라 운영 검토는 Kiro opsfield에 맡긴다. Codex가 저장소 근거 확인과 최종 검증을 책임진다.
-> **근거**: 사용자가 정한 ARG 인프라 경계(Web/API/DB/Monitoring)와 로컬·Zadara 배포 목표, 현재 작업공간의 설계 문서와 Zadara 배포 상태를 대조했다. 저장소에는 README와 이 기획서만 추적되며 제품 구현은 없다. 2026-10-25 Zadara에 빈 단일 노드 K3s baseline을 배포·확인했지만 ARG workload는 배포하지 않았다.
+> **근거**: 사용자가 정한 ARG 인프라 경계(Web/API/DB/Monitoring)와 로컬·Zadara 배포 목표, 현재 작업공간의 설계 문서와 Zadara 배포 상태를 대조했다. 저장소에는 README·이 기획서·GHCR 안내만 추적되며 ARG 제품 구현은 없다. 2026-10-25 Zadara에 단일 노드 K3s와 PostgreSQL 기반 DB를 배포하고 Upstage Solar 연결 smoke를 확인했지만 ARG Web/API와 제품 schema는 아직 구현되지 않았다.
 > **역할**: 제품 개발 담당 = ARG Web/API, DB 스키마, 평가 Job, 정책 게이트. 인프라 담당 = 로컬 개발자 소유 Kubernetes와 Zadara Kubernetes에 공통 배포하는 Kubernetes/Helm 경로, 저장소·모니터링 연동, 백업·복구 검증.
 
 ## 1. 아키텍처가 요구하는 것 vs 지금 코드 (실행확인·문서확인 구분)
@@ -12,10 +12,12 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 |---|---|---|---|---|
 | **ARG Web** | 자체 frontend. 브라우저는 ARG API만 호출하고 upstream OSS나 DB에 직접 연결하지 않음 | P6 | 현재 저장소에 Web source/build가 없음. 첨부 자료의 React+Vite 언급은 구현 저장소에서 재확인 필요 | 구현 범위: UI/API 연동과 빌드 산출물 |
 | **ARG API** | 인증/RBAC, orchestration, 비교·정책 게이트, 허용 목록에 든 LiteLLM·Langfuse 기능 adapter, DeepEval CI release gate와 일회성 평가 실행 | P2–P4 | 현재 추적되는 것은 합성 fixture 평가 gate이며 제품 API·upstream adapter는 없음 | 구현 범위: API·adapter·blocking gate·실행 경계 |
-| **ARG DB** | ARG 소유 PostgreSQL 기본 저장소와 큰 평가 산출물용 선택 artifact/object storage. 프로젝트·멤버·데이터셋·정책·실행·비교·결정·감사 메타데이터 | P1 | 현재 제품 schema·migration·PostgreSQL workload는 배포되지 않음 | 구현 범위: 자체 PostgreSQL schema와 migration |
+| **ARG DB** | ARG 소유 PostgreSQL 기본 저장소와 큰 평가 산출물용 선택 artifact/object storage. 프로젝트·멤버·데이터셋·정책·실행·비교·결정·감사 메타데이터 | P1 | Zadara `arg-data` namespace에 PostgreSQL 17.11과 30 GiB PVC를 배포·접속 검증. 제품 schema·migration은 아직 없음 | 구현 범위: 자체 PostgreSQL schema와 migration |
 | **Monitoring** | ARG·Kubernetes·PostgreSQL telemetry. 기존 Grafana/OTel 수집기 연동을 기본 경로로 제공하고, 선택형 자체 모니터링은 Grafana + Alloy + Prometheus + Loki + Tempo와 사전 구성 datasource·dashboard·기본 alert를 제공. Mimir는 장기·다중 클러스터 저장이 필요할 때만 선택 | P5 | 현재 ARG instrumentation/collector 연동 workload는 배포되지 않음 | 구현 범위: 앱·Kubernetes·DB telemetry와 Grafana 연동 |
 
-**실제 배포 baseline (2026-10-25)**: Zadara zCompute에 Ubuntu 22.04 단일 VM과 K3s `v1.35.9+k3s1`를 배포했다. 기존 확인에서 Node `Ready`와 기본 kube-system 파드를 확인했다. 운영자용 bastion `z2.medium`도 별도 VM으로 배포했고 SSH hardening과 접속을 검증했다. 운영자 단일 `/32`에서 bastion TCP 443만 허용하고, bastion에서 기존 K3s API TCP 6443으로 연결됨을 확인했다. K3s API는 외부 공개하지 않는다. 다만 현재 workstation에는 기존 K3s 노드의 client credential/kubeconfig가 없어 kubectl 세션은 확인되지 않았다. 두 VM의 root volume은 제공자 조회상 at-rest encryption이 꺼져 있고, K3s 노드의 기본 StorageClass는 `local-path`다. ARG namespace, Web/API, PostgreSQL, DeepEval Job, Monitoring workload는 배포하지 않았다. 따라서 제품 profile 상태와 실제 cluster 상태를 별도로 표시한다.
+**실제 배포 baseline (2026-10-25)**: Zadara zCompute의 Ubuntu 22.04 `z2.large` 단일 노드에 K3s `v1.35.9+k3s1`를 설치했다. 운영자용 `z2.medium` bastion은 승인된 운영자 `/32`에서 TCP 443만 허용하고, K3s API TCP 6443은 bastion 사설 IP `/32`에서만 허용한다. bastion 경유 kubectl 접근과 `arg-data`의 PostgreSQL 17.11·30 GiB PVC를 검증했다. PVC는 전용 80 GiB block volume을 `/var/lib/rancher/k3s/storage`에 mount한 뒤 K3s `local-path`를 사용한다. DB는 ClusterIP와 namespace 범위 NetworkPolicy로 제한하며 계정은 SCRAM 인증과 Kubernetes Secret을 사용한다. K3s Secret encryption은 `Enabled` 상태다. `arg-system/upstage-api-key` Secret을 사용한 파드에서 `solar-mini4` Chat Completions API가 HTTP 200을 반환했다. 이는 외부 모델 연결 확인이며 ARG API 통합은 아니다.
+
+Zadara native built-in `gp2` Volume Type 설정은 encryption 활성 상태를 보고한다. zCompute EC2-compatible `Encrypted` 필드는 `false`라 결과가 일치하지 않으며, provider-managed key custody와 고객별 키 통제는 확인되지 않았다. 이 구성을 고객 관리형 키 암호화로 표현하지 않는다. PostgreSQL image는 digest와 Sigstore 서명을 검증했지만 linux/amd64 Docker Scout 검사에서 `0 Critical / 3 High`가 확인됐고 Debian Trixie 수정 패키지는 아직 없다. 단일 노드라 HA가 없고 database backup/restore rehearsal도 미실행이다. ARG Web/API, 제품 DB schema/migration, DeepEval release gate, ARG telemetry와 Grafana는 배포되지 않았으므로 ARG 제품 profile은 `Planned`, 인프라·DB·Solar smoke는 `Preview`로 따로 표시한다.
 
 **공통 제공 작업**: P7은 Local/Zadara Kubernetes 배포 계약, P8은 E2E·공개 준비다. 둘은 다섯 번째/여섯 번째 제품 기능이 아니라 네 기능을 제공하고 검증하는 공통 작업이다. “로컬·클라우드 100% 지원”은 목표로 삼되, 지원 OS·필수 외부 의존성·기능별 E2E 통과 전에는 보장 문구로 쓰지 않는다.
 
@@ -39,7 +41,7 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 | 배포 프로파일 | 기본 제공 | 외부 전제 | 상태와 완료 기준 |
 |---|---|---|---|
 | **Local Kubernetes** | ARG Web + ARG API + 자체 PostgreSQL + 평가 Job. Grafana는 선택 | 개발자가 준비한 Kubernetes cluster/context와 image registry 접근. 모델 평가는 로컬 추론 endpoint 또는 사용자가 설정한 외부 endpoint 필요 | **제품은 Planned**. 개발자 소유 K8s에 설치부터 동일 핵심 E2E까지 검증. 현재 OrbStack은 별도 개발 cluster이며 ARG 제품 배포 증거가 아님 |
-| **Zadara (첫 클라우드)** | Local과 같은 ARG image digest·DB schema/API를 Zadara K3s에 배포 | 검증된 계정·site/project·zone·quota·CIDR·암호화 저장소·접근 조건. 값을 공통 기본값으로 가정하지 않음 | **클러스터 baseline Preview; ARG 제품은 Planned**. 단일 K3s 노드는 배포·smoke 확인. ARG workload·PVC·E2E·복구는 미검증이며 HA/운영 보장은 별도 |
+| **Zadara (첫 클라우드)** | Local과 같은 ARG image digest·DB schema/API를 Zadara K3s에 배포 | 검증된 계정·site/project·zone·quota·CIDR·저장소·접근 조건. 값을 공통 기본값으로 가정하지 않음 | **인프라·PostgreSQL·Solar 연결 Preview; ARG 제품은 Planned**. DB 접속과 PVC는 확인했지만 제품 workload·backup/restore·E2E는 미검증이며 HA/운영 보장은 별도 |
 | **AWS/GCP** | 이후 provider adapter | 대상 계정/네트워크별 별도 입력 | **Planned**. 해당 프로파일 conformance suite 전까지 지원 완료로 표시하지 않음 |
 
 로컬 개발자는 보유한 Kubernetes 구현(예: OrbStack Kubernetes, kind, k3d 또는 Minikube)을 선택해 cluster/context를 준비한다. ARG는 로컬에서도 Docker Compose로 실행하지 않는다. 개발자가 cluster를 준비한 뒤 제품 설치 도구가 namespace·workload·Secret 참조·PVC를 Kubernetes API에 적용하는 것을 목표로 한다.
@@ -113,11 +115,11 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 - Web/API/eval-job OCI 이미지를 비루트 사용자와 고정 dependency로 빌드하고 ARG PostgreSQL chart/manifests를 제공한다. 로컬과 클라우드의 유일한 workload 배포 기준은 Kubernetes다.
 - 개발자가 준비한 로컬 Kubernetes와 Zadara K3s에 동일 digest의 ARG 이미지·DB·health checks를 Helm/chart 또는 고정 manifest 계약으로 설치한다. 이후 단일 install 명령을 제공하되 기존 cluster, registry 접근, target network/quota 준비를 자동으로 가정하지 않는다. ARG DB는 Kubernetes PVC를 사용하는 기본 구성이다.
 - 배포 흐름은 `GHCR → Kubernetes cluster`다. image tag로 빌드·게시하더라도 배포 manifest에는 검증한 immutable digest를 기록한다. 게시 예시는 [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)에 둔다.
-- Terraform은 사용하지 않는다. 현재 Zadara baseline에는 이미 생성된 cluster에 workload를 올릴 ARG 이미지/chart가 없어 빈 cluster까지만 배포했다. cluster 생성 자동화는 별도 후속 작업이며, 필요 시 Zadara zCompute AWS-compatible API를 직접 client/CLI로 호출한다. AWS CLI는 그 API의 client일 뿐 AWS 계정·리소스를 뜻하지 않는다.
-- 현재 Zadara K3s는 1-node 개발·검증용 비HA baseline이다. site·project·zone·CIDR·quota는 target에서 확인하고 공통 기본값으로 고정하지 않는다. 운영용 HA, 암호화 저장소, 데이터 복구는 별도 설계·검증이 필요하다.
+- Terraform은 사용하지 않는다. 현재 Zadara K3s와 PostgreSQL 인프라 baseline은 zCompute API 및 Kubernetes API로 배포했다. ARG 앱 image/chart가 없어 Web/API와 제품 workload는 아직 설치하지 않았다. cluster 생성 자동화는 별도 후속 작업이며 필요 시 zCompute AWS-compatible API를 직접 client/CLI로 호출한다. AWS CLI는 그 API의 client일 뿐 AWS 계정·리소스를 뜻하지 않는다.
+- 현재 Zadara K3s는 1-node 개발·검증용 비HA baseline이다. site·project·zone·CIDR·quota는 target에서 확인하고 공통 기본값으로 고정하지 않는다. native `gp2` Volume Type은 encryption 활성 상태를 보고하지만 provider key custody/customer key control은 미확인이다. PostgreSQL은 `local-path` PVC에 저장되고 backup/restore와 HA는 검증이 필요하다.
 - 앱 차트 계약: image/tag, namespace, ARG_DATABASE_URL Secret, LiteLLM/Langfuse 선택 adapter endpoint, OTLP 설정, readiness, Eval Job 권한·resource limits, ingress는 사용자가 명시적으로 선택할 때만 켠다.
-- 현재 Zadara K3s node와 bastion root volume은 at-rest encryption이 꺼져 있다. K3s Secret encryption 설정 여부도 확인되지 않았으며, 애플리케이션 계층 암호화만으로 unencrypted disk를 보호할 수 없다. ARG DB/PVC 설치 전에 암호화된 volume type, Zadara CSI 지원, PVC lifecycle 및 외부 backup/restore를 검증한다.
-- 완료 기준: 개발자가 준비한 로컬 K8s context에 one-command workload 설치, app/DB readiness, 재설치 idempotency. Zadara는 암호화된 PVC·영속성·backup/restore·재배포·teardown을 별도 검증한다. cluster 생성과 앱 설치의 책임·명령은 분리한다.
+- Zadara native built-in `gp2` Volume Type API는 encryption 활성 상태를 보고하지만 EC2-compatible per-volume `Encrypted` 필드는 `false`를 반환한다. provider-managed key custody 및 고객별 key control은 검증되지 않았다. K3s Secret encryption은 확인·활성화했으며 PVC는 전용 block volume 위 `local-path`로 검증했다. DB backup/restore와 장애 후 복구는 미검증이라 배포된 DB를 백업된 DB 또는 production-ready로 간주하지 않는다.
+- 완료 기준: 개발자가 준비한 로컬 K8s context에 one-command workload 설치, app/DB readiness, 재설치 idempotency. Zadara에서 PostgreSQL readiness·30 GiB PVC와 재기동 후 연결은 확인했지만 external backup/restore rehearsal·장애복구·teardown·제품 E2E는 별도 검증한다. cluster 생성과 앱 설치의 책임·명령은 분리한다.
 
 ### P8. Local E2E와 공개 준비 문서 (1일)
 - 하나의 핵심 conformance suite를 Local과 Zadara에 같은 test set으로 실행한다: 설치 → project/dataset 등록과 승인 → base/head 평가 → 비교 → release decision → Web 확인 → 미승인 상태 `not_ready` 차단과 승인된 enforce fail이 CI 상태를 차단하는지 검증한다. 실행 기록에는 commit과 image digest를 남긴다. 로컬 Kubernetes에서 외부 DB/관측 계정 없이 핵심 기능이 동작해야 한다. 외부 모델 endpoint 없이 동작한다고 주장하려면 로컬 추론 모델로 평가까지 별도 검증한다.
@@ -154,4 +156,5 @@ P1(1.5일) → P2(1일) → P3(2일) → P4(1.5일) → P5(1일) → P6(1.5일) 
 - 제품 구현을 시작하면 실제 제품 저장소의 branch·dependency lock·테스트를 먼저 확인하고 P1부터 수행한다. 배포 기준은 개발자가 준비한 로컬 Kubernetes와 Zadara K3s 모두 동일 Kubernetes workload 계약이다. 데이터 승인과 품질 threshold는 사람의 명시적 승인으로 확정하며, 그 전까지 release는 `not_ready`로 통과하지 않는다.
 - Zadara가 첫 클라우드 인프라 제공자이며 직접 CLI와 1-node K3s는 개발·검증용이다. Local Kubernetes/Zadara 핵심 기능 동등성은 별도 E2E로 입증해야 한다. AWS/GCP는 후속 adapter이며 아직 지원 완료가 아니다. 운영용 HA 구성은 별도 설계와 장애·백업 복구 검증 전까지 지원 대상으로 표시하지 않는다.
 - 오픈소스 상업 사용은 ARG 라이선스를 명시하고 각 배포물의 의무를 충족해야 한다. 이 계획은 법률 검토나 공개 라이선스 선택이 끝났다는 증거가 아니다. “로컬·클라우드 100% 지원”은 지원 OS·외부 모델 필요성·E2E 결과가 명시되기 전에는 보장하지 않는다.
-- 2026-10-25 실제 Zadara 상태: 전용 VPC의 Ubuntu 22.04 K3s `v1.35.9+k3s1` 단일 노드와 operator bastion `z2.medium`을 실행한다. bastion 접속은 운영자 `/32` TCP 443으로 제한했고 SSH 접속을 검증했다. K3s API TCP 6443은 bastion 사설 IP `/32`에서만 허용하며 bastion→API TCP 연결을 검증했다. 기존 노드 credential/kubeconfig가 로컬에 없어 kubectl 세션은 아직 검증되지 않았다. 노드와 bastion root volume은 provider 조회상 at-rest encryption이 꺼져 있고, K3s node의 StorageClass는 `local-path`다. 현재 ARG namespace, Web/API, PostgreSQL, 평가 Job, monitoring workload는 배포되지 않았다. encrypted storage/CSI/PVC·backup/restore를 검증하기 전 DB URL을 발급하지 않는다.
+- 2026-10-25 실제 Zadara 상태: Ubuntu 22.04 K3s `v1.35.9+k3s1` 단일 노드와 운영자 bastion을 실행하고, SSH TCP 443 및 bastion 한정 API TCP 6443을 확인했다. `arg-data`에 PostgreSQL 17.11, `arg` database, `arg_app` 계정, 30 GiB PVC를 배포했다. 서비스는 `arg-postgres.arg-data.svc.cluster.local:5432` ClusterIP이고 외부 5432 ingress는 없다. `arg-db-credentials` Kubernetes Secret, SCRAM 인증, K3s Secret encryption, NetworkPolicy를 적용했으며 Kubernetes Job에서 `arg_app`의 연결과 `SELECT`를 검증했다. 개발자 로컬 접속은 bastion SSH tunnel과 `kubectl port-forward`를 사용하고 비밀번호는 로컬 `.arg/zadara/developer-db.env` (mode 0600)에만 둔다.
+- 동일 날짜 Upstage `solar-mini4` API 연결을 Zadara 파드에서 HTTP 200으로 확인하고 key를 `arg-system/upstage-api-key` Secret에 저장했다. 실제 ARG API 연동은 아직 없다. 80 GiB 데이터 volume의 `local-path` mount는 확인했으며, provider native `gp2` Volume Type encryption은 활성으로 보고되나 EC2-compatible `Encrypted` 값과 불일치하고 key custody는 미확인이다. PostgreSQL image는 서명/digest를 확인했지만 linux/amd64 scan에서 3 High CVE가 남아 있다. DB backup/restore, HA, product schema/migrations, Web/API, DeepEval release gate, Grafana/telemetry는 아직 배포·검증하지 않았다. 따라서 DB 연결 가능은 확인됐지만 recovery/production readiness로 간주하지 않는다.
