@@ -66,10 +66,14 @@ ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니�
 | `deploy/docker/` | api / eval / web OCI 이미지 정의 (비루트) |
 | `deploy/helm/arg/` | Helm 차트 (Planned: 렌더링 시험만 통과, 클러스터 설치는 미확인) |
 | `deploy/db/`, `deploy/monitoring/` | DB 백업·복구 확인 스크립트, scrape/OTLP 예시 |
-| `scripts/` | `e2e.py`(실행 중인 API에 대한 20단계 E2E), `make_dev_tokens.py`(개발용 토큰) |
+| `scripts/` | `try_it.py`(한 줄 체험), `e2e.py`(실행 중인 API에 대한 20단계 E2E), `make_dev_tokens.py`(개발용 토큰) |
 | `tests/` | pytest (`tests/api`, `tests/db`, Helm 차트, import 경계 등) |
 | `docs/` | 접속 가이드, GHCR 가이드, [인프라 설계](docs/infra-design.md), [런북](docs/runbook.md), [개발 기록](docs/dev-log.md), [라이선스 노트](docs/license-notes.md) |
 | `.github/workflows/` | `arg.yml`(고정 fixture 비교·`arg gate` 보고), `publish-images.yml`(태그·수동 실행에서만 GHCR 게시) |
+
+## 직접 실행해 보기 (코드를 몰라도 됩니다)
+
+Docker 와 Python 3 만 있으면 `python scripts/try_it.py` 한 줄로 ARG 를 내 PC 에 띄우고, 승인 전 차단·회귀 차단·예외 승인 흐름을 20단계로 자동 점검하고 화면에서 볼 수 있습니다. 안내: [docs/try-it.md](docs/try-it.md). (체험용이며 Kubernetes 배포 검증이 아닙니다.)
 
 ## 개발 시작
 
