@@ -89,3 +89,9 @@ footer { margin-top: 36px; font-size: 0.85rem; }
 .pill { white-space: nowrap; }
 .cases { min-width: 860px; }
 .cases td:nth-child(n+4) { white-space: nowrap; }
+
+ul.plain { list-style: none; padding: 0; }
+ul.plain li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+[role='tab'][aria-selected='true'] { background: var(--brand); color: #fff; }
+button { cursor: pointer; }
+.pill.tone-warn { background: var(--warn-bg); }

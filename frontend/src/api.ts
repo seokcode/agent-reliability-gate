@@ -1,0 +1,65 @@
+// ARG API 클라이언트. 브라우저는 이 API 만 호출한다(LiteLLM·Langfuse·DB 주소와 키는 서버 쪽에만 있다).
+// 토큰은 개발 편의로 sessionStorage 에만 둔다(탭을 닫으면 사라짐). 운영은 OIDC 로 대체할 자리이며 아직 미구현이다.
+// 서비스 워커는 /v1/* 를 캐시하지 않는다(vite.config.ts) — 승인·결정 같은 값이 오래된 채로 보이면 안 되기 때문이다.
+import type { Comparison } from './types'
+
+export type Decision = 'pass' | 'warn' | 'fail' | 'not_ready'
+export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
+
+export interface Project { id: string; slug: string; name: string; my_role?: string }
+export interface DatasetRow { id: string; name: string; version: string; digest: string; n_cases: number; approved: boolean; approved_by: string | null }
+export interface PolicyRow { id: string; name: string; version: string; thresholds_approved: boolean; thresholds_approved_by: string | null }
+export interface RunRow { id: string; ref: string; model: string; prompt_id: string; status: RunStatus; error: string | null; started_at: string | null; finished_at: string | null }
+export interface ComparisonRow { id: string; base_run_id: string; head_run_id: string; created_at: string; comparable: boolean | null }
+export interface DecisionRow {
+  id: string; comparison_id: string; decision: Decision; effective_decision: Decision; reasons: unknown[]
+  overridden_by: string | null; override_reason: string | null; created_at: string
+}
+export interface DecisionCreated extends DecisionRow { exit_code: number; approved: unknown }
+export interface ReviewItem { case_id: string; priority?: number; reasons?: string[]; reviewed: boolean }
+export interface ReviewQueue { run_id: string; top_fraction: number; items: ReviewItem[] }
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) { super(message); this.status = status }
+}
+
+const TOKEN_KEY = 'arg:token'
+export const getToken = (): string => { try { return sessionStorage.getItem(TOKEN_KEY) ?? '' } catch { return '' } }
+export const setToken = (t: string) => { try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY) } catch { /* 저장소가 막혀도 동작해야 한다 */ } }
+
+export const API_URL: string = (import.meta.env.VITE_ARG_API_URL ?? '').replace(/\/$/, '')
+
+async function call<T>(method: string, path: string, body?: unknown, token = getToken(), base = API_URL): Promise<T> {
+  const r = await fetch(`${base}/v1${path}`, {
+    method, cache: 'no-store',
+    headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`
+    try { const j = await r.json(); if (typeof j.detail === 'string') msg = j.detail } catch { /* 본문이 JSON 이 아니면 상태 코드만 */ }
+    throw new ApiError(r.status, msg)
+  }
+  return (await r.json()) as T
+}
+
+const p = (slug: string) => `/projects/${encodeURIComponent(slug)}`
+export const api = {
+  projects: () => call<Project[]>('GET', '/projects'),
+  project: (s: string) => call<Project>('GET', p(s)),
+  datasets: (s: string) => call<DatasetRow[]>('GET', `${p(s)}/datasets`),
+  approveDataset: (s: string, id: string, evidence: string) => call<DatasetRow>('POST', `${p(s)}/datasets/${id}/approve`, { evidence }),
+  policies: (s: string) => call<PolicyRow[]>('GET', `${p(s)}/policies`),
+  approveThresholds: (s: string, id: string, evidence: string) => call<PolicyRow>('POST', `${p(s)}/policies/${id}/approve-thresholds`, { evidence }),
+  runs: (s: string) => call<RunRow[]>('GET', `${p(s)}/runs`),
+  cancelRun: (s: string, id: string) => call<RunRow>('POST', `${p(s)}/runs/${id}/cancel`),
+  retryRun: (s: string, id: string) => call<RunRow>('POST', `${p(s)}/runs/${id}/retry`),
+  comparisons: (s: string) => call<ComparisonRow[]>('GET', `${p(s)}/comparisons`),
+  comparison: (s: string, id: string) => call<{ id: string; result: Comparison }>('GET', `${p(s)}/comparisons/${id}`),
+  decisions: (s: string, cid: string) => call<DecisionRow[]>('GET', `${p(s)}/comparisons/${cid}/decisions`),
+  decide: (s: string, cid: string, policyId: string) => call<DecisionCreated>('POST', `${p(s)}/comparisons/${cid}/decision`, { policy_id: policyId }),
+  override: (s: string, did: string, reason: string) => call<DecisionRow>('POST', `${p(s)}/decisions/${did}/override`, { reason }),
+  reviewQueue: (s: string, runId: string) => call<ReviewQueue>('GET', `${p(s)}/runs/${runId}/review-queue`),
+  review: (s: string, runId: string, caseId: string, score: number) => call<unknown>('POST', `${p(s)}/runs/${runId}/review/${encodeURIComponent(caseId)}`, { score }),
+}
