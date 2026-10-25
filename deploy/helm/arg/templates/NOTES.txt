@@ -1,0 +1,10 @@
+ARG {{ .Chart.AppVersion }} 를 네임스페이스 {{ .Release.Namespace }} 에 설치했습니다. (지원 상태: Planned — 이 차트로 실제 클러스터에 설치해 본 증거는 아직 없습니다.)
+
+설치 전에 운영자가 만들어 두어야 하는 것(값은 이 차트·Git 에 쓰지 않습니다):
+  1. Secret {{ .Values.api.secrets.databaseUrl.name }} (키 {{ .Values.api.secrets.databaseUrl.key }}) — ARG PostgreSQL 연결 문자열. 인프라의 arg-data/arg-db-credentials 는 다른 네임스페이스라 직접 참조할 수 없으므로 {{ .Release.Namespace }} 로 복사하는 절차가 필요합니다.
+  2. Secret {{ .Values.api.secrets.tokensFile.name }} (키 {{ .Values.api.secrets.tokensFile.key }}) — sha256 해시 토큰 표.
+  3. 네임스페이스 {{ .Values.evalJob.namespace }} 와 그 안의 Secret {{ .Values.evalJob.jobTokenSecret.name }} (키 {{ .Values.evalJob.jobTokenSecret.key }}).
+
+확인:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/arg-api
+  kubectl -n {{ .Release.Namespace }} port-forward svc/arg-api 8000:8000   # 그 뒤 /readyz

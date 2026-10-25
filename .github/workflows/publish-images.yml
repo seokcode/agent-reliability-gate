@@ -1,0 +1,84 @@
+# ARG 이미지를 GHCR 에 게시한다(docs/ghcr-publishing.md 의 규칙: 태그는 사람용, 배포는 digest).
+# 게시는 외부에 공개되는 동작이므로 push 마다 돌지 않고 태그(v*) 또는 수동 실행에서만 돈다.
+# 게시 전에 release-gate(`make release-gate`: 시험·프론트 빌드·차트 검사·fixture gate 보고)가 통과해야 한다.
+# 아직 실행해 본 적 없음(UNVERIFIED): 이 저장소에서 처음 쓰이는 워크플로이며 GHCR 쓰기 권한(packages: write)이 필요하다.
+name: publish-images
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      web_api_url:
+        description: "ARG Web 이미지에 고정할 ARG API 공개 주소(VITE_ARG_API_URL). 비우면 정적 데모 모드 이미지"
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  release-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: azure/setup-helm@v4
+      - name: 의존성 설치(requirements.lock)
+        run: |
+          pip install -r requirements.lock
+          pip install --no-deps -e .
+      - name: release-gate
+        run: make release-gate
+  publish:
+    needs: release-gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: arg-api, file: deploy/docker/Dockerfile, target: api }
+          - { image: arg-eval-runner, file: deploy/docker/Dockerfile, target: eval }
+          - { image: arg-web, file: deploy/docker/Dockerfile.web, target: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/seokcode/${{ matrix.image }}
+          tags: |
+            type=sha,format=long,prefix=sha-
+            type=ref,event=tag
+          labels: |
+            org.opencontainers.image.source=https://github.com/seokcode/agent-reliability-gate
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VITE_ARG_API_URL=${{ inputs.web_api_url }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: 불변 이미지 참조(배포에는 이 digest 를 쓴다)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ghcr.io/seokcode/${{ matrix.image }}
+        run: |
+          echo "${IMAGE}@${DIGEST}" | tee -a "$GITHUB_STEP_SUMMARY"

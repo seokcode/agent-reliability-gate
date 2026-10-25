@@ -1,0 +1,13 @@
+# 개발자 소유 로컬 Kubernetes(OrbStack, kind, k3d, minikube 등) 값. 로컬에서 직접 빌드한 이미지는 태그로 쓸 수 있다.
+image:
+  allowTag: true
+  pullPolicy: IfNotPresent
+  api:  { repository: arg-api,  tag: dev }
+  web:  { repository: arg-web,  tag: dev }
+  eval: { repository: arg-eval, tag: dev }
+api:
+  executor: k8s
+networkPolicy:
+  enabled: false        # 로컬 CNI 가 NetworkPolicy 를 지원하지 않을 수 있다
+backup:
+  enabled: false

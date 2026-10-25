@@ -1,0 +1,77 @@
+# ARG PR 리포트 (v0.1, report-only): 미리 만든 base/head 결과(JSON)를 비교해 PR 코멘트와 job summary 로 보여 준다.
+# 이 워크플로는 LiteLLM/Langfuse(내 PC)에 접근하지 않는다. 실제 실행(arg run)은 로컬 또는 클러스터 안 러너에서 하고,
+# 결과 JSON 을 ci/fixtures/ 에 커밋(또는 artifact)하는 방식이다(정리시트 M3 'fixture Actions').
+# PR 코멘트 job(report)은 `arg gate --allow-not-ready` 로 release 결정을 함께 보여 주되 차단하지 않는다(승인 전이면 not_ready 로 표시).
+# 차단은 별도 job(release-gate)이 맡는다: 수동 실행(workflow_dispatch)에서 --allow-not-ready 없이 `arg gate` 를 돌려
+# not_ready/fail 이면 종료 코드 1 로 실패한다. 승인(데이터셋 지문·기준값)은 ARG API(DB)의 기록이 원본이며, 이 파일의 정책은 기본값(미승인)이다.
+#
+# 주의(2026-10-25 원인 분석): 이 워크플로는 **PR 의 base 브랜치와 head 브랜치를 비교하지 않는다.** 저장소에 커밋된 고정 결과 파일 두 개
+# (ci/fixtures/base.json, head.json — 2026-10-19 에 만든 시제품 실행 결과)를 비교한다. 그래서 첫 코드 PR 처럼 비교 대상이 없는 PR 에서도
+# 같은 표가 나왔다. 코멘트가 이 PR 의 분석처럼 읽히지 않도록 (1) fixture 가 바뀌는 PR 에서만 돌고(`arg/**` 변경만으로는 돌지 않음),
+# (2) 코멘트 맨 위에 "고정 fixture 비교"라는 안내와 fixture run id 를 붙인다. PR 변경 자체의 base/head 평가는 ARG API 의 실행·비교 기능이 맡는다.
+name: arg-report
+on:
+  pull_request:
+    paths: ["ci/fixtures/**", ".github/workflows/arg.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install arg (비교·리포트·gate 에는 pyyaml 만 필요하다)
+        run: pip install -e . --no-deps "pyyaml==6.0.3"
+      - name: Compare base vs head
+        run: arg compare ci/fixtures/base.json ci/fixtures/head.json --out-dir out --name cmp
+      - name: Release 결정 (보고용; 승인 전 not_ready 는 실패로 보지 않는다)
+        run: arg gate out/cmp.json --policy policies/default.yaml --allow-not-ready --out out/gate.json | tee out/gate.md || echo "decision exit=$?"
+      - name: Job summary
+        run: |
+          arg report out/cmp.json --format summary >> "$GITHUB_STEP_SUMMARY"
+          cat out/gate.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: PR comment (같은 코멘트를 갱신)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          arg report out/cmp.json --format github --out out/comment.md > /dev/null
+          BASE_ID=$(python -c "import json;print(json.load(open('ci/fixtures/base.json',encoding='utf-8'))['run']['run_id'])")
+          HEAD_ID=$(python -c "import json;print(json.load(open('ci/fixtures/head.json',encoding='utf-8'))['run']['run_id'])")
+          { echo "> **고정 fixture 비교입니다 — 이 PR 의 코드 변경을 평가한 결과가 아닙니다.** \`ci/fixtures/base.json\`(${BASE_ID})과 \`head.json\`(${HEAD_ID})을 비교했습니다."; echo; cat out/comment.md; echo; echo "---"; echo; [ -f out/gate.md ] && cat out/gate.md; } > out/comment_full.md
+          mv out/comment_full.md out/comment.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file out/comment.md --edit-last --create-if-none
+      - name: 결과 보관 (artifact) — base 결과 저장 위치 안건의 v0.1 방식(local/CI artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arg-comparison
+          path: |
+            out/cmp.json
+            out/cmp.md
+            out/comment.md
+            out/gate.json
+            out/gate.md
+          if-no-files-found: ignore
+          retention-days: 30
+
+  release-gate:
+    # 차단 게이트: 수동 실행에서만 돈다. not_ready(승인 없음) 또는 fail 이면 이 job 이 실패한다.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e . --no-deps "pyyaml==6.0.3"
+      - run: arg compare ci/fixtures/base.json ci/fixtures/head.json --out-dir out --name cmp
+      - name: arg gate (종료 코드 0=pass/warn, 1=fail/not_ready, 2=입력·정책 오류)
+        run: arg gate out/cmp.json --policy policies/default.yaml --out out/gate.json

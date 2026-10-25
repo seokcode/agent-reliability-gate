@@ -1,0 +1,297 @@
+"""arg 명령줄 도구.
+  arg run     --ref base --model solar-mini4 --prompt ci_terse --out out/base.json   실행 + 변환(+ Langfuse 확인·사람 검토 큐)
+  arg convert --raw out/x.raw.json --out out/x.json                                  원본 -> 공통 JSON
+  arg compare out/base.json out/head.json [--out-dir out] [--name cmp]              비교(JSON + 마크다운), 항상 종료 코드 0
+  arg report  out/cmp.json --format github|summary                                  PR 코멘트·job summary 마크다운
+  arg review  list|apply|report --run out/head.json                                 사람 검토 항목(임시 판단·최종 결정용 리포트)
+  arg publish out/cmp.json --to frontend/public/data                                화면용 정적 JSON 복사
+  arg gate    out/cmp.json --policy policies/default.yaml [--allow-not-ready]     release 결정(pass/warn/fail/not_ready), 종료 코드로 CI 를 차단
+  arg push-scores --run out/head.json                                               케이스별 점수를 Langfuse trace 에 score 로 적재(멱등)
+설정은 환경변수(.env.example 참고). 비교는 report-only 라서 결과가 나빠도 실패 종료 코드를 내지 않는다."""
+import argparse, json, pathlib, shutil, sys, time
+
+from . import common as ac
+
+
+def _w(path, doc):
+    p = pathlib.Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    return p
+
+
+def _r(path):
+    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+
+
+def _stdout():
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------- run / convert
+def cmd_run(a):
+    from . import adapter, langfuse as lf, runner
+    out = pathlib.Path(a.out) if a.out else ac.out_dir() / f"{a.ref}.json"
+    run_id = a.run_id or a.ref
+    cases = a.cases or str(ac.data_dir() / "ci_failure_cases.jsonl")
+    t0 = time.time()
+    raw = runner.run(a.model, a.prompt, cases, a.repeats, a.workers, a.judge, a.max_tokens, a.temperature, a.limit,
+                     run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True))
+    _w(out.with_suffix(".raw.json"), raw)
+    checker = None
+    if not a.no_langfuse:
+        wait = a.flush_wait
+        print(f"Langfuse 수집 대기 {wait}s …", flush=True)
+        time.sleep(wait)
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0 - 60))  # 이 실행이 시작되기 1분 전부터 조회
+        lat = {}
+        names = lf.resolve_run(run_id, since, latency_out=lat)
+        for rc in raw["calls"]:
+            rc["trace_latency_ms"] = lat.get(rc.get("gen_name"))
+        print(f"Langfuse 에서 찾은 에이전트 호출: {len(names)}건", flush=True)
+        checker = lambda c: ((names.get(c["gen_name"]),
+                              lf.trace_url(names[c["gen_name"]]) if c["gen_name"] in names else None,
+                              True) if c["gen_name"] in names else (None, None, None))
+    doc = adapter.convert(raw, a.ref, run_id, langfuse_check=checker)
+    adapter.validate(doc)
+    _w(out, doc)
+    obs = [c["trace_ref"]["observed"] for c in doc["cases"] if c.get("trace_ref")]
+    pend = [c for c in doc["cases"] if (c.get("human_review") or {}).get("status") == "pending"]
+    print(f"wrote {out} (schema valid) | cases={len(doc['cases'])} | " +
+          ", ".join(f"{m['name']}={m['mean']:.4g}" for m in doc["summary"]["metrics"] if m["mean"] is not None) +
+          f" | trace observed={sum(1 for o in obs if o)}/{len(obs)} | human pending={len(pend)} | {time.time()-t0:.0f}s")
+    if a.queue and not a.no_langfuse and pend:
+        n = 0
+        for c in pend:
+            if c["trace_ref"] and c["trace_ref"].get("observed"):
+                try:
+                    lf.add_to_queue(c["trace_ref"]["trace_id"]); n += 1
+                except Exception as e:  # 큐 적재 실패는 실행 전체를 막지 않는다
+                    print("queue add failed:", c["case_id"], str(e)[:80])
+        print(f"사람 검토 큐(human-review)에 {n}/{len(pend)}건 추가")
+
+
+PUSH_METRICS = ("correctness", "evidence", "safety", "human_correct")
+
+
+def cmd_push_scores(a):
+    """실행 결과의 케이스별 점수를 Langfuse trace 에 score 로 올린다(통합정리 블루프린트 3단계: 점수를 score 로 적재).
+    같은 (run, 케이스, 반복, 지표)는 같은 id 로 올리므로 다시 실행해도 중복되지 않는다. trace 를 못 찾은 케이스는 건너뛴다."""
+    from . import langfuse as lf
+    doc = _r(a.run)
+    run_id = doc["run"]["run_id"]
+    want = set(a.metrics.split(",")) if a.metrics else set(PUSH_METRICS)
+    ok = skipped = failed = 0
+    for c in doc["cases"]:
+        t = (c.get("trace_ref") or {}).get("trace_id")
+        if not t:
+            skipped += 1
+            continue
+        for m in c["metrics"]:
+            if m["name"] in want and m.get("value") is not None:
+                try:
+                    lf.post_score(t, f"arg.{m['name']}", float(m["value"]), comment=m.get("reason") or f"{run_id} {c['case_id']} r{c['repeat_index']}",
+                                  score_id=f"{run_id}:{c['case_id']}:r{c['repeat_index']}:{m['name']}")
+                    ok += 1
+                except Exception as e:  # 점수 적재 실패는 비교 결과에 영향이 없다
+                    failed += 1
+                    if failed <= 3:
+                        print("score failed:", c["case_id"], m["name"], str(e)[:100])
+    print(f"Langfuse 점수 적재: 성공 {ok}, 실패 {failed}, trace 없어 건너뜀 {skipped}건(케이스·반복 단위)")
+
+
+def cmd_gate(a):
+    """비교 결과 + 정책 -> release 결정. 승인 전에는 not_ready 로 차단한다(--allow-not-ready 는 PR 코멘트처럼 release 가 아닌 용도)."""
+    from . import policy as pol
+    _stdout()
+    try:
+        policy = pol.load(a.policy)
+        res = _r(a.cmp)
+    except (pol.PolicyError, OSError, ValueError) as e:
+        print(f"정책 또는 입력 오류: {e}", file=sys.stderr)
+        return 2
+    out = pol.decide(res, policy)
+    print(pol.markdown(out))
+    if a.out:
+        _w(a.out, out)
+    code = out["exit_code"]
+    if out["decision"] == "not_ready" and a.allow_not_ready:
+        code = 0
+    return code
+
+
+def cmd_convert(a):
+    from . import adapter
+    doc = adapter.convert(_r(a.raw), a.ref, a.run_id)
+    adapter.validate(doc)
+    _w(a.out, doc)
+    print(f"wrote {a.out} (schema valid) | cases={len(doc['cases'])}")
+
+
+# ---------------------------------------------------------------- compare / report
+def cmd_compare(a):
+    from . import compare as cp
+    _stdout()
+    b, h = _r(a.base), _r(a.head)
+    res = cp.compare(b, h)
+    name = a.name or f"{res['base']['run_id']}_vs_{res['head']['run_id']}"
+    d = pathlib.Path(a.out_dir) if a.out_dir else ac.out_dir()
+    md = cp.markdown(b, h, res["comparison"], res["cases_diff"], trace_links=False)
+    _w(d / f"{name}.json", res)
+    (d / f"{name}.md").write_text(md, encoding="utf-8")
+    print(md)
+    print(f"\nwrote {d / (name + '.json')} , {d / (name + '.md')}", file=sys.stderr)
+    return 0  # report-only
+
+
+def _md_from_cmp(res, links=True, max_cases=10):
+    from . import compare as cp
+    b = {"run": {"dataset": res["base"]["dataset"], "repeats": res["base"]["repeats"], "ref": res["base"]["ref"],
+                 "agent": res["base"]["agent"], "evaluator": res["base"]["evaluator"]}}
+    h = {"run": {"dataset": res["head"]["dataset"], "repeats": res["head"]["repeats"], "ref": res["head"]["ref"],
+                 "agent": res["head"]["agent"], "evaluator": res["head"]["evaluator"]}}
+    return cp.markdown(b, h, res["comparison"], res["cases_diff"], trace_links=links, max_cases=max_cases)
+
+
+def cmd_report(a):
+    _stdout()
+    res = _r(a.cmp)
+    marker = "<!-- arg-report -->"
+    if a.format == "github":
+        md = marker + "\n" + _md_from_cmp(res, a.links, 10)
+        s = res["summary"]
+        md += f"\n\n<details><summary>상세: 바뀐 케이스 {s['changed_cases']}건 (악화 {s['worse']}, 개선 {s['better']})</summary>\n\n"
+        for d in res["cases_diff"]:
+            if d["changed"]:
+                md += f"- `{d['case_id']}`: {d['base_label']} → {d['head_label']} ({d['base_correct_rate']:.0%} → {d['head_correct_rate']:.0%})\n"
+        md += "\n</details>"
+    else:
+        md = _md_from_cmp(res, False, 5)
+    print(md)
+    if a.out:
+        pathlib.Path(a.out).write_text(md, encoding="utf-8")
+    return 0
+
+
+# ---------------------------------------------------------------- review (사람 검토 항목: Claude 임시 판단 -> 사람이 최종 결정)
+def cmd_review(a):
+    _stdout()
+    doc = _r(a.run)
+    items = [c for c in doc["cases"] if c.get("human_review")]
+    if a.action == "list":
+        for c in items:
+            hr = c["human_review"]
+            print(f"{c['case_id']}#r{c.get('repeat_index')} | {hr['status']} | {hr.get('reason','')} | pred={c.get('prediction')} | "
+                  f"correct={next((m['value'] for m in c['metrics'] if m['name']=='correctness'), None)}")
+        print(f"총 {len(items)}건 (pending {sum(1 for c in items if c['human_review']['status']=='pending')})")
+    elif a.action == "apply":
+        dec = _r(a.decisions)  # {"<case_id>": {"score": 0..1, "note": "..."}}
+        n = 0
+        for c in items:
+            d = dec.get(c["case_id"])
+            if d and c["human_review"]["status"] == "pending":
+                c["human_review"].update({"status": "provisional", "provisional_score": d["score"],
+                                          "reviewer": a.reviewer, "note": d.get("note", "")})
+                n += 1
+        from . import adapter
+        adapter.validate(doc)
+        _w(a.run, doc)
+        print(f"{n}건에 임시 판단 기록(최종 결정 전, 사람 점수 지표는 계속 missing)")
+    elif a.action == "confirm":
+        # 사람이 리포트를 보고 최종 결정한 항목만 확정한다: decisions = {"<case_id>": {"score": .., "note": ..}}
+        dec = _r(a.decisions)
+        n = 0
+        for c in items:
+            d = dec.get(c["case_id"])
+            if d:
+                c["human_review"].update({"status": "confirmed", "provisional_score": d["score"],
+                                          "reviewer": a.reviewer, "note": d.get("note", c["human_review"].get("note", ""))})
+                for m in c["metrics"]:
+                    pass
+                c["metrics"].append({"name": "human_correct", "domain": "quality", "value": d["score"], "unit": "score_0_1",
+                                     "direction": "higher_is_better", "source": "human", "availability": "measured",
+                                     "reason": d.get("note", "")})
+                n += 1
+        from . import adapter
+        adapter.validate(doc)
+        _w(a.run, doc)
+        print(f"{n}건 확정")
+    else:  # report
+        rows = []
+        for c in items:
+            hr = c["human_review"]
+            rows.append(f"| `{c['case_id']}` | {hr['status']} | {hr.get('route_reason') or hr.get('reason','')} | {c.get('prediction')} | "
+                        f"{hr.get('provisional_score')} | {hr.get('note','')} |")
+        md = ["# 사람 검토 항목 리포트", "", f"run: `{doc['run']['run_id']}` ({doc['run']['agent']['model']} / {doc['run']['agent']['prompt_id']})", "",
+              "| 케이스 | 상태 | 보낸 이유 | 에이전트 답 | 임시 점수 | 메모 |", "|---|---|---|---|---|---|"] + rows
+        print("\n".join(md))
+
+
+# ---------------------------------------------------------------- publish (화면용 정적 JSON)
+def cmd_publish(a):
+    res = _r(a.cmp)
+    dest = pathlib.Path(a.to)
+    dest.mkdir(parents=True, exist_ok=True)
+    name = pathlib.Path(a.cmp).stem
+    shutil.copyfile(a.cmp, dest / f"{name}.json")
+    idx_path = dest / "index.json"
+    idx = _r(idx_path) if idx_path.exists() else {"comparisons": []}
+    idx["comparisons"] = [x for x in idx["comparisons"] if x["id"] != name]
+    idx["comparisons"].insert(0, {"id": name, "file": f"{name}.json", "title": a.title or name,
+                                  "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                  "base": f"{res['base']['agent']['model']} / {res['base']['agent']['prompt_id']}",
+                                  "head": f"{res['head']['agent']['model']} / {res['head']['agent']['prompt_id']}"})
+    _w(idx_path, idx)
+    print(f"published {name} -> {dest}")
+
+
+def main(argv=None):
+    _stdout()
+    ap = argparse.ArgumentParser(prog="arg", description="ARG: 모델·프롬프트 변경 전후(base/head) 비교 (v0.1 report-only)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    r = sub.add_parser("run", help="에이전트 실행 + 채점 + 공통 JSON")
+    r.add_argument("--ref", required=True); r.add_argument("--run-id")
+    r.add_argument("--model", required=True); r.add_argument("--prompt", required=True)
+    r.add_argument("--cases"); r.add_argument("--prompts-dir"); r.add_argument("--judge", default="solar-pro4")
+    r.add_argument("--repeats", type=int, default=3); r.add_argument("--workers", type=int, default=4)
+    r.add_argument("--limit", type=int, default=0); r.add_argument("--max-tokens", type=int, default=120)
+    r.add_argument("--temperature", type=float, default=0.0); r.add_argument("--out")
+    r.add_argument("--no-langfuse", action="store_true", help="Langfuse 확인·큐 적재 건너뜀")
+    r.add_argument("--queue", action="store_true", help="사람 검토 대상을 Langfuse 큐(human-review)에 추가")
+    r.add_argument("--flush-wait", type=int, default=15, help="Langfuse 수집 대기(초)")
+    r.set_defaults(fn=cmd_run)
+
+    c = sub.add_parser("convert"); c.add_argument("--raw", required=True); c.add_argument("--out", required=True)
+    c.add_argument("--ref"); c.add_argument("--run-id"); c.set_defaults(fn=cmd_convert)
+
+    k = sub.add_parser("compare"); k.add_argument("base"); k.add_argument("head")
+    k.add_argument("--out-dir"); k.add_argument("--name"); k.set_defaults(fn=cmd_compare)
+
+    p = sub.add_parser("report"); p.add_argument("cmp"); p.add_argument("--format", choices=["github", "summary"], default="github")
+    p.add_argument("--out"); p.add_argument("--links", action="store_true", help="trace 링크 포함(로컬 Langfuse 주소는 CI 에서 열 수 없어 기본은 제외)")
+    p.set_defaults(fn=cmd_report)
+
+    v = sub.add_parser("review"); v.add_argument("action", choices=["list", "apply", "confirm", "report"])
+    v.add_argument("--run", required=True); v.add_argument("--decisions"); v.add_argument("--reviewer", default="claude-provisional")
+    v.set_defaults(fn=cmd_review)
+
+    g = sub.add_parser("gate"); g.add_argument("cmp"); g.add_argument("--policy", required=True)
+    g.add_argument("--out"); g.add_argument("--allow-not-ready", action="store_true")
+    g.set_defaults(fn=cmd_gate)
+
+    ps = sub.add_parser("push-scores"); ps.add_argument("--run", required=True); ps.add_argument("--metrics", help="쉼표 구분(기본: correctness,evidence,safety,human_correct)")
+    ps.set_defaults(fn=cmd_push_scores)
+
+    u = sub.add_parser("publish"); u.add_argument("cmp"); u.add_argument("--to", required=True); u.add_argument("--title")
+    u.set_defaults(fn=cmd_publish)
+
+    a = ap.parse_args(argv)
+    return a.fn(a) or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

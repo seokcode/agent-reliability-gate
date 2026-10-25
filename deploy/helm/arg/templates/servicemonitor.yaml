@@ -1,0 +1,23 @@
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: arg-api
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: arg
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.serviceMonitor.interval }}
+      {{- if .Values.api.secrets.metricsToken.name }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ .Values.api.secrets.metricsToken.name }}
+          key: {{ .Values.api.secrets.metricsToken.key }}
+      {{- end }}
+{{- end }}

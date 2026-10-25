@@ -13,7 +13,7 @@ ARG는 네 영역으로 구성되는 오픈소스 제품입니다: **ARG Web**, 
 
 목표 배포 흐름은 `source → CI/필수 DeepEval gate → GHCR → Kubernetes`입니다. GHCR을 기본 OCI 이미지 registry로 정하고, Local 개발 cluster와 Zadara K3s에 같은 검증 digest를 배포합니다. AWS의 ECR/EKS와 비슷한 registry→Kubernetes 흐름을 제공하되 AWS 서비스를 필수로 두지 않습니다. 게시 절차는 [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)를 참고하세요.
 
-첫 클라우드 인프라 제공자는 Zadara입니다. 현재 Zadara zCompute의 Ubuntu 22.04 단일 노드에 K3s `v1.35.9+k3s1`와 ARG PostgreSQL 17.11을 배포했습니다. 전용 80 GiB block volume을 K3s `local-path` 저장소로 사용하고, PostgreSQL에는 30 GiB PVC를 연결했습니다. 이는 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. ARG Web/API, 제품 schema/migration, Helm chart, 제품 이미지, DeepEval release gate는 아직 구현되지 않았습니다. AWS/GCP는 이후 Kubernetes provider adapter 대상으로 둡니다.
+첫 클라우드 인프라 제공자는 Zadara입니다. 현재 Zadara zCompute의 Ubuntu 22.04 단일 노드에 K3s `v1.35.9+k3s1`와 ARG PostgreSQL 17.11을 배포했습니다. 전용 80 GiB block volume을 K3s `local-path` 저장소로 사용하고, PostgreSQL에는 30 GiB PVC를 연결했습니다. 이는 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. ARG Web/API, 제품 schema/migration, 제품 이미지 정의, `arg gate` release gate의 코드는 이 브랜치에서 구현했습니다(아래 "구현 상태"). Helm chart와 Kubernetes 설치는 아직 없습니다. AWS/GCP는 이후 Kubernetes provider adapter 대상으로 둡니다.
 
 운영자 접속용 Zadara bastion은 별도 VM으로 구성했습니다. SSH는 승인된 운영자 `/32`에서 TCP 443만 허용하고, K3s API TCP 6443은 bastion 사설 IP에서만 허용합니다. bastion을 경유한 kubectl 접근과 PostgreSQL port-forward를 확인했습니다. 실제 주소와 로컬 전용 key 위치는 비공개 인프라 현황 시트의 `접속 정보` 탭에서 관리합니다. 절차는 [서버 접속 가이드](docs/server-access.md)와 [DB 접속 가이드](docs/database-access.md)를 참고하세요.
 
@@ -33,7 +33,25 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 
 ## 현재 저장소 상태
 
-저장소에는 이 README, [제품 구현 계획](arg-product-impl-plan-1025.md), [서버 접속 가이드](docs/server-access.md), [DB 접속 가이드](docs/database-access.md), [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)만 추적됩니다. 제품 코드, DB migration, 제품 이미지와 Kubernetes 배포 차트, installer, 승인된 실제 ARG 평가 데이터는 아직 없습니다. Zadara K3s·PostgreSQL·Solar 연결은 인프라 preview이며, Local 및 Zadara의 ARG 제품 배포 profile은 `Planned`입니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 linux/amd64 Docker Scout 검사에서 3건의 High CVE가 확인됐고, Debian Trixie에 수정 패키지가 없는 상태였습니다. 제품 공개 전 재검사와 해결 여부 판단이 필요합니다.
+`feat/product-impl` 브랜치에서 계획서의 P1–P8 코드를 구현했고, Docker가 있는 Windows PC 한 대에서 검증했습니다. 지원 단계는 계획서 기준입니다: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **`Validated`는 아직 없습니다.**
+
+### 구현 상태
+
+| 영역 | 상태 | 근거 / 한계 |
+|---|---|---|
+| ARG DB (PostgreSQL, Alembic, 테이블 9개) | Preview | 실제 PostgreSQL 18과 17.11(Zadara와 같은 버전)에서 up/down 왕복, 모델↔마이그레이션 차이 없음 확인 |
+| ARG API (RBAC, 승인, 실행, 비교, 결정, override, 감사, 사람 검토 큐) | Preview | pytest 101개(SQLite + PostgreSQL 17/18), `scripts/e2e.py` 20/20(컨테이너로 띄운 API + PostgreSQL 17.11) |
+| 정책 게이트 `arg gate` (pass/warn/fail/not_ready) | Preview | `tests/test_policy.py`. `policies/default.yaml`의 threshold는 **승인 전 기본값** |
+| 평가 실행: Kubernetes Job | **Planned** | manifest와 API 호출 형태만 단위 시험. 클러스터가 없어 실제 Job 실행은 **미확인** |
+| 평가 실행: 로컬 프로세스 | 시험·개발 보조 | 계획서는 Kubernetes Job만 배포 경로로 둔다. LocalExecutor는 시험용이며 기본 실행기는 `noop` |
+| ARG Web (React + Vite PWA, API 모드) | Preview | vitest 15개, 실제 API에 연결해 브라우저에서 수동 확인. 설치 가능성은 재측정하지 않음 |
+| Monitoring (`/metrics`, JSON 로그, OTLP trace) | Preview | 라벨과 비밀값·본문 부재 시험. 실제 OTLP collector는 쓰지 않음 |
+| OCI 이미지(api/eval/web) | Preview | 빌드와 비루트 실행 확인. 취약점 스캔·서명·GHCR 게시는 하지 않음 |
+| Helm 차트 `deploy/helm/arg` (Web/API/마이그레이션 hook/Job RBAC/NetworkPolicy/백업 CronJob) | **Planned** | `helm lint`·렌더링 시험 9개만 통과. 클러스터에 설치한 적 없음(클러스터 없음). 자세한 한계는 [docs/infra-design.md](docs/infra-design.md) |
+| 이미지 게시 워크플로 `publish-images.yml` | **Planned** | 태그·수동 실행에서만 동작, GitHub에서 실행해 본 적 없음 |
+| Zadara 배포, OIDC 로그인, Job 안의 LiteLLM·Langfuse 실제 호출 | **Planned** | 구현·검증 없음 |
+
+자세한 변경 이유는 [docs/dev-log.md](docs/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [제품 구현 계획](arg-product-impl-plan-1025.md), [서버 접속 가이드](docs/server-access.md), [DB 접속 가이드](docs/database-access.md), [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 linux/amd64 Docker Scout 검사에서 3건의 High CVE가 확인됐고 Debian Trixie에 수정 패키지가 없는 상태였습니다. 제품 공개 전 재검사와 해결 여부 판단이 필요합니다.
 
 ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. LiteLLM, Langfuse, DeepEval 및 선택형 관측 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다.
 

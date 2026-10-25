@@ -1,0 +1,15 @@
+# ARG API /metrics scrape 예시(값 계약용 예시; 실제 Prometheus 구성은 인프라 저장소 소관).
+# /metrics 는 클러스터 내부에서만 scrape 한다. 외부 ingress 로 노출하지 않는다.
+# ARG_METRICS_TOKEN 을 설정했다면 아래 authorization 으로 같은 값을 Secret 에서 주입한다(값은 이 파일에 쓰지 않는다).
+scrape_configs:
+  - job_name: arg-api
+    metrics_path: /metrics
+    scrape_interval: 30s
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/arg-metrics-token   # Secret 마운트 경로 예시
+    static_configs:
+      - targets: ["arg-api.arg-app.svc:8000"]
+# 제공 지표(라벨은 모두 낮은 cardinality):
+#   arg_api_requests_total{method,route,status}, arg_api_request_seconds{method,route}
+#   arg_eval_runs_total{status}, arg_eval_run_seconds{status}, arg_gate_decisions_total{decision}, arg_build_info{version}

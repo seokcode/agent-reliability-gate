@@ -1,0 +1,44 @@
+{
+ "comparisons": [
+  {
+   "id": "final_base_vs_head",
+   "file": "final_base_vs_head.json",
+   "title": "간략 → 상세 프롬프트 (mini4)",
+   "created_at": "2026-10-25T08:37:30Z",
+   "base": "solar-mini4 / ci_terse",
+   "head": "solar-mini4 / ci_full"
+  },
+  {
+   "id": "real_test_mini4v3_vs_pro4v6",
+   "file": "real_test_mini4v3_vs_pro4v6.json",
+   "title": "새 테스트 세트(동결 210건): mini4(v3) → pro4(v6)",
+   "created_at": "2026-10-20T10:39:40Z",
+   "base": "solar-mini4 / ci_full5_other",
+   "head": "solar-pro4 / ci_full8_other"
+  },
+  {
+   "id": "real_validation_mini4_vs_pro4",
+   "file": "real_validation_mini4_vs_pro4.json",
+   "title": "실제 로그 검증용 163건: mini4 → pro4 (같은 프롬프트 v1)",
+   "created_at": "2026-10-20T05:21:01Z",
+   "base": "solar-mini4 / ci_full3_other",
+   "head": "solar-pro4 / ci_full3_other"
+  },
+  {
+   "id": "real_validation_prompt_v1_v2",
+   "file": "real_validation_prompt_v1_v2.json",
+   "title": "실제 로그(검증용 15건): 프롬프트 v1 → v2 (other 지침)",
+   "created_at": "2026-10-19T15:44:28Z",
+   "base": "solar-mini4 / ci_full3_other",
+   "head": "solar-mini4 / ci_full4_other"
+  },
+  {
+   "id": "base_vs_head",
+   "file": "base_vs_head.json",
+   "title": "간략 → 상세 프롬프트 (mini4, 이전 실행 — 재현성 비교용)",
+   "created_at": "2026-10-19T15:01:46Z",
+   "base": "solar-mini4 / ci_terse",
+   "head": "solar-mini4 / ci_full"
+  }
+ ]
+}

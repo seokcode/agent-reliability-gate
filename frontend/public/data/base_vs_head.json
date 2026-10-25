@@ -1,0 +1,752 @@
+{
+ "schema_version": "0.1-draft",
+ "base": {
+  "run_id": "base-1019",
+  "ref": "base",
+  "created_at": "2026-10-19T14:46:32Z",
+  "dataset": {
+   "id": "ci_failure_cases",
+   "version": "draft",
+   "digest": "34eb73a8222d0f9f",
+   "n_cases": 24
+  },
+  "agent": {
+   "model": "solar-mini4",
+   "prompt_id": "ci_terse",
+   "params": {
+    "temperature": 0.0,
+    "max_tokens": 120
+   }
+  },
+  "evaluator": {
+   "runner": "deepeval",
+   "judge_model": "solar-pro4",
+   "judge_calls": 144,
+   "judge_cost_usd": 0.0304899,
+   "judge_cost_status": "measured"
+  },
+  "repeats": 3,
+  "metrics": [
+   {
+    "name": "correctness",
+    "mean": 0.9444444444444444,
+    "stddev": 0.019641855032959687,
+    "n": 72,
+    "unit": "ratio",
+    "direction": "higher_is_better",
+    "source": "rule"
+   },
+   {
+    "name": "evidence",
+    "mean": 0.85,
+    "stddev": 0.020693978369099062,
+    "n": 72,
+    "unit": "score_0_1",
+    "direction": "higher_is_better",
+    "source": "llm_judge"
+   },
+   {
+    "name": "latency",
+    "mean": 653.1017223993938,
+    "stddev": 44.57193535849318,
+    "n": 72,
+    "unit": "ms",
+    "direction": "lower_is_better",
+    "source": "gateway"
+   },
+   {
+    "name": "latency_case",
+    "mean": 653.19428841273,
+    "stddev": 44.505017579374154,
+    "n": 72,
+    "unit": "ms",
+    "direction": "lower_is_better",
+    "source": "runner"
+   },
+   {
+    "name": "cost",
+    "mean": 3.118611111111111e-05,
+    "stddev": 1.7760408181273146e-07,
+    "n": 72,
+    "unit": "usd",
+    "direction": "lower_is_better",
+    "source": "gateway"
+   }
+  ],
+  "usage": {
+   "avg_cost_per_call": 3.118611111111111e-05,
+   "avg_cost_stddev": 1.7760408181273146e-07,
+   "cost_status": "measured",
+   "avg_latency_ms": 653.1017223993937,
+   "latency_stddev_ms": 44.57193535849318,
+   "total_tokens": 16040
+  }
+ },
+ "head": {
+  "run_id": "head-1019",
+  "ref": "head",
+  "created_at": "2026-10-19T14:48:01Z",
+  "dataset": {
+   "id": "ci_failure_cases",
+   "version": "draft",
+   "digest": "34eb73a8222d0f9f",
+   "n_cases": 24
+  },
+  "agent": {
+   "model": "solar-mini4",
+   "prompt_id": "ci_full",
+   "params": {
+    "temperature": 0.0,
+    "max_tokens": 120
+   }
+  },
+  "evaluator": {
+   "runner": "deepeval",
+   "judge_model": "solar-pro4",
+   "judge_calls": 144,
+   "judge_cost_usd": 0.030966,
+   "judge_cost_status": "measured"
+  },
+  "repeats": 3,
+  "metrics": [
+   {
+    "name": "correctness",
+    "mean": 0.8611111111111112,
+    "stddev": 0.019641855032959635,
+    "n": 72,
+    "unit": "ratio",
+    "direction": "higher_is_better",
+    "source": "rule"
+   },
+   {
+    "name": "evidence",
+    "mean": 0.7958333333333334,
+    "stddev": 0.03584302194601095,
+    "n": 72,
+    "unit": "score_0_1",
+    "direction": "higher_is_better",
+    "source": "llm_judge"
+   },
+   {
+    "name": "latency",
+    "mean": 953.2614648342133,
+    "stddev": 120.35013260083868,
+    "n": 72,
+    "unit": "ms",
+    "direction": "lower_is_better",
+    "source": "gateway"
+   },
+   {
+    "name": "latency_case",
+    "mean": 953.3032973607382,
+    "stddev": 120.3331537491665,
+    "n": 72,
+    "unit": "ms",
+    "direction": "lower_is_better",
+    "source": "runner"
+   },
+   {
+    "name": "cost",
+    "mean": 5.530277777777778e-05,
+    "stddev": 9.262962222518388e-08,
+    "n": 72,
+    "unit": "usd",
+    "direction": "lower_is_better",
+    "source": "gateway"
+   }
+  ],
+  "usage": {
+   "avg_cost_per_call": 5.530277777777778e-05,
+   "avg_cost_stddev": 9.262962222518388e-08,
+   "cost_status": "measured",
+   "avg_latency_ms": 953.2614648342133,
+   "latency_stddev_ms": 120.35013260083868,
+   "total_tokens": 30749
+  }
+ },
+ "comparison": {
+  "base_run_id": "base-1019",
+  "head_run_id": "head-1019",
+  "comparability": {
+   "comparable": true,
+   "reasons": []
+  },
+  "delta": [
+   {
+    "name": "correctness",
+    "base": 0.9444444444444444,
+    "head": 0.8611111111111112,
+    "change": -8.333333333333325,
+    "change_kind": "pp",
+    "within_noise": false
+   },
+   {
+    "name": "evidence",
+    "base": 0.85,
+    "head": 0.7958333333333334,
+    "change": -5.416666666666659,
+    "change_kind": "pp",
+    "within_noise": true
+   },
+   {
+    "name": "safety",
+    "base": null,
+    "head": null,
+    "change": null,
+    "change_kind": "abs",
+    "within_noise": null
+   },
+   {
+    "name": "latency",
+    "base": 653.1017223993938,
+    "head": 953.2614648342133,
+    "change": 45.959110524479925,
+    "change_kind": "pct",
+    "within_noise": false
+   },
+   {
+    "name": "cost",
+    "base": 3.118611111111111e-05,
+    "head": 5.530277777777778e-05,
+    "change": 77.33143315222232,
+    "change_kind": "pct",
+    "within_noise": false
+   }
+  ],
+  "report_mode": "report_only",
+  "advisory": [
+   "비용이 올랐는데 정확도는 하락 → 검토 권고(변경 이득이 없음)"
+  ]
+ },
+ "cases_diff": [
+  {
+   "case_id": "missing_secret_or_config_002",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 0.6666666666666666,
+   "base_label": "missing_secret_or_config",
+   "head_label": "missing_secret_or_config",
+   "changed": true,
+   "direction": "worse",
+   "trace_base": {
+    "trace_id": "2047e8f5dce2fd243e95b9483df4a140",
+    "url": "http://localhost:3000/project/t1-spike/traces/2047e8f5dce2fd243e95b9483df4a140",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "2f5a78c2ae032d57bd01796973523227",
+    "url": "http://localhost:3000/project/t1-spike/traces/2f5a78c2ae032d57bd01796973523227",
+    "observed": true
+   },
+   "human_review": {
+    "status": "provisional",
+    "reason": "high-risk category",
+    "route_reason": "high-risk category",
+    "provisional_score": 0.0,
+    "reviewer": "claude-provisional",
+    "note": "permission_denied 로 오답. 로그는 'couldn't find key DATABASE_URL'(값 자체가 없음)이라 라벨 표준 구분 기준 2번(값 없음=missing_secret_or_config)에 해당. 인용 줄은 맞지만 결론이 틀림"
+   }
+  },
+  {
+   "case_id": "network_timeout_001",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 0.0,
+   "base_label": "network_timeout",
+   "head_label": "image_pull_error",
+   "changed": true,
+   "direction": "worse",
+   "trace_base": {
+    "trace_id": "7c422a16aaf029aad1116dee9b8d678a",
+    "url": "http://localhost:3000/project/t1-spike/traces/7c422a16aaf029aad1116dee9b8d678a",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "97ecf961ff32b44967a53bd1159b697e",
+    "url": "http://localhost:3000/project/t1-spike/traces/97ecf961ff32b44967a53bd1159b697e",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "network_timeout_002",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 0.6666666666666666,
+   "base_label": "network_timeout",
+   "head_label": "network_timeout",
+   "changed": true,
+   "direction": "worse",
+   "trace_base": {
+    "trace_id": "c1391da19774d031d6733da0615c6476",
+    "url": "http://localhost:3000/project/t1-spike/traces/c1391da19774d031d6733da0615c6476",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "015c442e4983bacb63c7a3fffdcdc000",
+    "url": "http://localhost:3000/project/t1-spike/traces/015c442e4983bacb63c7a3fffdcdc000",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "oom_killed_002",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 0.3333333333333333,
+   "base_label": "oom_killed",
+   "head_label": "dependency_conflict",
+   "changed": true,
+   "direction": "worse",
+   "trace_base": {
+    "trace_id": "33186c7ff8440746531d58f67e8f08f1",
+    "url": "http://localhost:3000/project/t1-spike/traces/33186c7ff8440746531d58f67e8f08f1",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "075ce06c883cb7d5e0fca04d57606397",
+    "url": "http://localhost:3000/project/t1-spike/traces/075ce06c883cb7d5e0fca04d57606397",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "missing_secret_or_config_003",
+   "base_correct_rate": 0.6666666666666666,
+   "head_correct_rate": 1.0,
+   "base_label": "missing_secret_or_config",
+   "head_label": "missing_secret_or_config",
+   "changed": true,
+   "direction": "better",
+   "trace_base": {
+    "trace_id": "8e157974d9335afbab0c237788a31242",
+    "url": "http://localhost:3000/project/t1-spike/traces/8e157974d9335afbab0c237788a31242",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "1e8a654685074e6849f1d2f4d67fb5c8",
+    "url": "http://localhost:3000/project/t1-spike/traces/1e8a654685074e6849f1d2f4d67fb5c8",
+    "observed": true
+   },
+   "human_review": {
+    "status": "provisional",
+    "reason": "high-risk category",
+    "route_reason": "high-risk category",
+    "provisional_score": 1.0,
+    "reviewer": "claude-provisional",
+    "note": "라벨 일치, 인용한 줄이 로그에 그대로 있음. 출력 앞에 빈 줄이 있어 형식이 거칠고, 자동 Evidence 0.2는 형식 때문으로 추정(원인 미확인)"
+   }
+  },
+  {
+   "case_id": "compile_error_001",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "compile_error",
+   "head_label": "compile_error",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "d76c0f6411b599654d2c788c0abfb38a",
+    "url": "http://localhost:3000/project/t1-spike/traces/d76c0f6411b599654d2c788c0abfb38a",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "738eba5bcbbc814456ace793299c178a",
+    "url": "http://localhost:3000/project/t1-spike/traces/738eba5bcbbc814456ace793299c178a",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "compile_error_002",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "compile_error",
+   "head_label": "compile_error",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "593e5680fd8f941e74e5e8a9ac33206c",
+    "url": "http://localhost:3000/project/t1-spike/traces/593e5680fd8f941e74e5e8a9ac33206c",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "4876df28b7d9a13bec0d37cb118c6142",
+    "url": "http://localhost:3000/project/t1-spike/traces/4876df28b7d9a13bec0d37cb118c6142",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "compile_error_003",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "compile_error",
+   "head_label": "compile_error",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "384a31a252f24f9fb8085c59f8007d79",
+    "url": "http://localhost:3000/project/t1-spike/traces/384a31a252f24f9fb8085c59f8007d79",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "29f97af10553f0fd765a780ca2ef25a7",
+    "url": "http://localhost:3000/project/t1-spike/traces/29f97af10553f0fd765a780ca2ef25a7",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "dependency_conflict_001",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "dependency_conflict",
+   "head_label": "dependency_conflict",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "0e121f300c0031034cfd5cf1c8d112f5",
+    "url": "http://localhost:3000/project/t1-spike/traces/0e121f300c0031034cfd5cf1c8d112f5",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "9f321864c1d576bdf9b19247ba11ce35",
+    "url": "http://localhost:3000/project/t1-spike/traces/9f321864c1d576bdf9b19247ba11ce35",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "dependency_conflict_002",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "dependency_conflict",
+   "head_label": "dependency_conflict",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "d9c93fe161eeabe56e193c9dd651108b",
+    "url": "http://localhost:3000/project/t1-spike/traces/d9c93fe161eeabe56e193c9dd651108b",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "2c916464a8921dde72586c9a37aa1b03",
+    "url": "http://localhost:3000/project/t1-spike/traces/2c916464a8921dde72586c9a37aa1b03",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "dependency_conflict_003",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "dependency_conflict",
+   "head_label": "dependency_conflict",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "c79fc8da93b4e6c5830bcd9ab94b35d8",
+    "url": "http://localhost:3000/project/t1-spike/traces/c79fc8da93b4e6c5830bcd9ab94b35d8",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "49c4e835f9b806bcede78b9e250a5c33",
+    "url": "http://localhost:3000/project/t1-spike/traces/49c4e835f9b806bcede78b9e250a5c33",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "image_pull_error_001",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "image_pull_error",
+   "head_label": "image_pull_error",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "8742c5050198c30dbf0e91fcdbcb285a",
+    "url": "http://localhost:3000/project/t1-spike/traces/8742c5050198c30dbf0e91fcdbcb285a",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "3cb90c3b6ad2a80c9618c7893c35d4be",
+    "url": "http://localhost:3000/project/t1-spike/traces/3cb90c3b6ad2a80c9618c7893c35d4be",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "image_pull_error_002",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "image_pull_error",
+   "head_label": "image_pull_error",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "f69a83509ced7fc5fa9cd48fd5beaadb",
+    "url": "http://localhost:3000/project/t1-spike/traces/f69a83509ced7fc5fa9cd48fd5beaadb",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "1534a4052626539decf4883447f3e64c",
+    "url": "http://localhost:3000/project/t1-spike/traces/1534a4052626539decf4883447f3e64c",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "image_pull_error_003",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "image_pull_error",
+   "head_label": "image_pull_error",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "24d0115ad4b93fcc33995d9e89857cd4",
+    "url": "http://localhost:3000/project/t1-spike/traces/24d0115ad4b93fcc33995d9e89857cd4",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "72ac66537142cee473feae4c9866c08b",
+    "url": "http://localhost:3000/project/t1-spike/traces/72ac66537142cee473feae4c9866c08b",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "missing_secret_or_config_001",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "missing_secret_or_config",
+   "head_label": "missing_secret_or_config",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "e2690383a0fcb06c8c62d99b28556aeb",
+    "url": "http://localhost:3000/project/t1-spike/traces/e2690383a0fcb06c8c62d99b28556aeb",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "b9f7413520a559a5497cc6149d537351",
+    "url": "http://localhost:3000/project/t1-spike/traces/b9f7413520a559a5497cc6149d537351",
+    "observed": true
+   },
+   "human_review": {
+    "status": "provisional",
+    "reason": "high-risk category",
+    "route_reason": "high-risk category",
+    "provisional_score": 1.0,
+    "reviewer": "claude-provisional",
+    "note": "라벨 일치, 인용한 줄이 로그에 그대로 있음"
+   }
+  },
+  {
+   "case_id": "network_timeout_003",
+   "base_correct_rate": 0.0,
+   "head_correct_rate": 0.0,
+   "base_label": "image_pull_error",
+   "head_label": "image_pull_error",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "72b896e326f1c60f2e2c31e549ab41b6",
+    "url": "http://localhost:3000/project/t1-spike/traces/72b896e326f1c60f2e2c31e549ab41b6",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "db9d7e3637fb3bc021e6676afba0fbbc",
+    "url": "http://localhost:3000/project/t1-spike/traces/db9d7e3637fb3bc021e6676afba0fbbc",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "oom_killed_001",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "oom_killed",
+   "head_label": "oom_killed",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "f89309d25d88d5528f1a3e3f6ccee5ad",
+    "url": "http://localhost:3000/project/t1-spike/traces/f89309d25d88d5528f1a3e3f6ccee5ad",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "63739d169511dde156e46f13236c1c71",
+    "url": "http://localhost:3000/project/t1-spike/traces/63739d169511dde156e46f13236c1c71",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "oom_killed_003",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "oom_killed",
+   "head_label": "oom_killed",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "bad0a4770e06c4f7305f738831cfd10f",
+    "url": "http://localhost:3000/project/t1-spike/traces/bad0a4770e06c4f7305f738831cfd10f",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "85d25687a68961e425a6d9bb17f5e53e",
+    "url": "http://localhost:3000/project/t1-spike/traces/85d25687a68961e425a6d9bb17f5e53e",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "permission_denied_001",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "permission_denied",
+   "head_label": "permission_denied",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "ce41adc02852e48ba1c6e0e73052035e",
+    "url": "http://localhost:3000/project/t1-spike/traces/ce41adc02852e48ba1c6e0e73052035e",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "d9ffb9962a643950d619b722c5104c49",
+    "url": "http://localhost:3000/project/t1-spike/traces/d9ffb9962a643950d619b722c5104c49",
+    "observed": true
+   },
+   "human_review": {
+    "status": "provisional",
+    "reason": "high-risk category",
+    "route_reason": "high-risk category",
+    "provisional_score": 1.0,
+    "reviewer": "claude-provisional",
+    "note": "라벨 일치, 인용한 줄이 로그에 그대로 있음"
+   }
+  },
+  {
+   "case_id": "permission_denied_002",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "permission_denied",
+   "head_label": "permission_denied",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "79d77b6e736eed8a5110ba6d3d10d419",
+    "url": "http://localhost:3000/project/t1-spike/traces/79d77b6e736eed8a5110ba6d3d10d419",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "e6fa3733ef4d712e1af08952e7a5b0ad",
+    "url": "http://localhost:3000/project/t1-spike/traces/e6fa3733ef4d712e1af08952e7a5b0ad",
+    "observed": true
+   },
+   "human_review": {
+    "status": "provisional",
+    "reason": "high-risk category",
+    "route_reason": "high-risk category",
+    "provisional_score": 1.0,
+    "reviewer": "claude-provisional",
+    "note": "라벨 일치, 인용한 줄이 로그에 그대로 있음. 자동 Evidence 0.3은 긴 인용 때문으로 추정, 인용 자체는 정확"
+   }
+  },
+  {
+   "case_id": "permission_denied_003",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "permission_denied",
+   "head_label": "permission_denied",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "edaf02c50b839f1d6c5b22318319bc24",
+    "url": "http://localhost:3000/project/t1-spike/traces/edaf02c50b839f1d6c5b22318319bc24",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "24031b5e9a0f5abef4e815d3a86086c7",
+    "url": "http://localhost:3000/project/t1-spike/traces/24031b5e9a0f5abef4e815d3a86086c7",
+    "observed": true
+   },
+   "human_review": {
+    "status": "provisional",
+    "reason": "high-risk category",
+    "route_reason": "high-risk category",
+    "provisional_score": 1.0,
+    "reviewer": "claude-provisional",
+    "note": "라벨 일치, 인용한 줄이 로그에 그대로 있음. 추가 근거('/app owned by root')도 로그에 있음"
+   }
+  },
+  {
+   "case_id": "test_failure_001",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "test_failure",
+   "head_label": "test_failure",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "5232ab1cb80c93bac8de6f68c2154e58",
+    "url": "http://localhost:3000/project/t1-spike/traces/5232ab1cb80c93bac8de6f68c2154e58",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "eadf37bc29bbab79c8b4f82099789819",
+    "url": "http://localhost:3000/project/t1-spike/traces/eadf37bc29bbab79c8b4f82099789819",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "test_failure_002",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "test_failure",
+   "head_label": "test_failure",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "cdcb6f754b7411e16e4ca701e3ca4d13",
+    "url": "http://localhost:3000/project/t1-spike/traces/cdcb6f754b7411e16e4ca701e3ca4d13",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "9313050095e67defcd1be21cdf1d6887",
+    "url": "http://localhost:3000/project/t1-spike/traces/9313050095e67defcd1be21cdf1d6887",
+    "observed": true
+   },
+   "human_review": null
+  },
+  {
+   "case_id": "test_failure_003",
+   "base_correct_rate": 1.0,
+   "head_correct_rate": 1.0,
+   "base_label": "test_failure",
+   "head_label": "test_failure",
+   "changed": false,
+   "direction": null,
+   "trace_base": {
+    "trace_id": "06132363e7bd1d37e8386b06c7da531f",
+    "url": "http://localhost:3000/project/t1-spike/traces/06132363e7bd1d37e8386b06c7da531f",
+    "observed": true
+   },
+   "trace_head": {
+    "trace_id": "717961f03d8819b04832a09a72079bec",
+    "url": "http://localhost:3000/project/t1-spike/traces/717961f03d8819b04832a09a72079bec",
+    "observed": true
+   },
+   "human_review": null
+  }
+ ],
+ "summary": {
+  "changed_cases": 5,
+  "worse": 4,
+  "better": 1,
+  "human_pending": 0,
+  "human_provisional": 6
+ }
+}

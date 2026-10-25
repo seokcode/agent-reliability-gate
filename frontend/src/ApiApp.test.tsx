@@ -1,0 +1,96 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ApiApp from './ApiApp'
+import { setToken } from './api'
+
+vi.mock('virtual:pwa-register/react', () => ({
+  useRegisterSW: () => ({ needRefresh: [false, vi.fn()], offlineReady: [false, vi.fn()], updateServiceWorker: vi.fn() }),
+}))
+
+const RUN = (id: string) => ({ run_id: id, ref: id, dataset: { id: 'ci', version: '1', digest: 'x', n_cases: 24 }, agent: { model: 'm', prompt_id: 'p' },
+  evaluator: { runner: 'deepeval' }, repeats: 3, metrics: [], usage: {} })
+const RESULT = {
+  schema_version: '0.1-draft', base: RUN('base'), head: RUN('head'),
+  comparison: { base_run_id: 'b', head_run_id: 'h', comparability: { comparable: true, reasons: [] }, report_mode: 'report_only', advisory: [],
+    delta: [{ name: 'correctness', base: 0.94, head: 0.86, change: -8.3, change_kind: 'pp', within_noise: false }] },
+  cases_diff: [], summary: { changed_cases: 0, worse: 0, better: 0, human_pending: 0, human_provisional: 0 },
+}
+
+let decisions: unknown[]
+let calls: { method: string; url: string; auth: string | null }[]
+let approved: boolean
+
+function route(method: string, path: string) {
+  if (path === '/v1/projects') return [{ id: 'p', slug: 'p1', name: '프로젝트 1' }]
+  if (path === '/v1/projects/p1') return { id: 'p', slug: 'p1', name: '프로젝트 1', my_role: 'approver' }
+  if (path === '/v1/projects/p1/comparisons') return [{ id: 'c1aaaaaa-0000', base_run_id: 'b', head_run_id: 'h', created_at: '2026-10-25T00:00:00Z', comparable: true }]
+  if (path === '/v1/projects/p1/comparisons/c1aaaaaa-0000') return { id: 'c1aaaaaa-0000', result: RESULT }
+  if (path === '/v1/projects/p1/comparisons/c1aaaaaa-0000/decisions') return decisions
+  if (path === '/v1/projects/p1/policies') return [{ id: 'pol1', name: 'default', version: '1', thresholds_approved: approved, thresholds_approved_by: approved ? 'carol' : null }]
+  if (path === '/v1/projects/p1/datasets') return [{ id: 'ds1', name: 'ci', version: '1', digest: 'abcdef0123456789', n_cases: 24, approved, approved_by: approved ? 'carol' : null }]
+  if (path === '/v1/projects/p1/comparisons/c1aaaaaa-0000/decision' && method === 'POST') {
+    const d = { id: 'd1', comparison_id: 'c1', decision: 'not_ready', effective_decision: 'not_ready', reasons: ['데이터셋 지문이 승인되지 않았다'], overridden_by: null, override_reason: null, created_at: '' }
+    decisions = [d]
+    return { ...d, exit_code: 1, approved: {} }
+  }
+  if (path === '/v1/projects/p1/datasets/ds1/approve' && method === 'POST') { approved = true; return { id: 'ds1' } }
+  throw new Error(`unmocked ${method} ${path}`)
+}
+
+beforeEach(() => {
+  decisions = []; calls = []; approved = false
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    const u = new URL(url, 'http://api.test')
+    calls.push({ method: init.method ?? 'GET', url: u.pathname, auth: (init.headers as Record<string, string>)?.Authorization ?? null })
+    try {
+      return { ok: true, status: 200, json: async () => route(init.method ?? 'GET', u.pathname) }
+    } catch {
+      return { ok: false, status: 404, json: async () => ({ detail: '없음' }) }
+    }
+  }))
+  setToken('tok-123456')
+  vi.stubGlobal('prompt', vi.fn(() => '승인 근거 문서'))
+})
+afterEach(() => { vi.unstubAllGlobals(); setToken('') })
+
+describe('ApiApp', () => {
+  it('asks for a token first and keeps it only in sessionStorage', async () => {
+    setToken('')
+    render(<ApiApp />)
+    await userEvent.type(screen.getByLabelText('API 토큰'), 'tok-abc')
+    await userEvent.click(screen.getByRole('button', { name: '연결' }))
+    expect(sessionStorage.getItem('arg:token')).toBe('tok-abc')
+  })
+
+  it('sends the bearer token and never calls LiteLLM/Langfuse directly', async () => {
+    render(<ApiApp />)
+    await waitFor(() => expect(screen.getByText('비교와 release 결정')).toBeInTheDocument())
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls.every((c) => c.url.startsWith('/v1/') && c.auth === 'Bearer tok-123456')).toBe(true)
+  })
+
+  it('shows not_ready after computing a decision with unapproved data, then lets an approver approve the dataset', async () => {
+    render(<ApiApp />)
+    await waitFor(() => expect(screen.getByRole('button', { name: '결정 계산' })).toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: '결정 계산' }))
+    await waitFor(() => expect(document.querySelector('[data-decision="not_ready"]')).not.toBeNull())
+    expect(screen.getByText('데이터셋 지문이 승인되지 않았다')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '예외 승인' })).not.toBeInTheDocument() // not_ready 는 예외 승인 대상이 아니다
+    await userEvent.click(screen.getByRole('tab', { name: '승인' }))
+    await userEvent.click(await screen.findByRole('button', { name: '승인' }, { timeout: 3000 }).catch(() => screen.getAllByRole('button', { name: '승인' })[0]))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/datasets/ds1/approve'))).toBe(true))
+  })
+
+  it('renders the four decision values with distinct labels', async () => {
+    const { DECISION_LABEL } = await import('./ApiApp')
+    expect(Object.keys(DECISION_LABEL).sort()).toEqual(['fail', 'not_ready', 'pass', 'warn'])
+    expect(new Set(Object.values(DECISION_LABEL)).size).toBe(4)
+  })
+
+  it('shows API errors to the user', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ detail: '인증이 필요하다' }) })))
+    render(<ApiApp />)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('인증이 필요하다'))
+  })
+})

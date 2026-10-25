@@ -1,0 +1,629 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "arg-result.schema.json",
+  "title": "ARG result contract v0.1-draft",
+  "description": "ARG(Agent Reliability Gate) 공통 결과 형식. 도구(DeepEval, promptfoo, LiteLLM, Langfuse)가 달라도 비교기는 이 형식만 읽는다. 값을 모르면 0이 아니라 null.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "0.1-draft"
+    },
+    "run": {
+      "type": "object",
+      "required": [
+        "run_id",
+        "ref",
+        "dataset",
+        "agent",
+        "evaluator",
+        "repeats"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "description": "commit 또는 브랜치(예: main, pr-1). 로컬 실행이면 'local'"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "dataset": {
+          "type": "object",
+          "required": [
+            "id",
+            "version",
+            "digest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "digest": {
+              "type": "string",
+              "description": "케이스 파일 내용 해시(sha256 앞 16자 등). 두 실행이 같은 케이스를 썼는지 비교용"
+            },
+            "n_cases": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "agent": {
+          "type": "object",
+          "required": [
+            "model",
+            "prompt_id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "prompt_id": {
+              "type": "string"
+            },
+            "params": {
+              "type": "object",
+              "description": "temperature, max_tokens 등"
+            }
+          }
+        },
+        "evaluator": {
+          "type": "object",
+          "required": [
+            "runner"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "runner": {
+              "type": "string",
+              "description": "deepeval 등"
+            },
+            "runner_version": {
+              "type": "string"
+            },
+            "judge_model": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "judge_calls": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "judge_cost_usd": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "판정 모델 호출 비용 합계(USD). 가격을 모르면 null. DeepEval 은 판정 비용을 알려 주지 않아 어댑터가 LiteLLM 에서 합산한다."
+            },
+            "judge_cost_status": {
+              "enum": [
+                "measured",
+                "unknown_price"
+              ]
+            }
+          }
+        },
+        "repeats": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "같은 케이스를 몇 번 반복 실행했는가"
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    },
+    "summary": {
+      "type": "object",
+      "description": "케이스 집계. 지표별 평균과 반복 편차. 비교기는 이것을 우선 사용한다.",
+      "additionalProperties": false,
+      "properties": {
+        "metrics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metric_summary"
+          }
+        },
+        "usage": {
+          "$ref": "#/$defs/usage_summary"
+        }
+      }
+    },
+    "comparison": {
+      "$ref": "#/$defs/comparison"
+    }
+  },
+  "$defs": {
+    "metric": {
+      "type": "object",
+      "required": [
+        "name",
+        "domain",
+        "value",
+        "unit",
+        "direction",
+        "source",
+        "availability"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "enum": [
+            "correctness",
+            "correctness_macro",
+            "evidence",
+            "evidence_rule",
+            "evidence_combined",
+            "tool_usage",
+            "safety",
+            "latency",
+            "latency_case",
+            "latency_trace",
+            "cost",
+            "human_correct"
+          ]
+        },
+        "domain": {
+          "enum": [
+            "quality",
+            "agent_behavior",
+            "operations"
+          ]
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "측정 안 됐으면 null"
+        },
+        "unit": {
+          "enum": [
+            "ratio",
+            "score_0_1",
+            "ms",
+            "usd",
+            "count"
+          ]
+        },
+        "direction": {
+          "enum": [
+            "higher_is_better",
+            "lower_is_better"
+          ]
+        },
+        "source": {
+          "enum": [
+            "rule",
+            "llm_judge",
+            "human",
+            "gateway",
+            "runner",
+            "langfuse_trace",
+            "not_applicable"
+          ],
+          "description": "점수를 어떤 방식으로 얻었나(평가 전환 라우터가 기록)"
+        },
+        "availability": {
+          "enum": [
+            "measured",
+            "missing",
+            "not_applicable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "judge 사유 등"
+        }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "required": [
+        "tokens",
+        "cost_amount",
+        "cost_status",
+        "cost_source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tokens": {
+          "type": "object",
+          "required": [
+            "prompt",
+            "completion"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "prompt": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "completion": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        },
+        "cost_amount": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "USD. 가격을 모르면 null(0 아님)"
+        },
+        "cost_status": {
+          "enum": [
+            "measured",
+            "estimated",
+            "unknown_price"
+          ]
+        },
+        "cost_source": {
+          "enum": [
+            "litellm_header",
+            "litellm_spend_log",
+            "configured_price",
+            "none"
+          ]
+        },
+        "currency": {
+          "type": "string",
+          "description": "cost_amount 의 통화(동석님 수집 설계 2절의 usage.currency). 지금은 USD 고정"
+        },
+        "latency_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "required": [
+        "case_id",
+        "status",
+        "metrics",
+        "usage"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "repeat_index": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "error",
+            "skipped"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trace_ref": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "required": [
+                "trace_id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "trace_id": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "observed": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Langfuse 에서 실제로 조회됐는가(null=확인 안 함)"
+                }
+              }
+            }
+          ],
+          "description": "Langfuse trace 참조. 문자열(예전 형식) 또는 {trace_id, url, observed}. 없으면 null"
+        },
+        "output": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "에이전트 출력(디버깅용, 짧게)"
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metric"
+          }
+        },
+        "usage": {
+          "$ref": "#/$defs/usage"
+        },
+        "prediction": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "에이전트가 낸 분류 라벨(정규화 후). 케이스별 변화 비교용"
+        },
+        "human_review": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "pending",
+                "provisional",
+                "confirmed"
+              ],
+              "description": "pending=사람 검토 대기, provisional=Claude 임시 판단(최종 결정 대기), confirmed=사람이 확정"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "route_reason": {
+              "type": "string"
+            },
+            "provisional_score": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "reviewer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "metric_summary": {
+      "type": "object",
+      "required": [
+        "name",
+        "mean",
+        "stddev",
+        "n",
+        "unit",
+        "direction",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "mean": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stddev": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "반복 실행 간 표준편차(반복 1회면 null)"
+        },
+        "n": {
+          "type": "integer"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "higher_is_better",
+            "lower_is_better"
+          ]
+        },
+        "source": {
+          "type": "string"
+        }
+      }
+    },
+    "usage_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "avg_cost_per_call": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "avg_cost_stddev": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cost_status": {
+          "enum": [
+            "measured",
+            "estimated",
+            "unknown_price",
+            "mixed"
+          ]
+        },
+        "avg_latency_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "latency_stddev_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "total_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "required": [
+        "base_run_id",
+        "head_run_id",
+        "comparability",
+        "delta",
+        "report_mode"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "base_run_id": {
+          "type": "string"
+        },
+        "head_run_id": {
+          "type": "string"
+        },
+        "comparability": {
+          "type": "object",
+          "required": [
+            "comparable",
+            "reasons"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "comparable": {
+              "type": "boolean"
+            },
+            "reasons": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "delta": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "base",
+              "head",
+              "change",
+              "within_noise"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "base": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "head": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "change": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "head - base (정확도류는 퍼센트포인트, 비용·지연은 상대 %)"
+              },
+              "change_kind": {
+                "enum": [
+                  "pp",
+                  "pct",
+                  "abs"
+                ]
+              },
+              "within_noise": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "차이가 반복 편차 안이면 true, 편차를 알 수 없으면 null"
+              }
+            }
+          }
+        },
+        "report_mode": {
+          "const": "report_only"
+        },
+        "advisory": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "권고 문장(차단 아님)"
+        }
+      }
+    }
+  }
+}

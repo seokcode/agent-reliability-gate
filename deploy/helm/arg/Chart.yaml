@@ -1,0 +1,6 @@
+apiVersion: v2
+name: arg
+description: ARG (Agent Reliability Gate) Web + API + migration + evaluation-Job RBAC + optional DB backup. ARG PostgreSQL is NOT installed by this chart (use the infrastructure-provided one, e.g. arg-data/arg-postgres).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

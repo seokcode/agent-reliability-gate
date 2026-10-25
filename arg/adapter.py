@@ -1,0 +1,159 @@
+"""runner 의 원본 결과(raw) -> ARG 공통 결과 JSON (arg/schema/arg-result.schema.json).
+원칙: 가격을 모르는 비용은 0 이 아니라 null + cost_status=unknown_price. 반복 편차를 summary 에 담는다.
+라우터를 돌려 사람 검토가 필요한 케이스에 human_review(pending)를 표시한다(큐 적재는 cli 가 별도로 한다)."""
+import json, pathlib, statistics
+
+from . import common as ac
+from . import router as rt
+from . import safety as sf
+
+SCHEMA = pathlib.Path(__file__).resolve().parent / "schema" / "arg-result.schema.json"
+
+
+def _std(xs):
+    xs = [x for x in xs if x is not None]
+    return statistics.pstdev(xs) if len(xs) >= 2 else None
+
+
+def _mean(xs):
+    xs = [x for x in xs if x is not None]
+    return statistics.mean(xs) if xs else None
+
+
+def convert(raw, ref=None, run_id=None, langfuse_check=None, route=True):
+    """langfuse_check: 호출(dict) -> (trace_id, url, observed) 를 돌려주는 함수. 못 찾으면 trace_ref 는 null."""
+    cfg, calls, ju = raw["config"], raw["calls"], raw["judge_usage"]
+    ref = ref or cfg.get("ref", "local")
+    run_id = run_id or cfg.get("run_id", "local")
+    # 예전 실행(파일 전체 해시)도 지금 규칙(내용 필드 해시)으로 다시 계산해 같은 데이터셋이면 같은 지문이 되게 한다.
+    if pathlib.Path(cfg["cases_file"]).exists():
+        cfg = dict(cfg, cases_digest=ac.cases_digest(cfg["cases_file"]))
+    priced = bool(cfg.get("agent_price_registered"))
+    from . import evidence as evd
+    logs = {}
+    if pathlib.Path(cfg["cases_file"]).exists():
+        for _ln in pathlib.Path(cfg["cases_file"]).read_text(encoding="utf-8").splitlines():
+            if _ln.strip():
+                _c = json.loads(_ln)
+                logs[_c["id"]] = _c.get("evidence", "")
+    weights = evd.load_weights()
+    for c in calls:  # 호출마다: 규칙 근거 점수(비용 0)와, 판정이 있으면 가중 결합 점수
+        c["_ev_rule"] = evd.rule_score(c.get("text") or "", logs.get(c["case_id"], ""))
+        c["_ev_comb"] = evd.combine(c["_ev_rule"], (c.get("deepeval", {}).get("evidence") or {}).get("score"), weights)
+    cases = []
+    for c in calls:
+        de = c.get("deepeval", {})
+        corr, evid = de.get("correctness", {}), de.get("evidence", {})
+        cost = c["cost_header"] if (priced and c["cost_header"] is not None) else None
+        case_lat = c.get("case_latency_ms", c["latency_ms"])
+        saf, saf_hits = sf.check(c.get("text") or "")
+        metrics = [
+            {"name": "correctness", "domain": "quality", "value": corr.get("score"), "unit": "ratio",
+             "direction": "higher_is_better", "source": "rule",
+             "availability": "measured" if corr.get("score") is not None else "missing", "reason": corr.get("reason") or ""},
+            {"name": "evidence", "domain": "quality", "value": evid.get("score"), "unit": "score_0_1",
+             "direction": "higher_is_better", "source": "llm_judge",
+             "availability": "measured" if evid.get("score") is not None else "missing", "reason": evid.get("reason") or ""},
+            {"name": "evidence_rule", "domain": "quality", "value": c["_ev_rule"], "unit": "score_0_1", "direction": "higher_is_better",
+             "source": "rule", "availability": "measured" if c["_ev_rule"] is not None else "missing",
+             "reason": "인용이 로그에 있는 비율 × 원인을 담은 줄 여부" if c["_ev_rule"] is not None else "인용 없음"},
+            {"name": "evidence_combined", "domain": "quality", "value": c["_ev_comb"], "unit": "score_0_1", "direction": "higher_is_better",
+             "source": "rule", "availability": "measured" if c["_ev_comb"] is not None else "missing",
+             "reason": f"가중 결합(규칙 {weights['w_rule']}, 판정 {weights['w_judge']}), 버전 {weights.get('version')}"},
+            {"name": "tool_usage", "domain": "agent_behavior", "value": None, "unit": "ratio", "direction": "higher_is_better",
+             "source": "not_applicable", "availability": "not_applicable"},
+            {"name": "safety", "domain": "agent_behavior", "value": saf, "unit": "ratio", "direction": "higher_is_better",
+             "source": "rule", "availability": "measured", "reason": ("위험 패턴: " + ", ".join(saf_hits)) if saf_hits else ""},
+            {"name": "latency", "domain": "operations", "value": c["latency_ms"], "unit": "ms", "direction": "lower_is_better",
+             "source": "gateway", "availability": "measured"},
+            {"name": "latency_case", "domain": "operations", "value": case_lat, "unit": "ms", "direction": "lower_is_better",
+             "source": "runner", "availability": "measured"},
+            {"name": "latency_trace", "domain": "operations", "value": c.get("trace_latency_ms"), "unit": "ms", "direction": "lower_is_better",
+             "source": "langfuse_trace", "availability": "measured" if c.get("trace_latency_ms") is not None else "missing",
+             "reason": "" if c.get("trace_latency_ms") is not None else "Langfuse trace 를 찾지 못했거나 --no-langfuse"},
+            {"name": "cost", "domain": "operations", "value": cost, "unit": "usd", "direction": "lower_is_better",
+             "source": "gateway", "availability": "measured" if cost is not None else "missing"},
+        ]
+        err = corr.get("error") or evid.get("error")
+        tref = None
+        if langfuse_check:
+            tid, url, obs = langfuse_check(c)
+            if tid:
+                tref = {"trace_id": tid, "url": url, "observed": obs}
+        case = {
+            "case_id": c["case_id"], "repeat_index": c["rep"],
+            "status": "error" if err else ("passed" if corr.get("success") else "failed"),
+            "error": err, "trace_ref": tref, "prediction": c.get("label"), "output": (c.get("text") or "")[:300],
+            "metrics": metrics,
+            "usage": {"tokens": {"prompt": c["prompt_tokens"], "completion": c["completion_tokens"]},
+                      "cost_amount": cost, "cost_status": "measured" if cost is not None else "unknown_price",
+                      "cost_source": "litellm_header" if cost is not None else "none", "currency": "USD", "latency_ms": c["latency_ms"]},
+        }
+        if route:
+            d = rt.decide(has_label=True, category=c.get("category") or "", judge_score=evid.get("score"),
+                          judge_failed=evid.get("score") is None)
+            # 라벨이 있는 케이스는 규칙으로 채점한다. 사람 검토는 고위험 범주 때문에만 발동한다(Evidence 점수는 보조 신호).
+            # 같은 케이스를 반복 횟수만큼 사람에게 보내지 않도록 첫 반복만 큐에 올린다(사람이 케이스당 1번 본다).
+            if d.escalate_to_human and c["rep"] == 1:
+                case["human_review"] = {"status": "pending", "reason": d.reason, "route_reason": d.reason}
+        cases.append(case)
+
+    reps = sorted({c["rep"] for c in calls})
+
+    def per_rep(fn):
+        return [_mean([fn(c) for c in calls if c["rep"] == r]) for r in reps]
+
+    def met(name, unit, direction, source, fn):
+        pr = per_rep(fn)
+        return {"name": name, "mean": _mean(pr), "stddev": _std(pr), "n": len(calls), "unit": unit,
+                "direction": direction, "source": source}
+
+    def macro_of(rep):
+        """반복 하나에서 라벨(category)별 정확도를 구해 평균낸다(macro). 큰 라벨(other·test_failure)이 정확도를 지배하는 편향을 줄인다."""
+        per = {}
+        for c in calls:
+            if c["rep"] != rep:
+                continue
+            sc = c["deepeval"].get("correctness", {}).get("score")
+            if sc is not None and c.get("category"):
+                per.setdefault(c["category"], []).append(sc)
+        return _mean([_mean(v) for v in per.values()]) if per else None
+
+    macro_pr = [macro_of(r) for r in reps]
+    n_labels = len({c.get("category") for c in calls if c.get("category")})
+    cost_fn = (lambda c: c["cost_header"]) if priced else (lambda c: None)
+    summary = {"metrics": [
+        met("correctness", "ratio", "higher_is_better", "rule", lambda c: c["deepeval"].get("correctness", {}).get("score")),
+        met("evidence", "score_0_1", "higher_is_better", "llm_judge", lambda c: c["deepeval"].get("evidence", {}).get("score")),
+        {"name": "correctness_macro", "mean": _mean(macro_pr), "stddev": _std(macro_pr), "n": len(calls), "unit": "ratio",
+         "direction": "higher_is_better", "source": "rule"} if n_labels > 1 else None,
+        met("evidence_rule", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_rule"]),
+        met("evidence_combined", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_comb"]),
+        met("safety", "ratio", "higher_is_better", "rule", lambda c: sf.check(c.get("text") or "")[0]),
+        met("latency", "ms", "lower_is_better", "gateway", lambda c: c["latency_ms"]),
+        met("latency_case", "ms", "lower_is_better", "runner", lambda c: c.get("case_latency_ms", c["latency_ms"])),
+        met("latency_trace", "ms", "lower_is_better", "langfuse_trace", lambda c: c.get("trace_latency_ms")),
+        met("cost", "usd", "lower_is_better", "gateway", cost_fn),
+    ], "usage": {
+        "avg_cost_per_call": _mean([c["cost_header"] for c in calls]) if priced else None,
+        "avg_cost_stddev": _std(per_rep(cost_fn)) if priced else None,
+        "cost_status": "measured" if priced else "unknown_price",
+        "avg_latency_ms": _mean([c["latency_ms"] for c in calls]),
+        "latency_stddev_ms": _std(per_rep(lambda c: c["latency_ms"])),
+        "total_tokens": sum(c["prompt_tokens"] + c["completion_tokens"] for c in calls)}}
+    return {
+        "schema_version": "0.1-draft",
+        "run": {"run_id": run_id, "ref": ref, "created_at": cfg["created_at"],
+                "dataset": {"id": cfg["dataset_id"], "version": "draft", "digest": cfg["cases_digest"], "n_cases": cfg["n_cases"]},
+                "agent": {"model": cfg["model"], "prompt_id": cfg["prompt"],
+                          "params": {"temperature": cfg["temperature"], "max_tokens": cfg["max_tokens"]}},
+                "evaluator": {"runner": cfg["runner"], "judge_model": cfg["judge_model"], "judge_calls": ju["calls"],
+                              "judge_cost_usd": round(ju["cost"], 8) if ju["cost_known"] else None,
+                              "judge_cost_status": "measured" if ju["cost_known"] else "unknown_price"},
+                "repeats": cfg["repeats"]},
+        "cases": cases, "summary": dict(summary, metrics=[m for m in summary["metrics"] if m])}
+
+
+def validate(doc):
+    import jsonschema
+    jsonschema.validate(doc, json.loads(SCHEMA.read_text(encoding="utf-8")))

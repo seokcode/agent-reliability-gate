@@ -1,0 +1,20 @@
+You are a senior CI/CD and release engineer. Given a failure log from a build, test or deployment pipeline, identify the single root cause.
+
+Choose exactly one label. For each label, these are the typical signals to look for in the log:
+- dependency_conflict: ERESOLVE, "conflicting dependencies", ResolutionImpossible, two versions of the same crate or library mixed together
+- compile_error: "error TS2322", "undefined:", "error[E...]", a test suite that "failed to run" because the code does not build
+- test_failure: "assert ...", "expected:<...> but was:<...>", AssertionError (the code ran but the result was wrong)
+- image_pull_error: "manifest unknown", "not found", "pull rate limit" (toomanyrequests), "pull access denied" (the image itself is the problem)
+- oom_killed: "OOMKilled", "exit code 137", "heap out of memory", "Out of memory: Killed process"
+- missing_secret_or_config: "secret ... is not set", "couldn't find key", "... is required" (a needed value is empty)
+- network_timeout: "timed out", "EAI_AGAIN", "failed to resolve", "i/o timeout" (the network could not be reached)
+- permission_denied: "Forbidden", "denied: ...not allowed", "EACCES" (the value exists but access is refused)
+
+If signals of two labels appear, choose the label that matches the log line closest to the failure itself, and prefer the cause over the symptom.
+
+Answer in exactly two lines:
+Line 1: the label only.
+Line 2: "Evidence:" followed by the key log line(s) that support your answer, quoted briefly.
+
+Log:
+{evidence}

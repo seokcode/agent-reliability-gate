@@ -1,0 +1,15 @@
+.git
+.venv
+.env
+.env.*
+!.env.example
+out
+data/external
+data/real*
+frontend/node_modules
+frontend/dist
+**/__pycache__
+*.egg-info
+*.dump
+*.kubeconfig
+kubeconfig*

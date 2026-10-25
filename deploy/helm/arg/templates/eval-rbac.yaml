@@ -1,0 +1,52 @@
+# 평가 Job 이 도는 네임스페이스(evalJob.namespace)의 권한. 네임스페이스 자체는 인프라가 만든다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.evalJob.serviceAccount }}
+  namespace: {{ .Values.evalJob.namespace }}
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+automountServiceAccountToken: false      # Job 은 Kubernetes API 를 쓰지 않는다
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: arg-api-eval-jobs
+  namespace: {{ .Values.evalJob.namespace }}
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]     # 그 외 리소스·동사 없음(secrets 읽기 불가)
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: arg-api-eval-jobs
+  namespace: {{ .Values.evalJob.namespace }}
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: arg-api-eval-jobs
+subjects:
+  - kind: ServiceAccount
+    name: arg-api
+    namespace: {{ .Release.Namespace }}
+{{- if .Values.evalJob.quota.enabled }}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: arg-eval-quota
+  namespace: {{ .Values.evalJob.namespace }}
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+spec:
+  hard:
+    pods: {{ .Values.evalJob.quota.pods | quote }}
+    requests.cpu: {{ .Values.evalJob.quota.requestsCpu | quote }}
+    requests.memory: {{ .Values.evalJob.quota.requestsMemory | quote }}
+{{- end }}

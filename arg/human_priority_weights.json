@@ -1,0 +1,6 @@
+{
+  "version": "2026-10-20",
+  "weights": {"repeat_inconsistent": 0.62, "high_risk_prediction": 0.21, "quote_not_in_log": 0.10, "generic_evidence_only": 0.03, "predicted_other": -0.28},
+  "route_top_fraction": 0.15,
+  "note": "pro4(v6) 실제 로그 536건의 다수결 오답을 예측하도록 로지스틱 회귀로 맞춤(조정+검증 학습, 테스트 210건으로 확인). 점수가 높은 상위 15%를 사람 검토 후보로 올린다. 상위 10%의 오답 비율: 학습 38%(기준 18%), 테스트 48%(기준 25%). 런타임에 알 수 없는 '라벨 모호성'(low)이 가장 강한 신호(오답률 41% vs 9%)지만 정답이 없는 운영에서는 쓸 수 없다."
+}
