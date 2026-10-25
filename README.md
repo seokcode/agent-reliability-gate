@@ -15,6 +15,8 @@ ARG는 네 영역으로 구성되는 오픈소스 제품입니다: **ARG Web**, 
 
 첫 클라우드 인프라 제공자는 Zadara입니다. 현재는 Zadara zCompute에 Ubuntu 22.04 단일 노드와 K3s `v1.35.9+k3s1` 기본 클러스터를 배포하고 확인했습니다. 이는 비HA 개발·검증용 baseline입니다. 이 저장소에는 ARG Web/API, ARG PostgreSQL, 평가 Job, Helm chart, container image가 아직 없으므로 ARG 제품 workload는 배포되지 않았습니다. AWS/GCP는 이후 Kubernetes provider adapter 대상으로 둡니다.
 
+운영자 접속용 Zadara bastion도 별도 VM으로 구성했습니다. SSH는 운영자 단일 `/32`에서 TCP 443으로만 허용하고, K3s API는 bastion 사설 IP에서 오는 TCP 6443만 허용합니다. bastion→K3s API 네트워크 연결은 확인했지만 기존 K3s 노드의 client credential/kubeconfig를 현재 workstation에서 확보하지 못해 kubectl 세션은 아직 확인되지 않았습니다. 환경별 접속 주소와 로컬 전용 SSH key 위치는 인프라 현황 시트에서 관리합니다.
+
 ## 데이터와 보안 상태
 
 ARG PostgreSQL은 제품의 기본 구성요소로 클러스터 내부에 배포할 계획입니다. **현재 개발자에게 전달할 ARG 데이터베이스 URL은 없습니다.** 제품 DB와 Secret이 아직 없기 때문입니다. 현재 Zadara 노드의 40 GiB root volume은 제공자 조회상 at-rest encryption이 꺼져 있어 민감한 workload나 DB를 올리지 않습니다. Kubernetes Secret 암호화 설정만으로 디스크 암호화 요건을 대신할 수 없습니다. 암호화된 저장소와 PVC 백업·복구 검증이 선행되어야 합니다.

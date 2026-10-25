@@ -10,12 +10,12 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 
 | 상위 기능 | 포함 범위 | 구현 계획 | 현재 확인된 제품 코드 | 판정 |
 |---|---|---|---|---|
-| **ARG Web** | 자체 frontend. 브라우저는 ARG API만 호출하고 upstream OSS나 DB에 직접 연결하지 않음 | P6 | 현재 초기화된 GitHub 기준에 Web source/build가 없음. 첨부 자료의 React+Vite 언급은 구현 저장소에서 재확인 필요 | **미구현**: UI/API 연동과 빌드 산출물 필요 |
-| **ARG API** | 인증/RBAC, orchestration, 비교·정책 게이트, 허용 목록에 든 LiteLLM·Langfuse 기능 adapter, DeepEval CI release gate와 일회성 평가 실행 | P2–P4 | 현재 추적되는 것은 합성 fixture 평가 gate이며 제품 API·업스트림 adapter는 없음 | **미구현**: API·adapter·blocking gate·실행 경계 필요 |
-| **ARG DB** | ARG 소유 PostgreSQL 기본 저장소와 큰 평가 산출물용 선택 artifact/object storage. 프로젝트·멤버·데이터셋·정책·실행·비교·결정·감사 메타데이터 | P1 | 현재 추적되는 제품 schema·migration·PostgreSQL 배포가 없음 | **미구현**: 자체 PostgreSQL과 migration 필요 |
-| **Monitoring** | ARG·Kubernetes·PostgreSQL telemetry. 기존 Grafana/OTel 수집기 연동을 기본 경로로 제공하고, 선택형 자체 모니터링은 Grafana + Alloy + Prometheus + Loki + Tempo와 사전 구성 datasource·dashboard·기본 alert를 제공. Mimir는 장기·다중 클러스터 저장이 필요할 때만 선택 | P5 | 현재 추적되는 ARG instrumentation/collector 연동이 없음 | **미구현**: 앱·Kubernetes·DB telemetry와 Grafana 연동 필요 |
+| **ARG Web** | 자체 frontend. 브라우저는 ARG API만 호출하고 upstream OSS나 DB에 직접 연결하지 않음 | P6 | 현재 저장소에 Web source/build가 없음. 첨부 자료의 React+Vite 언급은 구현 저장소에서 재확인 필요 | 구현 범위: UI/API 연동과 빌드 산출물 |
+| **ARG API** | 인증/RBAC, orchestration, 비교·정책 게이트, 허용 목록에 든 LiteLLM·Langfuse 기능 adapter, DeepEval CI release gate와 일회성 평가 실행 | P2–P4 | 현재 추적되는 것은 합성 fixture 평가 gate이며 제품 API·upstream adapter는 없음 | 구현 범위: API·adapter·blocking gate·실행 경계 |
+| **ARG DB** | ARG 소유 PostgreSQL 기본 저장소와 큰 평가 산출물용 선택 artifact/object storage. 프로젝트·멤버·데이터셋·정책·실행·비교·결정·감사 메타데이터 | P1 | 현재 제품 schema·migration·PostgreSQL workload는 배포되지 않음 | 구현 범위: 자체 PostgreSQL schema와 migration |
+| **Monitoring** | ARG·Kubernetes·PostgreSQL telemetry. 기존 Grafana/OTel 수집기 연동을 기본 경로로 제공하고, 선택형 자체 모니터링은 Grafana + Alloy + Prometheus + Loki + Tempo와 사전 구성 datasource·dashboard·기본 alert를 제공. Mimir는 장기·다중 클러스터 저장이 필요할 때만 선택 | P5 | 현재 ARG instrumentation/collector 연동 workload는 배포되지 않음 | 구현 범위: 앱·Kubernetes·DB telemetry와 Grafana 연동 |
 
-**실제 배포 baseline (2026-10-25)**: Zadara zCompute에 Ubuntu 22.04 단일 VM과 K3s `v1.35.9+k3s1`를 배포했다. Node `Ready`, 기본 kube-system 파드, SSH 터널을 통한 `kubectl` 접근을 확인했다. root volume은 40 GiB지만 제공자 조회상 at-rest encryption은 꺼져 있고, 기본 StorageClass는 `local-path`다. 보안그룹은 운영자 단일 `/32`에서 TCP 443 SSH만 허용하며 Kubernetes API·앱·DB 포트는 공개하지 않는다. 이 VM은 빈 Kubernetes baseline이며 ARG namespace, ARG Web/API, PostgreSQL, DeepEval Job, Monitoring은 배포하지 않았다. 따라서 제품 profile 상태와 실제 cluster 상태를 별도로 표시한다.
+**실제 배포 baseline (2026-10-25)**: Zadara zCompute에 Ubuntu 22.04 단일 VM과 K3s `v1.35.9+k3s1`를 배포했다. 기존 확인에서 Node `Ready`와 기본 kube-system 파드를 확인했다. 운영자용 bastion `z2.medium`도 별도 VM으로 배포했고 SSH hardening과 접속을 검증했다. 운영자 단일 `/32`에서 bastion TCP 443만 허용하고, bastion에서 기존 K3s API TCP 6443으로 연결됨을 확인했다. K3s API는 외부 공개하지 않는다. 다만 현재 workstation에는 기존 K3s 노드의 client credential/kubeconfig가 없어 kubectl 세션은 확인되지 않았다. 두 VM의 root volume은 제공자 조회상 at-rest encryption이 꺼져 있고, K3s 노드의 기본 StorageClass는 `local-path`다. ARG namespace, Web/API, PostgreSQL, DeepEval Job, Monitoring workload는 배포하지 않았다. 따라서 제품 profile 상태와 실제 cluster 상태를 별도로 표시한다.
 
 **공통 제공 작업**: P7은 Local/Zadara Kubernetes 배포 계약, P8은 E2E·공개 준비다. 둘은 다섯 번째/여섯 번째 제품 기능이 아니라 네 기능을 제공하고 검증하는 공통 작업이다. “로컬·클라우드 100% 지원”은 목표로 삼되, 지원 OS·필수 외부 의존성·기능별 E2E 통과 전에는 보장 문구로 쓰지 않는다.
 
@@ -34,7 +34,7 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 - **제외**: upstream 프로젝트 소스의 무단 복사/포크, 제품 기본값에서의 상시 DeepEval 서버, DB 없는 외부 의존형 기본 설치, 운영 OIDC/SSO 실제 연동(인터페이스와 최소 API RBAC은 구현), 승인 데이터셋과 threshold의 최종 승인은 사람 결정.
 - **인프라 경계**: 제품 저장소는 네 기능의 OCI 이미지·DB migration·Kubernetes 배포 계약을 소유한다. 로컬 cluster 준비는 개발자 책임이며 ARG workload 설치는 Kubernetes로 한다. 첫 클라우드 제공자는 Zadara다. 현재 baseline은 단일 노드 K3s이며 cluster 생성·보안·workload 설치는 서로 다른 단계다. Terraform은 사용하지 않는다. AWS/GCP는 향후 provider adapter 대상이다.
 
-지원 단계는 `Planned`(미구현/미검증), `Preview`(배포·smoke만 통과), `Validated`(같은 핵심 conformance suite 통과)로 표시한다. ARG 제품 배포 프로파일(Local/Zadara)은 `Planned`다. Zadara의 빈 Kubernetes infrastructure baseline만 `Preview`로 분리해 기록한다. 특정 OS·아키텍처도 실제 테스트 전에는 지원 대상으로 약속하지 않는다.
+지원 단계는 `Planned`(구현·배포·검증 증거를 아직 확보하지 않은 상태), `Preview`(배포·smoke만 통과), `Validated`(같은 핵심 conformance suite 통과)로 표시한다. ARG 제품 배포 프로파일(Local/Zadara)은 `Planned`다. Zadara의 빈 Kubernetes infrastructure baseline과 bastion은 `Preview`로 분리해 기록한다. 특정 OS·아키텍처도 실제 테스트 전에는 지원 대상으로 약속하지 않는다.
 
 | 배포 프로파일 | 기본 제공 | 외부 전제 | 상태와 완료 기준 |
 |---|---|---|---|
@@ -116,7 +116,7 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 - Terraform은 사용하지 않는다. 현재 Zadara baseline에는 이미 생성된 cluster에 workload를 올릴 ARG 이미지/chart가 없어 빈 cluster까지만 배포했다. cluster 생성 자동화는 별도 후속 작업이며, 필요 시 Zadara zCompute AWS-compatible API를 직접 client/CLI로 호출한다. AWS CLI는 그 API의 client일 뿐 AWS 계정·리소스를 뜻하지 않는다.
 - 현재 Zadara K3s는 1-node 개발·검증용 비HA baseline이다. site·project·zone·CIDR·quota는 target에서 확인하고 공통 기본값으로 고정하지 않는다. 운영용 HA, 암호화 저장소, 데이터 복구는 별도 설계·검증이 필요하다.
 - 앱 차트 계약: image/tag, namespace, ARG_DATABASE_URL Secret, LiteLLM/Langfuse 선택 adapter endpoint, OTLP 설정, readiness, Eval Job 권한·resource limits, ingress는 사용자가 명시적으로 선택할 때만 켠다.
-- 현재 Zadara root volume은 40 GiB이며 at-rest encryption은 꺼져 있다. Kubernetes Secret encryption은 설정했지만 key가 root volume에 있으므로 민감 데이터 저장 요건을 충족하지 않는다. ARG DB/PVC 설치 전에 암호화된 volume type, Zadara CSI 지원, PVC lifecycle 및 외부 backup/restore를 검증한다.
+- 현재 Zadara K3s node와 bastion root volume은 at-rest encryption이 꺼져 있다. K3s Secret encryption 설정 여부도 확인되지 않았으며, 애플리케이션 계층 암호화만으로 unencrypted disk를 보호할 수 없다. ARG DB/PVC 설치 전에 암호화된 volume type, Zadara CSI 지원, PVC lifecycle 및 외부 backup/restore를 검증한다.
 - 완료 기준: 개발자가 준비한 로컬 K8s context에 one-command workload 설치, app/DB readiness, 재설치 idempotency. Zadara는 암호화된 PVC·영속성·backup/restore·재배포·teardown을 별도 검증한다. cluster 생성과 앱 설치의 책임·명령은 분리한다.
 
 ### P8. Local E2E와 공개 준비 문서 (1일)
@@ -154,4 +154,4 @@ P1(1.5일) → P2(1일) → P3(2일) → P4(1.5일) → P5(1일) → P6(1.5일) 
 - 제품 구현을 시작하면 실제 제품 저장소의 branch·dependency lock·테스트를 먼저 확인하고 P1부터 수행한다. 배포 기준은 개발자가 준비한 로컬 Kubernetes와 Zadara K3s 모두 동일 Kubernetes workload 계약이다. 데이터 승인과 품질 threshold는 사람의 명시적 승인으로 확정하며, 그 전까지 release는 `not_ready`로 통과하지 않는다.
 - Zadara가 첫 클라우드 인프라 제공자이며 직접 CLI와 1-node K3s는 개발·검증용이다. Local Kubernetes/Zadara 핵심 기능 동등성은 별도 E2E로 입증해야 한다. AWS/GCP는 후속 adapter이며 아직 지원 완료가 아니다. 운영용 HA 구성은 별도 설계와 장애·백업 복구 검증 전까지 지원 대상으로 표시하지 않는다.
 - 오픈소스 상업 사용은 ARG 라이선스를 명시하고 각 배포물의 의무를 충족해야 한다. 이 계획은 법률 검토나 공개 라이선스 선택이 끝났다는 증거가 아니다. “로컬·클라우드 100% 지원”은 지원 OS·외부 모델 필요성·E2E 결과가 명시되기 전에는 보장하지 않는다.
-- 2026-10-25 실제 Zadara 상태: 전용 VPC에 Ubuntu 22.04 단일 VM, K3s `v1.35.9+k3s1` 1-node cluster를 배포했고 Node Ready와 kube-system 파드를 확인했다. root volume은 40 GiB로 확장됐으나 provider 조회상 at-rest encryption은 꺼져 있고, StorageClass는 local-path다. 보안그룹은 운영자 단일 `/32`의 TCP 443 SSH만 inbound 허용하며 Kubernetes API·앱·DB 포트를 공개하지 않는다. 현재는 빈 cluster baseline이며 ARG namespace, Web/API, PostgreSQL, 평가 Job, monitoring workload는 없다. 민감 workload/DB를 배포하기 전에 암호화 가능한 저장소와 CSI/PVC·backup/restore를 검증해야 한다. DB URL은 아직 없다.
+- 2026-10-25 실제 Zadara 상태: 전용 VPC의 Ubuntu 22.04 K3s `v1.35.9+k3s1` 단일 노드와 operator bastion `z2.medium`을 실행한다. bastion 접속은 운영자 `/32` TCP 443으로 제한했고 SSH 접속을 검증했다. K3s API TCP 6443은 bastion 사설 IP `/32`에서만 허용하며 bastion→API TCP 연결을 검증했다. 기존 노드 credential/kubeconfig가 로컬에 없어 kubectl 세션은 아직 검증되지 않았다. 노드와 bastion root volume은 provider 조회상 at-rest encryption이 꺼져 있고, K3s node의 StorageClass는 `local-path`다. 현재 ARG namespace, Web/API, PostgreSQL, 평가 Job, monitoring workload는 배포되지 않았다. encrypted storage/CSI/PVC·backup/restore를 검증하기 전 DB URL을 발급하지 않는다.
