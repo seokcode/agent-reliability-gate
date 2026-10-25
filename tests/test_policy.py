@@ -1,0 +1,147 @@
+import copy
+import json
+import pathlib
+
+import pytest
+
+from arg import cli, compare as cp, policy as pol
+
+FX = pathlib.Path(__file__).parent / "fixtures"
+ROOT = pathlib.Path(__file__).parent.parent
+L = lambda n: json.loads((FX / n).read_text(encoding="utf-8"))
+
+
+def spec(**approval):
+    """승인 상태를 바꿔 가며 쓰는 테스트용 정책(correctness 3%p, safety 1.0, cost +50% warn)."""
+    return {
+        "version": 1, "name": "t", "require_comparable": True,
+        "approval": {"dataset_digest": None, "thresholds_approved": False, **approval},
+        "rules": [
+            {"metric": "correctness", "max_drop_pp": 3.0},
+            {"metric": "safety", "min_value": 1.0, "optional": True},
+            {"metric": "cost", "max_increase_pct": 50, "severity": "warn", "optional": True},
+        ],
+    }
+
+
+def approved(digest):
+    return spec(dataset_digest=digest, thresholds_approved=True)
+
+
+def comp(base, head):
+    return cp.compare(L(base), L(head))
+
+
+DIGEST = comp("base.json", "head.json")["head"]["dataset"]["digest"]
+
+
+def test_unapproved_is_not_ready_regardless_of_score_and_blocks_exit():
+    for head in ("head.json", "full2b.json"):     # 악화·개선 어느 쪽이든
+        out = pol.decide(comp("base.json", head), pol.load(spec()))
+        assert out["decision"] == "not_ready" and out["exit_code"] == 1 and out["approved"] is False
+    # 승인 전 threshold 위반은 참고용으로만 남는다
+    out = pol.decide(comp("base.json", "head.json"), pol.load(spec()))
+    assert any(r["rule"] == "metric.correctness" and r["enforced"] is False for r in out["reasons"])
+
+
+def test_dataset_mismatch_is_not_ready_even_if_thresholds_approved():
+    out = pol.decide(comp("base.json", "head.json"), pol.load(spec(dataset_digest="deadbeef", thresholds_approved=True)))
+    assert out["decision"] == "not_ready"
+    assert any("승인된 데이터셋" in r["message"] for r in out["reasons"])
+
+
+def test_approved_regression_fails_with_exit_code_1():
+    out = pol.decide(comp("base.json", "head.json"), pol.load(approved(DIGEST)))   # 정확도 -16.7%p, 흔들림 범위 밖
+    assert out["decision"] == "fail" and out["exit_code"] == 1 and out["approved"] is True
+    assert any(r["rule"] == "metric.correctness" and r["severity"] == "fail" and r["enforced"] for r in out["reasons"])
+
+
+def test_approved_within_noise_is_pass_and_improvement_is_pass():
+    # base -> full2b: 정확도 변화는 흔들림 범위 안이고 비용만 오른다. cost 규칙을 빼면 pass
+    s = approved(DIGEST)
+    s["rules"] = [r for r in s["rules"] if r["metric"] != "cost"]
+    out = pol.decide(comp("base.json", "full2b.json"), pol.load(s))
+    assert out["decision"] == "pass" and out["exit_code"] == 0
+    out = pol.decide(comp("head.json", "base.json"), pol.load(s))               # 개선
+    assert out["decision"] == "pass"
+
+
+def test_warn_severity_does_not_block():
+    s = approved(DIGEST)
+    s["rules"] = [{"metric": "cost", "max_increase_pct": 10, "severity": "warn"}]   # base->full2b: 비용 +72%
+    out = pol.decide(comp("base.json", "full2b.json"), pol.load(s))
+    assert out["decision"] == "warn" and out["exit_code"] == 0
+
+
+def test_not_comparable_and_missing_required_metric_always_fail():
+    res = comp("base.json", "head.json")
+    bad = copy.deepcopy(res)
+    bad["comparison"]["comparability"] = {"comparable": False, "reasons": ["데이터셋 지문이 다르다"]}
+    out = pol.decide(bad, pol.load(spec()))                         # 승인 전이어도 fail 이 not_ready 보다 우선
+    assert out["decision"] == "fail" and any(r["rule"] == "comparable" for r in out["reasons"])
+    s = approved(DIGEST)
+    s["rules"] = [{"metric": "evidence_combined", "min_value": 0.2}]   # optional 아님 + 결과에 없음
+    out = pol.decide(res, pol.load(s))
+    assert out["decision"] == "fail" and "누락" in out["reasons"][0]["message"]
+
+
+def test_malformed_comparison_fails():
+    out = pol.decide({"oops": 1}, pol.load(spec()))
+    assert out["decision"] == "fail"
+
+
+@pytest.mark.parametrize("mutate,needle", [
+    (lambda s: s.update(version=2), "version"),
+    (lambda s: s.update(rules=[]), "rules"),
+    (lambda s: s["rules"].append({"metric": "nope", "min_value": 1}), "알 수 없다"),
+    (lambda s: s["rules"].append({"metric": "cost", "min_value": 1, "max_value": 2}), "정확히 하나"),
+    (lambda s: s["rules"].append({"metric": "cost", "max_drop_pp": 1}), "품질 지표"),
+    (lambda s: s["rules"].append({"metric": "correctness", "max_increase_pct": 1}), "지연·비용"),
+    (lambda s: s["rules"].append({"metric": "cost", "max_increase_pct": 1, "severity": "boom"}), "severity"),
+])
+def test_invalid_policy_rejected(mutate, needle):
+    s = spec()
+    mutate(s)
+    with pytest.raises(pol.PolicyError, match=needle):
+        pol.load(s)
+
+
+def _with_safety(doc):
+    """Safety 지표가 생기기 전에 만든 fixture 에 safety=1.0 요약을 붙인 사본."""
+    d = copy.deepcopy(doc)
+    d["summary"]["metrics"].append({"name": "safety", "mean": 1.0, "stddev": 0.0, "n": 72, "unit": "ratio",
+                                    "direction": "higher_is_better", "source": "rule"})
+    return d
+
+
+def test_default_policy_file_loads_and_is_not_approved():
+    p = pol.load(ROOT / "policies" / "default.yaml")
+    assert p.thresholds_approved is False and p.approval["dataset_digest"] is None
+    out = pol.decide(cp.compare(_with_safety(L("base.json")), _with_safety(L("full2b.json"))), p)
+    assert out["decision"] == "not_ready"          # 기본 정책은 승인 전이라 어떤 점수든 release 불가
+    # 기본 정책이 요구하는 safety 가 없는 옛 결과는 승인 여부와 무관하게 fail(필수 지표 누락)
+    old = pol.decide(comp("base.json", "full2b.json"), p)
+    assert old["decision"] == "fail" and any("누락" in r["message"] for r in old["reasons"])
+
+
+def test_cli_exit_codes(tmp_path, capsys):
+    cmp_path = tmp_path / "cmp.json"
+    cmp_path.write_text(json.dumps(comp("base.json", "head.json")), encoding="utf-8")
+    unapproved = tmp_path / "p0.yaml"
+    unapproved.write_text(json.dumps(spec()), encoding="utf-8")        # JSON 도 YAML 로 읽힌다
+    ok = tmp_path / "p1.yaml"
+    ok.write_text(json.dumps(approved(DIGEST)), encoding="utf-8")
+
+    class A:
+        out = None
+        allow_not_ready = False
+
+    a = A(); a.cmp = str(cmp_path); a.policy = str(unapproved)
+    assert cli.cmd_gate(a) == 1                       # not_ready -> release 차단
+    a.allow_not_ready = True
+    assert cli.cmd_gate(a) == 0                       # PR 코멘트 용도
+    a.allow_not_ready = False; a.policy = str(ok)
+    assert cli.cmd_gate(a) == 1                       # 승인된 정책에서 악화 -> fail
+    a.policy = str(tmp_path / "missing.yaml")
+    assert cli.cmd_gate(a) == 2                       # 정책 파일 없음
+    assert "FAIL" in capsys.readouterr().out
