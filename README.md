@@ -19,7 +19,7 @@ ARG는 네 영역으로 구성되는 오픈소스 제품입니다: **ARG Web**, 
 
 ## 데이터와 보안 상태
 
-PostgreSQL Service는 `arg-data` namespace의 `arg-postgres` ClusterIP이며 외부 포트는 공개하지 않습니다. `arg_app` 계정과 URL은 Kubernetes Secret `arg-data/arg-db-credentials`에 저장되고, K3s Secret encryption을 활성화했습니다. DB 접속은 ARG namespace NetworkPolicy와 Bastion 경유 Kubernetes port-forward로 제한합니다. 개발자용 로컬 URL은 비공개 `.arg/zadara/developer-db.env`에 권한 `0600`으로 저장하며 Git·Google Sheet·Drive에 비밀번호를 올리지 않습니다.
+PostgreSQL Service는 `arg-data` namespace의 `arg-postgres` ClusterIP이며 외부 포트는 공개하지 않습니다. `arg_app` 계정과 URL은 Kubernetes Secret `arg-data/arg-db-credentials`에 저장되고, K3s Secret encryption을 활성화했습니다. DB 접속은 ARG namespace NetworkPolicy와 Bastion 경유 Kubernetes port-forward로 제한합니다. 개발자용 로컬 URL은 `.arg/zadara/developer-db.env`에 권한 `0600`으로 저장하고, 승인된 내부 인프라 시트에도 기록합니다. 실제 비밀값은 Git과 공개 문서에 포함하지 않습니다.
 
 이번 baseline에는 별도 외부 Secret Manager를 연동하지 않았습니다. 런타임 자격 증명은 K3s가 암호화하는 Kubernetes Secret으로 관리하며, 고객 관리형 암호화 키나 provider key custody는 확인되지 않았습니다.
 
@@ -29,7 +29,7 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 
 ### 개발자 접속 안내
 
-실제 접속 절차와 점검 방법은 [서버 접속 가이드](docs/server-access.md)와 [DB 접속 가이드](docs/database-access.md)에 정리했습니다. 접속 주소는 비공개 인프라 현황 시트의 `접속 정보` 탭에 두고, 비밀번호와 private key는 로컬·Kubernetes Secret에만 보관합니다.
+실제 접속 절차와 점검 방법은 [서버 접속 가이드](docs/server-access.md)와 [DB 접속 가이드](docs/database-access.md)에 정리했습니다. 접속 주소와 승인된 자격증명은 내부 인프라 현황 시트의 `접속 정보` 탭에서 관리하고, 공개 Git에는 비밀값을 올리지 않습니다.
 
 ## 현재 저장소 상태
 

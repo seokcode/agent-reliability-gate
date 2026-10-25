@@ -9,7 +9,7 @@
 | Kubernetes 내부 | `arg-postgres.arg-data.svc.cluster.local:5432` |
 | 로컬 port-forward | `127.0.0.1:25432` |
 
-PostgreSQL은 ClusterIP이며 외부에 5432를 공개하지 않습니다. Kubernetes 인증과 DB 비밀번호는 비밀정보입니다. 실제 `DATABASE_URL`은 인가된 운영자 장비의 `.arg/zadara/developer-db.env`에 mode `0600`으로 저장됩니다. **비밀번호를 Sheet, Drive, Git, 채팅, 명령행 인자에 입력하거나 업로드하지 않습니다.** 현재 외부 Secret Manager 연동은 없습니다.
+PostgreSQL은 ClusterIP이며 외부에 5432를 공개하지 않습니다. Kubernetes 인증과 DB 비밀번호는 비밀정보입니다. 실제 `DATABASE_URL`은 인가된 운영자 장비의 `.arg/zadara/developer-db.env`에 mode `0600`으로 보관하고, 승인된 내부 인프라 시트의 `접속 정보` 탭에도 기록했습니다. 시트 ACL의 직접 공유 대상은 사용자가 모두 승인했습니다. **비밀값을 Git, 공개 문서, 채팅, shell history, 명령행 인자에 복사하지 않습니다.** 현재 외부 Secret Manager 연동은 없습니다.
 
 현재 PostgreSQL client TLS는 구성되지 않았습니다(`sslmode=disable`). 로컬 연결은 Bastion SSH 및 Kubernetes API port-forward 터널 안에서만 전달됩니다. 이 구성은 DB native TLS 설정과 동일하지 않습니다.
 
@@ -60,9 +60,9 @@ Secret 이름은 `arg-data/arg-db-credentials`이며 K3s Secret encryption이 �
 ## 비밀정보 전달 및 회수
 
 - 현재 운영자 장비의 파일은 `.arg/zadara/developer-db.env`; Git ignore 및 mode `0600`입니다.
-- 다른 개발자는 이 파일에 자동 접근할 수 없습니다. 접근 권한이 필요한 경우 승인된 비밀정보 전달 경로로 계정/비밀번호를 별도 발급하고, Sheet에는 주소와 접근 절차만 둡니다.
-- DB 계정/비밀번호를 공개 저장소, Google Drive 문서, Google Sheet, issue/PR, shell command history에 복사하지 않습니다.
-- Bastion private key, K3s token, kubeconfig도 같은 방식으로 비밀자료 취급합니다.
+- 다른 개발자는 이 파일에 자동 접근할 수 없습니다. 시트에 접근 권한이 부여된 사용자는 `접속 정보` 탭의 credential section에서 DB URL을 확인할 수 있습니다.
+- DB 계정/비밀번호를 공개 저장소, 공개 Google Drive 문서, issue/PR, shell command history에 복사하지 않습니다.
+- Bastion private key는 승인된 내부 Drive 폴더에 공유됩니다. K3s token과 kubeconfig는 계속 로컬에만 보관합니다.
 
 ## 운영상 미완료 항목
 

@@ -6,11 +6,11 @@
 
 Zadara 주소, 허용된 운영자 IP, 인스턴스 상태는 내부 Google Sheet **인프라 현황 → 접속 정보** 탭을 기준으로 확인합니다. 공개 저장소와 이 문서에는 live IP와 비밀값을 복제하지 않습니다.
 
-접속에 필요한 개인 키와 kubeconfig는 인가된 운영자 장비의 `.arg/zadara/` 아래에만 둡니다. 이 파일들은 Git, Drive, Sheet, 티켓에 업로드하지 않습니다.
+Bastion 접속 키는 승인된 내부 Drive 폴더에서 공유하며, 내려받은 사본은 인가된 운영자 장비의 `.arg/zadara/` 아래에 권한 `0600`으로 보관합니다. K3s 접근 키, `managed-kubeconfig`, K3s token은 장비 밖으로 복사하지 않습니다. 모든 키와 비밀값은 Git 및 공개 문서에 넣지 않습니다.
 
 ## Zadara Bastion 및 K3s 접속
 
-필요 항목: 승인된 운영자 네트워크(`/32` 허용), SSH, `kubectl`, 그리고 `.arg/zadara/`의 Bastion private key, `bastion_known_hosts`, `managed-kubeconfig`.
+필요 항목: 승인된 운영자 네트워크(`/32` 허용), SSH, `kubectl`, 그리고 `.arg/zadara/`의 Bastion private key, `bastion_known_hosts`, `managed-kubeconfig`. Bastion 로그인은 `ubuntu` 사용자와 SSH key 인증을 사용합니다. password 방식의 별도 `barrelzebra2149` 계정은 현재 구성되어 있지 않습니다.
 
 ### 1. SSH 터널 시작
 
