@@ -26,14 +26,16 @@ Never deploy `latest` as a release identity. Record the source commit, DeepEval 
 
 ## Publish from a developer workstation
 
-Run from the repository root after the component Dockerfile exists. Use a GitHub **classic personal access token** with `write:packages`; keep it in a local secret manager or an untracked environment variable, never in Git, a command literal, or a shared document.
+Run from the repository root after the component Dockerfile exists. For a workstation push, use a GitHub **classic personal access token** with `write:packages`; prefer the GitHub Actions `GITHUB_TOKEN` workflow below when available. Keep a token in a local secret manager or untracked environment variable, never in Git, shell history, a command literal, or a shared document. GitHub Actions needs only job-scoped `packages: write` permission to publish.
 
 ```bash
 export GHCR_USER="<github-username>"
-export GHCR_TOKEN="<classic-token-with-write:packages>"
 export IMAGE="ghcr.io/seokcode/arg-api"
 export TAG="sha-$(git rev-parse --short=12 HEAD)"
 
+printf 'GHCR token: '
+read -r -s GHCR_TOKEN
+printf '\n'
 printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
   --username "$GHCR_USER" --password-stdin
 
@@ -44,13 +46,15 @@ docker buildx build \
   --push .
 
 docker buildx imagetools inspect "$IMAGE:$TAG"
+docker logout ghcr.io
+unset GHCR_TOKEN
 ```
 
 The initial Zadara node is `linux/amd64`; add `linux/arm64` only after the application and all native dependencies pass that architecture's build and runtime checks. The Dockerfile should include `org.opencontainers.image.source=https://github.com/seokcode/agent-reliability-gate` so the package can be connected to this repository. Unset `GHCR_TOKEN` after use and do not enable shell tracing while handling it.
 
 ## Publish from GitHub Actions
 
-The workflow must run the required release gate before publishing. Configure the same gate as a required status check in branch protection; a green build alone must not bypass it. The example assumes `apps/arg-api/Dockerfile` and `make release-gate` are added by the application implementation.
+The workflow must run the required release gate before publishing. Configure the same gate as a required status check in branch protection; this repository has not yet configured that check. The example assumes `apps/arg-api/Dockerfile` and `make release-gate` are added by the application implementation. It is a template and is not runnable against the current repository contents.
 
 Save as `.github/workflows/publish-arg-api.yml` when those paths exist:
 
@@ -116,13 +120,13 @@ jobs:
         run: echo "ghcr.io/seokcode/arg-api@${DIGEST}"
 ```
 
-Before production use, replace every action version tag (`@vN`) with the verified full commit SHA and keep the upstream action version in a comment. Use `GITHUB_TOKEN` with the narrow `packages: write` permission instead of a long-lived personal token. When publishing a package that was first created manually, connect the package to this repository and grant the workflow repository the needed package access.
+Before production use, replace every action version tag (`@vN`) with the verified full commit SHA and keep the upstream action version in a comment. Verify each SHA against the action's official release/tag, review the action source, and update pins deliberately. Use `GITHUB_TOKEN` with the narrow `packages: write` permission instead of a long-lived personal token. When publishing a package that was first created manually, connect the package to this repository and grant the workflow repository the needed package access.
 
 The printed `sha256:` digest is the deployment reference. Promote the same digest between Local and Zadara after the same release gate and conformance checks; do not rebuild separately for each target.
 
 ## Pull from Kubernetes
 
-Public GHCR container packages can be pulled anonymously. Keep packages private until the intended public release and package contents have been reviewed; GHCR package visibility changes to public cannot be reversed to private. For a private package, create a dedicated classic token with only `read:packages` and create a namespace-scoped pull secret without putting the token in shell history or YAML:
+New GHCR packages default to private. Public GHCR container packages can be pulled anonymously; making a package public cannot be reversed to private. Keep the package private until the intended public release and package contents have been reviewed. For a private package, create a dedicated classic token with only `read:packages` and create a namespace-scoped pull secret without putting the token in shell history or YAML:
 
 ```bash
 set -eu
@@ -158,3 +162,4 @@ Keep the pull token read-only, rotate it under the operator's credential process
 - [Publish and install packages with GitHub Actions](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions)
 - [GHCR package visibility and access](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
 - [Docker Buildx build-push-action](https://github.com/docker/build-push-action)
+- [GitHub Actions workflow permissions](https://docs.github.com/en/actions/security-for-github-actions/security-guides/automatic-token-authentication)

@@ -15,11 +15,11 @@ ARG는 네 영역으로 구성되는 오픈소스 제품입니다: **ARG Web**, 
 
 첫 클라우드 인프라 제공자는 Zadara입니다. 현재 Zadara zCompute의 Ubuntu 22.04 단일 노드에 K3s `v1.35.9+k3s1`와 ARG PostgreSQL 17.11을 배포했습니다. 전용 80 GiB block volume을 K3s `local-path` 저장소로 사용하고, PostgreSQL에는 30 GiB PVC를 연결했습니다. 이는 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. ARG Web/API, 제품 schema/migration, Helm chart, 제품 이미지, DeepEval release gate는 아직 구현되지 않았습니다. AWS/GCP는 이후 Kubernetes provider adapter 대상으로 둡니다.
 
-운영자 접속용 Zadara bastion은 별도 VM으로 구성했습니다. SSH는 승인된 운영자 `/32`에서 TCP 443만 허용하고, K3s API TCP 6443은 bastion 사설 IP에서만 허용합니다. bastion을 경유한 kubectl 접근과 PostgreSQL port-forward를 확인했습니다. 실제 주소와 로컬 전용 key 위치는 비공개 인프라 현황 시트에서 관리합니다.
+운영자 접속용 Zadara bastion은 별도 VM으로 구성했습니다. SSH는 승인된 운영자 `/32`에서 TCP 443만 허용하고, K3s API TCP 6443은 bastion 사설 IP에서만 허용합니다. bastion을 경유한 kubectl 접근과 PostgreSQL port-forward를 확인했습니다. 실제 주소와 로컬 전용 key 위치는 비공개 인프라 현황 시트의 `접속 정보` 탭에서 관리합니다. 절차는 [서버 접속 가이드](docs/server-access.md)와 [DB 접속 가이드](docs/database-access.md)를 참고하세요.
 
 ## 데이터와 보안 상태
 
-PostgreSQL Service는 `arg-data` namespace의 `arg-postgres` ClusterIP이며 외부 포트는 공개하지 않습니다. `arg_app` 계정과 URL은 Kubernetes Secret `arg-data/arg-db-credentials`에 저장되고, K3s Secret encryption을 활성화했습니다. DB 접속은 ARG namespace NetworkPolicy와 Bastion 경유 Kubernetes port-forward로 제한합니다. 개발자용 로컬 URL은 비공개 `.arg/zadara/developer-db.env`에 권한 `0600`으로 저장하며 Git·Google Sheet·Drive에 비밀번호를 올리지 않습니다. 연결 절차는 인프라 현황 시트와 운영 안내에서 확인합니다.
+PostgreSQL Service는 `arg-data` namespace의 `arg-postgres` ClusterIP이며 외부 포트는 공개하지 않습니다. `arg_app` 계정과 URL은 Kubernetes Secret `arg-data/arg-db-credentials`에 저장되고, K3s Secret encryption을 활성화했습니다. DB 접속은 ARG namespace NetworkPolicy와 Bastion 경유 Kubernetes port-forward로 제한합니다. 개발자용 로컬 URL은 비공개 `.arg/zadara/developer-db.env`에 권한 `0600`으로 저장하며 Git·Google Sheet·Drive에 비밀번호를 올리지 않습니다.
 
 이번 baseline에는 별도 외부 Secret Manager를 연동하지 않았습니다. 런타임 자격 증명은 K3s가 암호화하는 Kubernetes Secret으로 관리하며, 고객 관리형 암호화 키나 provider key custody는 확인되지 않았습니다.
 
@@ -27,36 +27,13 @@ Zadara native built-in `gp2` Volume Type 설정은 encryption을 활성으로 �
 
 Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출이 HTTP 200을 반환했습니다. API key는 `arg-system/upstage-api-key` Kubernetes Secret에 넣었고 테스트 응답 내용은 로그에 남기지 않았습니다. 이는 Zadara에서 외부 모델 API 연결이 되는 smoke 결과이며, 아직 ARG API에 모델 adapter가 통합된 것은 아닙니다.
 
-### 개발자 로컬 PostgreSQL 접속
+### 개발자 접속 안내
 
-아래 두 port-forward가 실행 중일 때만 로컬 접속이 됩니다. `<BASTION_PUBLIC_IP>`와 `<K3S_NODE_PRIVATE_IP>`는 비공개 인프라 현황 시트 값을 사용합니다.
-
-```sh
-# Terminal 1: bastion을 통해 K3s API 터널 열기
-ssh -p 443 -i .arg/zadara/arg-bastion-operator-20261025 \
-  -o UserKnownHostsFile=.arg/zadara/bastion_known_hosts \
-  -o StrictHostKeyChecking=yes \
-  -N -L 16443:<K3S_NODE_PRIVATE_IP>:6443 \
-  ubuntu@<BASTION_PUBLIC_IP>
-
-# Terminal 2: DB Service를 로컬 loopback에만 전달
-.arg/bin/kubectl-1.35.9 \
-  --kubeconfig .arg/zadara/managed-kubeconfig \
-  -n arg-data port-forward --address 127.0.0.1 \
-  svc/arg-postgres 25432:5432
-
-# Terminal 3: 로컬 전용 자격 증명을 읽고 접속
-set -a
-source .arg/zadara/developer-db.env
-set +a
-psql "$DATABASE_URL"
-```
-
-`.arg/zadara/developer-db.env`는 로컬 권한 `0600` 파일이며 Git에서 제외됩니다. 비밀번호는 이 파일과 Kubernetes Secret에서만 가져오고 Google Sheet·Drive·GitHub에는 기록하지 않습니다.
+실제 접속 절차와 점검 방법은 [서버 접속 가이드](docs/server-access.md)와 [DB 접속 가이드](docs/database-access.md)에 정리했습니다. 접속 주소는 비공개 인프라 현황 시트의 `접속 정보` 탭에 두고, 비밀번호와 private key는 로컬·Kubernetes Secret에만 보관합니다.
 
 ## 현재 저장소 상태
 
-저장소에는 이 README, [제품 구현 계획](arg-product-impl-plan-1025.md), [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)만 추적됩니다. 제품 코드, DB migration, 제품 이미지와 Kubernetes 배포 차트, installer, 승인된 실제 ARG 평가 데이터는 아직 없습니다. Zadara K3s·PostgreSQL·Solar 연결은 인프라 preview이며, Local 및 Zadara의 ARG 제품 배포 profile은 `Planned`입니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 linux/amd64 Docker Scout 검사에서 3건의 High CVE가 확인됐고, Debian Trixie에 수정 패키지가 없는 상태였습니다. 제품 공개 전 재검사와 해결 여부 판단이 필요합니다.
+저장소에는 이 README, [제품 구현 계획](arg-product-impl-plan-1025.md), [서버 접속 가이드](docs/server-access.md), [DB 접속 가이드](docs/database-access.md), [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)만 추적됩니다. 제품 코드, DB migration, 제품 이미지와 Kubernetes 배포 차트, installer, 승인된 실제 ARG 평가 데이터는 아직 없습니다. Zadara K3s·PostgreSQL·Solar 연결은 인프라 preview이며, Local 및 Zadara의 ARG 제품 배포 profile은 `Planned`입니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 linux/amd64 Docker Scout 검사에서 3건의 High CVE가 확인됐고, Debian Trixie에 수정 패키지가 없는 상태였습니다. 제품 공개 전 재검사와 해결 여부 판단이 필요합니다.
 
 ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. LiteLLM, Langfuse, DeepEval 및 선택형 관측 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다.
 
