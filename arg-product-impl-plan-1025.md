@@ -1,12 +1,12 @@
 # ARG 제품(Web/API/DB/Monitoring) 구현 계획 — 2026-10-25
 
 > **독자**: ARG 제품 개발 담당자와 구현자. 복잡도에 따라 Claude Bedrock Haiku/Sonnet/Opus를 사용하고, 인프라 운영 검토는 Kiro opsfield에 맡긴다. Codex가 저장소 근거 확인과 최종 검증을 책임진다.
-> **근거**: 사용자가 정한 ARG 인프라 경계(Web/API/DB/Monitoring)와 로컬·Zadara 배포 목표, 현재 작업공간의 설계·배포 자료를 대조했다. GitHub 초기화 후 저장소에는 README와 이 기획서만 둔다. 제품·배포 구현과 검증 코드는 포함하지 않는다. 제품 코드 저장소는 현재 작업공간에 없으므로 구현 시작 전에 별도 저장소 현황을 확인한다.
-> **역할**: 제품 개발 담당 = ARG Web/API, DB 스키마, 평가 Job, 정책 게이트. 인프라 담당 = Local/Zadara 일괄 배포 경로, Kubernetes/Helm, 저장소·모니터링 연동, 백업·복구 검증.
+> **근거**: 사용자가 정한 ARG 인프라 경계(Web/API/DB/Monitoring)와 로컬·Zadara 배포 목표, 현재 작업공간의 설계 문서와 Zadara 배포 상태를 대조했다. 저장소에는 README와 이 기획서만 추적되며 제품 구현은 없다. 2026-10-25 Zadara에 빈 단일 노드 K3s baseline을 배포·확인했지만 ARG workload는 배포하지 않았다.
+> **역할**: 제품 개발 담당 = ARG Web/API, DB 스키마, 평가 Job, 정책 게이트. 인프라 담당 = 로컬 개발자 소유 Kubernetes와 Zadara Kubernetes에 공통 배포하는 Kubernetes/Helm 경로, 저장소·모니터링 연동, 백업·복구 검증.
 
 ## 1. 아키텍처가 요구하는 것 vs 지금 코드 (실행확인·문서확인 구분)
 
-ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가지**다. 자체 프론트엔드는 ARG Web이고, 평가 Job·정책 게이트·업스트림 연동은 ARG API 기능이다. 인프라 제공자는 제품 기능과 별도 계층이며, 로컬 실행과 Zadara를 먼저 지원하고 AWS/GCP는 후속 배포 adapter 대상으로 둔다.
+ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가지**다. 자체 프론트엔드는 ARG Web이고, 평가 Job·정책 게이트·업스트림 연동은 ARG API 기능이다. 인프라 제공자는 제품 기능과 별도 계층이며, 로컬과 클라우드 모두 Kubernetes를 배포 대상으로 한다. 개발자는 로컬 Kubernetes 클러스터를 준비하고, 첫 클라우드 제공자는 Zadara다. AWS/GCP는 후속 provider adapter 대상으로 둔다.
 
 | 상위 기능 | 포함 범위 | 구현 계획 | 현재 확인된 제품 코드 | 판정 |
 |---|---|---|---|---|
@@ -15,7 +15,9 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 | **ARG DB** | ARG 소유 PostgreSQL 기본 저장소와 큰 평가 산출물용 선택 artifact/object storage. 프로젝트·멤버·데이터셋·정책·실행·비교·결정·감사 메타데이터 | P1 | 현재 추적되는 제품 schema·migration·PostgreSQL 배포가 없음 | **미구현**: 자체 PostgreSQL과 migration 필요 |
 | **Monitoring** | ARG·Kubernetes·PostgreSQL telemetry. 기존 Grafana/OTel 수집기 연동을 기본 경로로 제공하고, 선택형 자체 모니터링은 Grafana + Alloy + Prometheus + Loki + Tempo와 사전 구성 datasource·dashboard·기본 alert를 제공. Mimir는 장기·다중 클러스터 저장이 필요할 때만 선택 | P5 | 현재 추적되는 ARG instrumentation/collector 연동이 없음 | **미구현**: 앱·Kubernetes·DB telemetry와 Grafana 연동 필요 |
 
-**공통 제공 작업**: P7은 Local/Zadara 배포 계약, P8은 E2E·공개 준비다. 둘은 다섯 번째/여섯 번째 제품 기능이 아니라 네 기능을 제공하고 검증하는 공통 작업이다. “로컬·클라우드 100% 지원”은 목표로 삼되, 지원 OS·필수 외부 의존성·기능별 E2E 통과 전에는 보장 문구로 쓰지 않는다.
+**실제 배포 baseline (2026-10-25)**: Zadara zCompute에 Ubuntu 22.04 단일 VM과 K3s `v1.35.9+k3s1`를 배포했다. Node `Ready`, 기본 kube-system 파드, SSH 터널을 통한 `kubectl` 접근을 확인했다. root volume은 40 GiB지만 제공자 조회상 at-rest encryption은 꺼져 있고, 기본 StorageClass는 `local-path`다. 보안그룹은 운영자 단일 `/32`에서 TCP 443 SSH만 허용하며 Kubernetes API·앱·DB 포트는 공개하지 않는다. 이 VM은 빈 Kubernetes baseline이며 ARG namespace, ARG Web/API, PostgreSQL, DeepEval Job, Monitoring은 배포하지 않았다. 따라서 제품 profile 상태와 실제 cluster 상태를 별도로 표시한다.
+
+**공통 제공 작업**: P7은 Local/Zadara Kubernetes 배포 계약, P8은 E2E·공개 준비다. 둘은 다섯 번째/여섯 번째 제품 기능이 아니라 네 기능을 제공하고 검증하는 공통 작업이다. “로컬·클라우드 100% 지원”은 목표로 삼되, 지원 OS·필수 외부 의존성·기능별 E2E 통과 전에는 보장 문구로 쓰지 않는다.
 
 **이번 계획에서 고정할 경계**
 1. 제품의 상위 기능은 **ARG Web / ARG API / ARG DB / Monitoring** 네 가지다. DeepEval 평가 Job·정책 게이트·LiteLLM/Langfuse adapter는 ARG API에 포함된다.
@@ -25,20 +27,22 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 5. 기본 사용에 Grafana/Loki/Tempo/Mimir 전체 설치를 요구하지 않는다. ARG는 Prometheus scrape와 OTLP를 통한 metrics·logs·traces를 내보내고 고객의 기존 수집기로 보낼 수 있게 한다. 자체 Grafana 프로파일에서는 Grafana가 운영자용 관측 UI이며 ARG 제품 Web을 대체하지 않는다. Alloy가 앱·Kubernetes 로그/telemetry를 수집하고, Prometheus·Loki·Tempo가 데이터를 저장·조회한다. PostgreSQL exporter와 Kubernetes 지표도 연결하고 dashboard·기본 alert를 사전 구성한다. Mimir는 다중 클러스터/장기 보관 요구가 생길 때만 추가한다.
 
 ## 2. 이번 계획의 범위
-- **포함**: 네 기능(자체 ARG Web, ARG API, ARG 소유 PostgreSQL, Monitoring)의 핵심 흐름 + DeepEval 필수 CI gate/일회성 실행기 + 로컬 Docker Compose + Zadara 우선 클라우드 배포 계약.
-- **배포 기본값**: Local과 Zadara에서 동일 버전의 ARG Web/API/PostgreSQL을 설치한다. DeepEval은 API/CI가 요청할 때 실행하는 일회성 프로세스/Job이고, 기본 제품 배포에 상시 DeepEval 서버는 없다. ARG DB는 자체 PostgreSQL이며 외부 DB는 선택 연결이다.
-- **인프라 제공자**: 제품의 네 기능은 Zadara에 종속되지 않게 설계하고, 첫 클라우드 배포 adapter는 Zadara zCompute/Kubernetes다. Local Docker Compose와 Zadara 배포는 같은 앱 이미지·DB schema/API 계약을 사용한다. AWS/GCP는 후속 adapter이며 현재 지원 완료로 표현하지 않는다.
+- **포함**: 네 기능(자체 ARG Web, ARG API, ARG 소유 PostgreSQL, Monitoring)의 핵심 흐름 + DeepEval 필수 CI gate/일회성 실행기 + 로컬 개발자 소유 Kubernetes + Zadara 우선 Kubernetes 배포 계약.
+- **배포 기본값**: Local Kubernetes와 Zadara Kubernetes에 동일 OCI image digest 및 Kubernetes chart/manifests로 ARG Web/API/PostgreSQL을 설치한다. DeepEval은 API/CI가 요청할 때 실행하는 일회성 프로세스/Job이고, 기본 제품 배포에 상시 DeepEval 서버는 없다. ARG DB는 자체 PostgreSQL이며 외부 DB는 선택 연결이다.
+- **인프라 제공자**: 제품의 네 기능은 Zadara에 종속되지 않게 설계하고, 첫 클라우드 배포 adapter는 Zadara zCompute/Kubernetes다. 로컬과 Zadara 배포는 같은 앱 이미지·DB schema/API 계약을 사용하며, 둘 다 Kubernetes를 실행 대상으로 한다. AWS/GCP는 후속 adapter이며 현재 지원 완료로 표현하지 않는다.
 - **선택 프로파일**: 고객이 원할 때 LiteLLM Proxy, 자체 Langfuse backend, Grafana 관측 번들을 추가한다. 기존 고객 Grafana/OTel endpoint 연결도 지원한다.
 - **제외**: upstream 프로젝트 소스의 무단 복사/포크, 제품 기본값에서의 상시 DeepEval 서버, DB 없는 외부 의존형 기본 설치, 운영 OIDC/SSO 실제 연동(인터페이스와 최소 API RBAC은 구현), 승인 데이터셋과 threshold의 최종 승인은 사람 결정.
-- **인프라 경계**: 제품 저장소는 네 기능의 앱 이미지·DB migration·제품 배포 계약을 소유한다. 인프라 저장소는 Local/Zadara 설치 경로와 클러스터·선택 관측 프로파일을 소유한다. Zadara는 첫 클라우드 제공자다. 현재 Zadara 경로는 개발·검증용 zCompute API 직접 CLI이며 Terraform 모듈 버전을 사용하지 않는다. 단일 노드 K3s는 HA/운영 지원을 의미하지 않는다.
+- **인프라 경계**: 제품 저장소는 네 기능의 OCI 이미지·DB migration·Kubernetes 배포 계약을 소유한다. 로컬 cluster 준비는 개발자 책임이며 ARG workload 설치는 Kubernetes로 한다. 첫 클라우드 제공자는 Zadara다. 현재 baseline은 단일 노드 K3s이며 cluster 생성·보안·workload 설치는 서로 다른 단계다. Terraform은 사용하지 않는다. AWS/GCP는 향후 provider adapter 대상이다.
 
-지원 단계는 `Planned`(미구현/미검증), `Preview`(배포·smoke만 통과), `Validated`(같은 핵심 conformance suite 통과)로 표시한다. 현재 아래 프로파일은 모두 `Planned`다. 특정 OS·아키텍처도 실제 테스트 전에는 지원 대상으로 약속하지 않는다.
+지원 단계는 `Planned`(미구현/미검증), `Preview`(배포·smoke만 통과), `Validated`(같은 핵심 conformance suite 통과)로 표시한다. ARG 제품 배포 프로파일(Local/Zadara)은 `Planned`다. Zadara의 빈 Kubernetes infrastructure baseline만 `Preview`로 분리해 기록한다. 특정 OS·아키텍처도 실제 테스트 전에는 지원 대상으로 약속하지 않는다.
 
 | 배포 프로파일 | 기본 제공 | 외부 전제 | 상태와 완료 기준 |
 |---|---|---|---|
-| **Local** | ARG Web + ARG API + 자체 PostgreSQL + 평가 실행기. Grafana는 선택 | Docker/Compose. 모델 평가는 로컬 추론 endpoint 또는 사용자가 설정한 외부 모델 endpoint 필요. 외부 DB·Grafana 계정은 필수 아님 | **현재 Planned**. 깨끗한 환경 설치부터 동일 핵심 E2E까지 검증. 완전 오프라인 지원은 로컬 모델·사전 확보 이미지/의존성으로 별도 검증한 뒤에만 표시 |
-| **Zadara (첫 클라우드)** | Local과 같은 ARG image digest·DB schema/API, Zadara K3s 배포 | 사용자가 지정한 Zadara 계정·site/project·zone·quota·CIDR·스토리지·접근 조건. 사전 확인 없이 값을 가정하지 않음 | **현재 Planned**. target별 설치·PVC 영속성·재배포·동일 핵심 흐름·teardown 검증. 현재 설계는 개발/검증용 1-node이며 HA/운영 보장은 별도 |
+| **Local Kubernetes** | ARG Web + ARG API + 자체 PostgreSQL + 평가 Job. Grafana는 선택 | 개발자가 준비한 Kubernetes cluster/context와 image registry 접근. 모델 평가는 로컬 추론 endpoint 또는 사용자가 설정한 외부 endpoint 필요 | **제품은 Planned**. 개발자 소유 K8s에 설치부터 동일 핵심 E2E까지 검증. 현재 OrbStack은 별도 개발 cluster이며 ARG 제품 배포 증거가 아님 |
+| **Zadara (첫 클라우드)** | Local과 같은 ARG image digest·DB schema/API를 Zadara K3s에 배포 | 검증된 계정·site/project·zone·quota·CIDR·암호화 저장소·접근 조건. 값을 공통 기본값으로 가정하지 않음 | **클러스터 baseline Preview; ARG 제품은 Planned**. 단일 K3s 노드는 배포·smoke 확인. ARG workload·PVC·E2E·복구는 미검증이며 HA/운영 보장은 별도 |
 | **AWS/GCP** | 이후 provider adapter | 대상 계정/네트워크별 별도 입력 | **Planned**. 해당 프로파일 conformance suite 전까지 지원 완료로 표시하지 않음 |
+
+로컬 개발자는 보유한 Kubernetes 구현(예: OrbStack Kubernetes, kind, k3d 또는 Minikube)을 선택해 cluster/context를 준비한다. ARG는 로컬에서도 Docker Compose로 실행하지 않는다. 개발자가 cluster를 준비한 뒤 제품 설치 도구가 namespace·workload·Secret 참조·PVC를 Kubernetes API에 적용하는 것을 목표로 한다.
 
 ## 3. 결정이 필요한 것 (구현 전에 권장 기준)
 | # | 결정 | 권장 기준 |
@@ -47,7 +51,7 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 | D2 | API 기술 | Python FastAPI + SQLAlchemy 2 + Alembic + psycopg 3. 기존 ARG Python 패키지와 CLI 로직을 재사용한다. |
 | D3 | 인증 | v0.1은 서버 측 API 토큰과 프로젝트별 viewer/evaluator/approver/admin RBAC. 운영 OIDC는 후속 구현이며, 브라우저에 upstream 키를 노출하지 않는다. |
 | D4 | 업스트림 의존성 | LiteLLM·Langfuse SDK/API와 DeepEval을 버전 고정하고 adapter 경계 뒤에서 사용한다. 구현 전에 필요한 기능·endpoint allowlist를 확정하고 adapter 밖 직접 import를 금지한다. Langfuse 미설정 시 trace 전송만 생략되고 핵심 기능은 계속 동작해야 하며, DeepEval gate는 Confident AI SaaS 계정 없이 실행되어야 한다. upstream 소스는 복사하지 않는다. |
-| D5 | 배포 책임 | 제품 저장소는 네 기능 이미지·migration·제품 values 계약을 소유한다. 인프라 저장소는 Local 및 Zadara 우선 설치 CLI와 클러스터/선택 관측 프로파일을 소유한다. AWS/GCP는 후속 adapter다. 일회성 사전 설정 이후 같은 버전의 이미지 계약으로 설치 명령 한 번에 배포한다. |
+| D5 | 배포 책임 | 제품 저장소는 네 기능 이미지·migration·Kubernetes chart/manifest 계약을 소유한다. 로컬 cluster는 개발자가 준비하고 Zadara 우선 workload 배포는 Kubernetes API를 사용한다. Terraform은 배포 경로에서 제외한다. AWS/GCP는 후속 provider adapter다. GHCR을 기본 OCI registry로 사용하고, 설치 전에 image digest와 registry 권한을 고정·검증한다. |
 | D6 | 상업적 오픈소스 라이선스 | ARG 코드는 상업적 사용·수정·재배포를 허용하는 OSI 승인 라이선스를 채택한다. 권리·기여자 조건을 확인한 뒤 Apache-2.0을 우선안으로 확정한다. 공개 전 각 고정 의존성/image/chart 버전의 license allowlist, SPDX·SBOM·NOTICE를 확인한다. optional profile의 별도 의무를 분리해 고지하며, Enterprise/EE 전용 코드는 기본 제품에 포함하지 않는다. 최종 법률/권리 확인 전에는 완료로 표시하지 않는다. |
 
 ## 4. 작업 목록 (구현 순서와 완료 기준)
@@ -84,12 +88,12 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 - 권한 없는 프로젝트 접근은 403, 모든 쓰기 요청은 actor·action·target을 audit_log에 남긴다. 모든 upstream 키는 서버 쪽에서만 읽는다.
 - 테스트: API 권한 거부, project 경계, 감사 로그, DB migration, evaluator 오류, 비교·결정 흐름 E2E.
 
-### P4. 평가 실행기: Local subprocess / 일회성 Kubernetes Job (1.5일)
-- LocalExecutor는 개발용으로 기존 arg run을 subprocess에서 실행하고 결과 요약을 API에 전달한다.
+### P4. 평가 실행기: Kubernetes Job 및 필수 CI gate (1.5일)
+- 개발 중에도 평가 실행 환경을 Kubernetes Job으로 맞춘다. release blocking CI gate는 CI runner에서 별도 실행할 수 있지만, 클러스터 내 요청형 평가는 Kubernetes Job을 사용한다.
 - KubernetesExecutor는 batch/v1 Job을 arg-eval namespace에 생성한다. Job에는 고정 이미지, 자원 제한, backoffLimit 0, 종료 후 TTL, 최소 서비스 계정 권한을 둔다.
 - Job은 DeepEval 라이브러리를 실행하고 DB에 직접 연결하지 않는다. 상태·정규화 결과는 API를 통해 ARG DB에 저장하고 상세 artifact는 설정된 파일/object storage에 둔다.
-- CI release gate는 Kubernetes 없이도 동작해야 한다. Job 방식은 클러스터가 있는 실행 요청의 선택 경로다.
-- 완료 기준: Local에서 제출→실행→결과 저장, Kubernetes Job manifest 단위 검증, 취소/재시도/시간 초과가 상태에 반영된다.
+- DeepEval release gate는 매 release마다 필수 CI job으로 실행하고 실패하면 배포를 막는다. 서비스 중 요청형 평가는 Local/Zadara 모두 Kubernetes Job으로 실행한다. CI runner의 구현 방식은 배포 workload와 별도다.
+- 완료 기준: 로컬 Kubernetes에서 제출→Job 실행→결과 저장, Job 권한·manifest·resource 제한 검증, 취소/재시도/시간 초과가 상태에 반영된다.
 
 ### P5. ARG 계측과 선택 모니터링 연동 (1일)
 - 요청 수/지연, 평가 실행 수/시간, gate 결정 수를 낮은 cardinality label로 노출한다. 구조화 JSON logs와 OpenTelemetry traces를 지원한다.
@@ -105,20 +109,22 @@ ARG의 상위 제품 기능은 **ARG Web / ARG API / ARG DB / Monitoring 네 가
 - API 결과와 평가 데이터는 기본적으로 service worker의 오프라인 cache에 저장하지 않는다. 사용자 권한별 화면·행동을 확인한다.
 - 테스트: 권한별 화면, API 오류/로딩, release decision 배지, 기존 데모 모드, API mode mock.
 
-### P7. 컨테이너·로컬 실행·Local/Zadara 배포 계약 (1일)
-- api/web/eval-job 이미지를 비루트 사용자와 고정 dependency로 빌드한다. ARG PostgreSQL을 포함하는 로컬 Docker Compose를 제공한다.
-- Local과 Zadara 개발·검증 프로파일에 동일 digest의 ARG 이미지·DB 기본 구성과 health checks를 설치한다. 필수 target 설정을 입력한 뒤 설치 명령 한 번으로 배포한다. 사전 계정·네트워크·quota 설정이 불필요하다는 뜻은 아니다. 클라우드 DB/object storage는 기본 설치의 외부 필수 전제가 아니다.
-- 개발·검증용 Zadara 인프라 adapter는 확인된 target `.env` 입력으로 zCompute AWS-compatible API를 호출하는 직접 CLI 경로다. AWS CLI는 API client일 뿐 AWS 계정·리소스를 생성하지 않는다. Terraform module version과 bootstrap `module_version`은 이 경로에서 사용하지 않는다.
-- Zadara 1-node K3s는 개발·검증용 비HA 프로파일이다. site·project·zone·CIDR·quota는 target에서 확인하고 공통 기본값으로 고정하지 않는다. 운영용 HA는 별도 설계가 필요하며 데이터 복구는 별도 백업 검증 전까지 보장하지 않는다.
+### P7. OCI 이미지·Kubernetes 배포 계약 (1일)
+- Web/API/eval-job OCI 이미지를 비루트 사용자와 고정 dependency로 빌드하고 ARG PostgreSQL chart/manifests를 제공한다. 로컬과 클라우드의 유일한 workload 배포 기준은 Kubernetes다.
+- 개발자가 준비한 로컬 Kubernetes와 Zadara K3s에 동일 digest의 ARG 이미지·DB·health checks를 Helm/chart 또는 고정 manifest 계약으로 설치한다. 이후 단일 install 명령을 제공하되 기존 cluster, registry 접근, target network/quota 준비를 자동으로 가정하지 않는다. ARG DB는 Kubernetes PVC를 사용하는 기본 구성이다.
+- 배포 흐름은 `GHCR → Kubernetes cluster`다. image tag로 빌드·게시하더라도 배포 manifest에는 검증한 immutable digest를 기록한다. 게시 예시는 [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)에 둔다.
+- Terraform은 사용하지 않는다. 현재 Zadara baseline에는 이미 생성된 cluster에 workload를 올릴 ARG 이미지/chart가 없어 빈 cluster까지만 배포했다. cluster 생성 자동화는 별도 후속 작업이며, 필요 시 Zadara zCompute AWS-compatible API를 직접 client/CLI로 호출한다. AWS CLI는 그 API의 client일 뿐 AWS 계정·리소스를 뜻하지 않는다.
+- 현재 Zadara K3s는 1-node 개발·검증용 비HA baseline이다. site·project·zone·CIDR·quota는 target에서 확인하고 공통 기본값으로 고정하지 않는다. 운영용 HA, 암호화 저장소, 데이터 복구는 별도 설계·검증이 필요하다.
 - 앱 차트 계약: image/tag, namespace, ARG_DATABASE_URL Secret, LiteLLM/Langfuse 선택 adapter endpoint, OTLP 설정, readiness, Eval Job 권한·resource limits, ingress는 사용자가 명시적으로 선택할 때만 켠다.
-- 완료 기준: 새 Local 환경에서 one-command 설치, app/DB readiness, 재설치 idempotency. Zadara는 사용자 target의 node·PVC·app readiness 및 destroy까지 별도 검증한다.
+- 현재 Zadara root volume은 40 GiB이며 at-rest encryption은 꺼져 있다. Kubernetes Secret encryption은 설정했지만 key가 root volume에 있으므로 민감 데이터 저장 요건을 충족하지 않는다. ARG DB/PVC 설치 전에 암호화된 volume type, Zadara CSI 지원, PVC lifecycle 및 외부 backup/restore를 검증한다.
+- 완료 기준: 개발자가 준비한 로컬 K8s context에 one-command workload 설치, app/DB readiness, 재설치 idempotency. Zadara는 암호화된 PVC·영속성·backup/restore·재배포·teardown을 별도 검증한다. cluster 생성과 앱 설치의 책임·명령은 분리한다.
 
 ### P8. Local E2E와 공개 준비 문서 (1일)
-- 하나의 핵심 conformance suite를 Local과 Zadara에 같은 test set으로 실행한다: 설치 → project/dataset 등록과 승인 → base/head 평가 → 비교 → release decision → Web 확인 → 미승인 상태 `not_ready` 차단과 승인된 enforce fail이 CI 상태를 차단하는지 검증한다. 실행 기록에는 commit과 image digest를 남긴다. Local에는 외부 DB/관측 계정이 없어도 핵심 기능이 동작해야 한다. 외부 모델 endpoint 없이 동작한다고 주장하려면 로컬 추론 모델로 평가까지 별도 검증한다.
+- 하나의 핵심 conformance suite를 Local과 Zadara에 같은 test set으로 실행한다: 설치 → project/dataset 등록과 승인 → base/head 평가 → 비교 → release decision → Web 확인 → 미승인 상태 `not_ready` 차단과 승인된 enforce fail이 CI 상태를 차단하는지 검증한다. 실행 기록에는 commit과 image digest를 남긴다. 로컬 Kubernetes에서 외부 DB/관측 계정 없이 핵심 기능이 동작해야 한다. 외부 모델 endpoint 없이 동작한다고 주장하려면 로컬 추론 모델로 평가까지 별도 검증한다.
 - Zadara E2E: 동일한 핵심 흐름, 동일 앱 이미지 tag, PostgreSQL PVC 재시작 후 보존, 재설치/업그레이드, 삭제를 기록한다. 이 검증 전에는 클라우드 동등성이나 운영 지원을 완료로 표시하지 않는다.
 - 합성 fixture와 승인된 실제 ARG 데이터셋을 구분한다. 승인 전 fixture pass는 release 준비 완료를 뜻하지 않는다.
 - ARG source license를 확정하고 LICENSE·NOTICE·SBOM·dependency/license scan을 준비한다. 공개 기준일의 upstream LICENSE 기준 LiteLLM core는 MIT(Enterprise 경로 별도), Langfuse core는 MIT(`ee/` 경로 별도), DeepEval은 Apache-2.0, Grafana 기본 프로젝트 license는 AGPL-3.0-only다. [LiteLLM](https://github.com/BerriAI/litellm/blob/main/LICENSE), [Langfuse core](https://github.com/langfuse/langfuse/blob/main/LICENSE)/[EE](https://github.com/langfuse/langfuse/blob/main/ee/LICENSE), [DeepEval](https://github.com/confident-ai/deepeval/blob/main/LICENSE.md), [Grafana](https://github.com/grafana/grafana/blob/main/LICENSING.md). 이 정보는 main branch 기준 출발점이며, 실제 고정 tag/image/chart 및 하위 의존성별 판정을 배포 시 다시 기록한다. Langfuse `ee/` 및 LiteLLM Enterprise 전용 경로는 기본 배포물에서 제외한다. DCO/CLA 및 upstream 상표 사용 정책을 정하고 SECURITY.md·CONTRIBUTING.md·설치/복구 Runbook과 개발 작업 이력을 실제 구현에 맞춘다.
-- 완료 기준: 전체 테스트, migrations, compose E2E, CI gate, 로그 비밀값 검사, Local clean install이 통과하고 Zadara 결과는 별도 evidence로 기록된다.
+- 완료 기준: 전체 테스트, migrations, Kubernetes E2E, CI gate, 로그 비밀값 검사, Local Kubernetes clean install이 통과하고 Zadara 결과는 별도 evidence로 기록된다.
 
 ## 5. 일정(추정, 순서대로)
 P1(1.5일) → P2(1일) → P3(2일) → P4(1.5일) → P5(1일) → P6(1.5일) → P7(1일) → P8(1일), 총 약 **10.5 개발일**의 초기 추정이다. 현재 tracked repo에 제품 구현이 없으므로 제품 저장소 확인 뒤 재산정한다. 승인 데이터셋·threshold, 라이선스 권리 확인, 완전 오프라인/다중 OS 검증, Zadara quota·네트워크, backup/restore는 자동 포함되지 않으며 별도 evidence가 필요하다.
@@ -127,7 +133,7 @@ P1(1.5일) → P2(1일) → P3(2일) → P4(1.5일) → P5(1일) → P6(1.5일) 
 1. 기존 테스트와 추가 API/Web 테스트가 통과하고 PostgreSQL migration up/down이 확인된다.
 2. CI release마다 DeepEval이 필수 실행되고 실행 오류·잘못된 결과·enforce 정책 위반 및 승인 전 `not_ready` 상태가 release status의 준비 완료를 차단한다.
 3. API에서 프로젝트 권한 거부가 403이고 모든 쓰기 작업이 audit_log에 남는다.
-4. Local Compose에서 설치부터 Web/API/DB E2E까지 재현된다. Zadara 배포는 node, PVC, API, DB, 재배포, teardown 결과를 따로 기록한다.
+4. 개발자가 준비한 로컬 Kubernetes에서 설치부터 Web/API/DB E2E까지 재현된다. Zadara 배포는 node, 암호화 PVC, API, DB, 재배포, backup/restore, teardown 결과를 따로 기록한다.
 5. /metrics와 OTLP가 구성된 receiver에 도착하고 로그·span에 prompt/response 본문과 secret이 없다.
 6. GitHub 변경에는 .env, .arg, kubeconfig, DB dump, 개인 자료가 없고 배포 이력·비밀값 탐지를 확인한다.
 7. release 기준에 지원 target/검증 상태, 동일 conformance 결과와 image digest, ARG LICENSE·NOTICE·SBOM·제3자 라이선스 검토가 포함된다.
@@ -142,10 +148,10 @@ P1(1.5일) → P2(1일) → P3(2일) → P4(1.5일) → P5(1일) → P6(1.5일) 
 - Git history reset은 credential을 폐기하지 않는다. 비밀값이 예전 commit에 포함된 사실이 확인되면 해당 비밀의 권한/교체 절차를 별도로 수행해야 한다.
 
 ## 8. 실행 가능성 판단 (2026-10-25)
-- 이 문서는 구현 계획이다. GitHub의 이번 정리 결과에는 README와 이 기획서만 둔다. 제품 ARG Web/API, ARG DB schema/migrations, app image, Compose/Helm deployment, Zadara adapter, 승인된 품질 threshold, 공개 라이선스 선택 및 실행 코드는 포함하지 않는다.
+- 이 문서는 구현 계획이다. GitHub에는 README, 이 기획서, GHCR 게시 가이드가 있다. 제품 ARG Web/API, ARG DB schema/migrations, OCI image, Kubernetes chart/manifests, installer, 승인된 품질 threshold, 공개 라이선스 선택 및 실행 코드는 포함하지 않는다.
 - 반영한 제품 경계는 ARG Web / ARG API / ARG DB / Monitoring 네 가지다. 자체 프론트엔드는 ARG Web이며 LiteLLM·Langfuse·DeepEval의 필요한 기능은 ARG API가 adapter/SDK/API로 소비한다. 기본 배포에서 upstream backend 세 개를 상시 서비스로 요구하지 않는다.
 - DB 기본값은 자체 PostgreSQL이다. DeepEval은 CI 필수 gate이자 필요 시 일회성 실행 Job이며 자체 DB가 없다. 고객 소유 관측 시스템 연동을 우선하고 자체 Grafana + Alloy + Prometheus + Loki + Tempo는 선택 프로파일이다. Mimir는 규모 요구가 있을 때만 고려한다.
-- 실제 코드 작업은 제품 저장소의 branch, 기존 CLI/Web 동작, dependency lock, 테스트를 확인한 뒤 P1부터 순서대로 수행한다. 구현 전 결정표는 위 권장 기준으로 채택한다. 데이터 승인과 품질 threshold는 사람의 명시적 승인으로 확정하며, 그 전까지 release는 `not_ready`로 통과하지 않는다.
-- Zadara가 첫 클라우드 인프라 제공자이며 직접 CLI와 1-node K3s는 개발·검증용이다. Local/Zadara 핵심 기능 동등성은 별도 E2E로 입증해야 한다. AWS/GCP는 후속 adapter이며 아직 지원 완료가 아니다. 운영용 HA 구성은 별도 설계와 장애·백업 복구 검증 전까지 지원 대상으로 표시하지 않는다.
+- 제품 구현을 시작하면 실제 제품 저장소의 branch·dependency lock·테스트를 먼저 확인하고 P1부터 수행한다. 배포 기준은 개발자가 준비한 로컬 Kubernetes와 Zadara K3s 모두 동일 Kubernetes workload 계약이다. 데이터 승인과 품질 threshold는 사람의 명시적 승인으로 확정하며, 그 전까지 release는 `not_ready`로 통과하지 않는다.
+- Zadara가 첫 클라우드 인프라 제공자이며 직접 CLI와 1-node K3s는 개발·검증용이다. Local Kubernetes/Zadara 핵심 기능 동등성은 별도 E2E로 입증해야 한다. AWS/GCP는 후속 adapter이며 아직 지원 완료가 아니다. 운영용 HA 구성은 별도 설계와 장애·백업 복구 검증 전까지 지원 대상으로 표시하지 않는다.
 - 오픈소스 상업 사용은 ARG 라이선스를 명시하고 각 배포물의 의무를 충족해야 한다. 이 계획은 법률 검토나 공개 라이선스 선택이 끝났다는 증거가 아니다. “로컬·클라우드 100% 지원”은 지원 OS·외부 모델 필요성·E2E 결과가 명시되기 전에는 보장하지 않는다.
-- Zadara 대상 자원은 초기화되어 현재 비어 있다. 이번 계획 수정은 클라우드 재배포 완료를 뜻하지 않는다. 인프라 재구성은 제품 배포 계약과 target quota/network 확인 후 별도 실행한다.
+- 2026-10-25 실제 Zadara 상태: 전용 VPC에 Ubuntu 22.04 단일 VM, K3s `v1.35.9+k3s1` 1-node cluster를 배포했고 Node Ready와 kube-system 파드를 확인했다. root volume은 40 GiB로 확장됐으나 provider 조회상 at-rest encryption은 꺼져 있고, StorageClass는 local-path다. 보안그룹은 운영자 단일 `/32`의 TCP 443 SSH만 inbound 허용하며 Kubernetes API·앱·DB 포트를 공개하지 않는다. 현재는 빈 cluster baseline이며 ARG namespace, Web/API, PostgreSQL, 평가 Job, monitoring workload는 없다. 민감 workload/DB를 배포하기 전에 암호화 가능한 저장소와 CSI/PVC·backup/restore를 검증해야 한다. DB URL은 아직 없다.
