@@ -30,7 +30,9 @@ Precedence: fail > not_ready > warn > pass. Gate mode is report first; switch a 
 - Evaluation Job cannot reach the API: check `ARG_API_INTERNAL_URL` and the Job token Secret.
 - A required metric (for example `safety`) is missing from a result: the default policy returns `fail` unconditionally; re-run with a runner that emits it.
 
-## Backup and restore (local draft)
+## Backup and restore
+In a cluster the Helm chart can run a backup CronJob and a one-off restore rehearsal Job (`backup.enabled`, `backup.restoreRehearsal.enabled`; see `docs/infra-design.md`). The scripts below are the workstation equivalent.
+
 `ARG_PG_EXEC="docker exec -i <db container>"` (or `kubectl -n arg-data exec -i <pod> --`), then `deploy/db/backup.sh <file>` and `deploy/db/restore_check.sh <file>` (restores into a temporary database, compares the row counts of the 9 tables, drops it). Backup schedule, retention and encryption for real environments are infrastructure decisions and are not defined here.
 
 ## Observability

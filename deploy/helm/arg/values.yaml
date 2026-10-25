@@ -1,0 +1,89 @@
+# ARG 차트 기본값. 비밀값은 어디에도 쓰지 않는다: Secret 은 이름·키만 가리키고 Secret 자체는 운영자가 만든다.
+# 지원 상태: Planned(실제 클러스터에 설치해 본 적 없음). helm lint/template 과 client dry-run 으로만 검증했다.
+
+image:
+  # 배포는 digest 고정이 원칙이다(docs/ghcr-publishing.md). allowTag=true 는 로컬 개발에서만 쓴다.
+  allowTag: false
+  pullPolicy: IfNotPresent
+  pullSecrets: []                 # GHCR 가 private 이면 imagePullSecret 이름
+  api:  { repository: ghcr.io/seokcode/arg-api,  digest: "", tag: "" }
+  web:  { repository: ghcr.io/seokcode/arg-web,  digest: "", tag: "" }
+  eval: { repository: ghcr.io/seokcode/arg-eval-runner, digest: "", tag: "" }   # API 가 Job 으로 띄우는 평가 이미지(필수 digest)
+
+api:
+  replicas: 1                     # 단일 노드 non-HA 전제. 늘리기 전에 토큰 파일·DB 연결 수 확인
+  executor: k8s                   # noop | k8s (local 은 시험용이라 배포에서 쓰지 않는다)
+  runTimeoutSeconds: 3600
+  corsOrigins: ""                 # Web 과 API 가 같은 호스트면 비운다
+  env: {}                         # 추가 비비밀 환경변수 {NAME: value}
+  upstream:                       # 선택. 비워 두면 해당 기능은 꺼진다(/readyz 는 DB 만 본다)
+    litellmBaseUrl: ""
+    langfuseHost: ""
+  secrets:
+    databaseUrl: { name: arg-db, key: url }                    # 필수. arg-app 네임스페이스에 있어야 한다(아래 docs 참고)
+    tokensFile:  { name: arg-api-tokens, key: tokens.json }    # 필수. {sha256(token): {subject, platform_admin}}
+    metricsToken: { name: "", key: token }                     # 선택. 이름을 주면 /metrics 가 Bearer 를 요구한다
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  otlpEndpoint: ""                # OTEL_EXPORTER_OTLP_ENDPOINT. 비우면 trace 꺼짐
+
+web:
+  replicas: 1
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { cpu: 200m, memory: 128Mi }
+  # API 공개 주소는 이미지 빌드 시점(VITE_ARG_API_URL)에 고정된다. 환경별로 이미지를 따로 빌드한다.
+
+migration:
+  enabled: true                   # helm pre-install/pre-upgrade hook 으로 alembic upgrade head 실행
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+
+evalJob:
+  namespace: arg-eval             # 이 네임스페이스는 인프라가 먼저 만든다(차트는 만들지 않는다)
+  serviceAccount: arg-eval-job    # Job 용 SA. 토큰 자동 마운트 꺼짐
+  jobTokenSecret: { name: arg-eval-job-token, key: token }   # Job 이 결과를 API 로 올릴 evaluator 토큰(Secret 은 eval 네임스페이스에)
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  quota:                          # eval 네임스페이스 ResourceQuota(폭주 방지). enabled=false 면 만들지 않는다
+    enabled: true
+    pods: "5"
+    requestsCpu: "2"
+    requestsMemory: 4Gi
+
+networkPolicy:
+  enabled: true
+  dbNamespace: arg-data           # ARG PostgreSQL 이 있는 네임스페이스(5432 만 허용)
+  dbPodLabels: { app.kubernetes.io/name: arg-postgres }   # DB 파드 라벨(인프라 manifest 와 맞춰야 한다. 확인 필요)
+  ingressNamespace: ""            # ingress controller 네임스페이스(예: kube-system, ingress-nginx). 비우면 모든 네임스페이스에서 허용하지 않음
+  monitoringNamespace: ""         # Prometheus 네임스페이스(/metrics scrape 허용). 비우면 scrape 불가
+  kubeApiCidr: ""                 # API 가 Job 을 만들려면 kube-apiserver 로 나가야 한다. K3s 단일 노드의 private IP/32 를 넣는다(확인 필요)
+  externalEgressPorts: [443]      # 모델·Langfuse 등 선택 upstream 으로 나가는 포트
+
+ingress:
+  enabled: false                  # 기본 비공개. 켜면 호스트와 TLS 는 인프라가 정한다
+  className: ""
+  host: ""
+  tlsSecretName: ""
+  # /metrics 는 ingress 에 노출하지 않는다(경로를 만들지 않음).
+
+serviceMonitor:
+  enabled: false                  # Prometheus Operator CRD 가 있을 때만
+  interval: 30s
+
+backup:
+  enabled: false
+  schedule: "17 18 * * *"         # UTC. 매일 03:17 KST
+  retentionDays: 7
+  image: { repository: postgres, tag: "17", digest: "" }   # pg_dump 클라이언트. 서버 버전(17.11)과 맞춘다
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: ""
+    # 주의: 기본 PVC 는 DB 와 같은 노드 디스크(local-path)라 노드/디스크 장애를 막지 못한다.
+    # 장애영역이 다른 백업 대상(S3 호환 등)은 인프라 결정 사항이다. 그때까지 이 백업은 "실수로 지움" 대응 수준이다.
+  databaseUrlSecret: { name: arg-db, key: url }
+  restoreRehearsal:
+    enabled: false                # true 로 렌더링하면 최신 덤프를 임시 DB(arg_restore_check)에 복원해 행 수를 비교하는 일회성 Job 이 만들어진다

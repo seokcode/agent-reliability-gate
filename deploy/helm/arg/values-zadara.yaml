@@ -1,0 +1,10 @@
+# Zadara 단일 노드 K3s(개발·검증, 비HA) 값. 실제 주소·IP·digest 는 여기에 쓰지 않고 설치 시 --set 또는 별도 비공개 values 로 넣는다.
+api:
+  executor: k8s
+networkPolicy:
+  dbNamespace: arg-data
+  dbPodLabels: { app.kubernetes.io/name: arg-postgres }   # 확인 필요: 인프라가 만든 arg-postgres 파드의 실제 라벨
+  kubeApiCidr: ""                                          # 설치 시 --set networkPolicy.kubeApiCidr=<K3s node private IP>/32
+backup:
+  enabled: true
+  persistence: { enabled: true, size: 5Gi, storageClass: local-path }

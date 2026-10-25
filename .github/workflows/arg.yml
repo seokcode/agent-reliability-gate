@@ -4,10 +4,15 @@
 # PR 코멘트 job(report)은 `arg gate --allow-not-ready` 로 release 결정을 함께 보여 주되 차단하지 않는다(승인 전이면 not_ready 로 표시).
 # 차단은 별도 job(release-gate)이 맡는다: 수동 실행(workflow_dispatch)에서 --allow-not-ready 없이 `arg gate` 를 돌려
 # not_ready/fail 이면 종료 코드 1 로 실패한다. 승인(데이터셋 지문·기준값)은 ARG API(DB)의 기록이 원본이며, 이 파일의 정책은 기본값(미승인)이다.
+#
+# 주의(2026-10-25 원인 분석): 이 워크플로는 **PR 의 base 브랜치와 head 브랜치를 비교하지 않는다.** 저장소에 커밋된 고정 결과 파일 두 개
+# (ci/fixtures/base.json, head.json — 2026-10-19 에 만든 시제품 실행 결과)를 비교한다. 그래서 첫 코드 PR 처럼 비교 대상이 없는 PR 에서도
+# 같은 표가 나왔다. 코멘트가 이 PR 의 분석처럼 읽히지 않도록 (1) fixture 가 바뀌는 PR 에서만 돌고(`arg/**` 변경만으로는 돌지 않음),
+# (2) 코멘트 맨 위에 "고정 fixture 비교"라는 안내와 fixture run id 를 붙인다. PR 변경 자체의 base/head 평가는 ARG API 의 실행·비교 기능이 맡는다.
 name: arg-report
 on:
   pull_request:
-    paths: ["ci/fixtures/**", "arg/**", ".github/workflows/arg.yml"]
+    paths: ["ci/fixtures/**", ".github/workflows/arg.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,7 +41,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           arg report out/cmp.json --format github --out out/comment.md > /dev/null
-          [ -f out/gate.md ] && { echo; cat out/gate.md; } >> out/comment.md
+          BASE_ID=$(python -c "import json;print(json.load(open('ci/fixtures/base.json',encoding='utf-8'))['run']['run_id'])")
+          HEAD_ID=$(python -c "import json;print(json.load(open('ci/fixtures/head.json',encoding='utf-8'))['run']['run_id'])")
+          { echo "> **고정 fixture 비교입니다 — 이 PR 의 코드 변경을 평가한 결과가 아닙니다.** \`ci/fixtures/base.json\`(${BASE_ID})과 \`head.json\`(${HEAD_ID})을 비교했습니다."; echo; cat out/comment.md; echo; echo "---"; echo; [ -f out/gate.md ] && cat out/gate.md; } > out/comment_full.md
+          mv out/comment_full.md out/comment.md
           gh pr comment "${{ github.event.pull_request.number }}" --body-file out/comment.md --edit-last --create-if-none
       - name: 결과 보관 (artifact) — base 결과 저장 위치 안건의 v0.1 방식(local/CI artifact)
         if: always()

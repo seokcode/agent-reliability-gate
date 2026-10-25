@@ -1,0 +1,126 @@
+"""Helm 차트 계약 시험. 클러스터가 없어 설치는 시험하지 못하고, `helm template` 으로 렌더링한 결과가 보안·배포 계약을 지키는지만 본다.
+helm 이 없으면 건너뛴다(UNVERIFIED 로 보고)."""
+import json
+import pathlib
+import shutil
+import subprocess
+
+import pytest
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CHART = ROOT / "deploy" / "helm" / "arg"
+HELM = shutil.which("helm")
+pytestmark = pytest.mark.skipif(HELM is None, reason="UNVERIFIED: helm 이 설치되어 있지 않아 차트 시험을 건너뜀")
+
+DIGESTS = ["--set", "image.api.digest=sha256:" + "a" * 64, "--set", "image.web.digest=sha256:" + "b" * 64,
+           "--set", "image.eval.digest=sha256:" + "c" * 64]
+
+
+def render(*extra, values=None):
+    cmd = [HELM, "template", "arg", str(CHART), "-n", "arg-app", *extra]
+    if values:
+        cmd += ["-f", str(CHART / values)]
+    out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    return out
+
+
+def docs(*extra, values="values-zadara.yaml"):
+    out = render(*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "backup.restoreRehearsal.enabled=true", *extra, values=values)
+    assert out.returncode == 0, out.stderr
+    return [d for d in yaml.safe_load_all(out.stdout) if d]
+
+
+def pod_specs(ds):
+    for d in ds:
+        if d["kind"] == "Deployment":
+            yield d["metadata"]["name"], d["spec"]["template"]["spec"]
+        elif d["kind"] == "Job":
+            yield d["metadata"]["name"], d["spec"]["template"]["spec"]
+        elif d["kind"] == "CronJob":
+            yield d["metadata"]["name"], d["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+
+
+def test_chart_lints():
+    out = subprocess.run([HELM, "lint", str(CHART), *DIGESTS], capture_output=True, text=True, encoding="utf-8")
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_install_fails_without_image_digest():
+    out = render()
+    assert out.returncode != 0 and "digest" in out.stderr
+
+
+def test_all_workloads_are_locked_down():
+    ds = docs()
+    names = {n for n, _ in pod_specs(ds)}
+    assert {"arg-api", "arg-web", "arg-migrate", "arg-db-backup", "arg-db-restore-check"} <= names
+    for name, spec in pod_specs(ds):
+        sc = spec.get("securityContext", {})
+        assert sc.get("runAsNonRoot") is True and sc["seccompProfile"]["type"] == "RuntimeDefault", name
+        for c in spec["containers"]:
+            cs = c["securityContext"]
+            assert cs["allowPrivilegeEscalation"] is False and cs["readOnlyRootFilesystem"] is True and cs["capabilities"]["drop"] == ["ALL"], name
+            assert set(c["resources"]["limits"]) == {"cpu", "memory"} and set(c["resources"]["requests"]) == {"cpu", "memory"}, name
+            assert not c["image"].endswith(":latest"), name
+        if name != "arg-api":
+            assert spec.get("automountServiceAccountToken") is False, name      # Kubernetes API 가 필요한 것은 API 뿐
+
+
+def test_app_images_are_pinned_by_digest():
+    ds = docs()
+    for name, spec in pod_specs(ds):
+        if name in ("arg-api", "arg-web", "arg-migrate"):
+            assert "@sha256:" in spec["containers"][0]["image"], name
+    api = next(s for n, s in pod_specs(ds) if n == "arg-api")["containers"][0]
+    env = {e["name"]: e for e in api["env"]}
+    assert env["ARG_EVAL_IMAGE"]["value"].endswith("c" * 64)          # 평가 Job 이미지도 digest
+
+
+def test_no_secret_values_are_rendered():
+    out = render(*DIGESTS, values="values-zadara.yaml")
+    text = out.stdout
+    for forbidden in ("postgresql://", "postgresql+psycopg://", "password:", "Bearer ", "sk-"):
+        assert forbidden not in text
+    ds = docs()
+    api = next(s for n, s in pod_specs(ds) if n == "arg-api")["containers"][0]
+    db = next(e for e in api["env"] if e["name"] == "ARG_DATABASE_URL")
+    assert "value" not in db and db["valueFrom"]["secretKeyRef"]["name"] == "arg-db"      # 값이 아니라 Secret 참조뿐
+
+
+def test_eval_rbac_is_minimal_and_job_cannot_reach_db():
+    ds = docs()
+    roles = [d for d in ds if d["kind"] == "Role"]
+    assert len(roles) == 1 and roles[0]["metadata"]["namespace"] == "arg-eval"
+    assert roles[0]["rules"] == [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["create", "get", "list", "delete"]}]
+    assert not any(d["kind"] in ("ClusterRole", "ClusterRoleBinding") for d in ds)           # 클러스터 전역 권한 없음
+    eval_np = next(d for d in ds if d["kind"] == "NetworkPolicy" and d["metadata"].get("namespace") == "arg-eval")
+    assert "5432" not in json.dumps(eval_np)
+    api_np = next(d for d in ds if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "arg-api")
+    assert any(p.get("port") == 5432 for r in api_np["spec"]["egress"] for p in r.get("ports", []))
+    assert {"Ingress", "Egress"} <= set(next(d for d in ds if d["metadata"]["name"] == "arg-default-deny")["spec"]["policyTypes"])
+
+
+def test_migration_runs_as_helm_hook_not_at_server_start():
+    ds = docs()
+    job = next(d for d in ds if d["kind"] == "Job" and d["metadata"]["name"] == "arg-migrate")
+    assert job["metadata"]["annotations"]["helm.sh/hook"] == "pre-install,pre-upgrade"
+    assert job["spec"]["template"]["spec"]["containers"][0]["command"] == ["alembic", "upgrade", "head"]
+    api = next(s for n, s in pod_specs(ds) if n == "arg-api")["containers"][0]
+    assert "command" not in api
+
+
+def test_ingress_never_exposes_metrics_and_is_off_by_default():
+    assert not any(d["kind"] == "Ingress" for d in docs())
+    ds = docs("--set", "ingress.enabled=true", "--set", "ingress.host=arg.example.test")
+    ing = next(d for d in ds if d["kind"] == "Ingress")
+    paths = [p["path"] for r in ing["spec"]["rules"] for p in r["http"]["paths"]]
+    assert "/metrics" not in paths and "/v1" in paths
+
+
+def test_local_values_render_with_tags_and_without_netpol():
+    out = render(values="values-local.yaml")
+    assert out.returncode == 0, out.stderr
+    ds = [d for d in yaml.safe_load_all(out.stdout) if d]
+    assert not any(d["kind"] == "NetworkPolicy" for d in ds)
+    assert next(s for n, s in pod_specs(ds) if n == "arg-api")["containers"][0]["image"] == "arg-api:dev"

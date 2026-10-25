@@ -33,3 +33,12 @@
 - 시험을 PostgreSQL 17.11 에서 다시 돌렸다(pytest 101개, 단일 컨테이너 API 에 대한 `scripts/e2e.py` 20/20, 백업→임시 DB 복원 일치).
 - 계획서는 평가 실행을 Kubernetes Job 으로만 두므로 LocalExecutor 는 배포 경로가 아니라 시험·개발 보조로 남겼다(기본 실행기 `noop`, 제품 경로 `k8s`). 제거 여부는 사람이 정한다.
 - 개발자 로컬 Kubernetes 에서의 설치·E2E 는 chart 가 없어 하지 못했다(**미확인**).
+
+## 인프라 설계 이어서 진행(2026-10-25 밤)
+팀이 알려준 Drive 폴더(인프라 현황 시트·그림·접속 문서)를 기준으로 인프라 설계를 구현했다. 상세는 [infra-design.md](infra-design.md).
+- **원인 분석 — PR 에 올라온 "비교" 코멘트**: 이 PR 은 첫 코드라 비교 대상이 없는데도 Actions 가 base/head 표를 달았다. 원인은 `arg-report` 워크플로가 PR 의 base·head 브랜치를 비교하지 않고, 저장소에 커밋된 고정 파일 `ci/fixtures/base.json`·`head.json`(2026-10-19 시제품 실행 결과)을 비교하기 때문이다. 내가 워크플로 트리거에 `arg/**` 를 포함시켰고(코드 변경만으로도 실행) 코멘트가 PR 분석처럼 보였다. 수정: fixture 가 바뀔 때만 실행하고, 코멘트 맨 위에 "고정 fixture 비교이며 이 PR 의 변경 평가가 아님"과 fixture run id 를 붙이고, 결정 블록과 구분선을 넣었다.
+- **버그 수정 — DB URL**: 인프라 Secret 의 `postgresql://` 형식 URL 을 그대로 쓰면 psycopg2 를 찾다 실패했다 → `normalize_url`(+ 시험 6개).
+- **Helm 차트** `deploy/helm/arg`: 값 계약 문서를 실제 차트로 대체. 렌더링 계약 시험 9개(digest 필수, 비루트·읽기 전용·권한 drop, Secret 값 미포함, 최소 RBAC, DB 접근 차단 정책, 마이그레이션 hook, Ingress 기본 꺼짐).
+- **백업·복구**: 차트의 백업 CronJob·복구 리허설 스크립트를 PostgreSQL 17 컨테이너에서 실행해 백업 → 임시 DB 복원 → 행 수 일치 확인.
+- **이미지 게시**: `Makefile`(release-gate)과 `publish-images.yml`. 태그·수동 실행에서만 동작.
+- **하지 못한 것**: Drive 의 PNG·drawio·xlsx 파일은 도구가 base64 로만 내려줘 디스크에 저장하지 못했다(시트는 텍스트로 읽어 설계에 반영, 그림은 기존 사본 사용). Bastion 개인키 파일(`arg-bastion-operator-*`)은 자격증명이라 내려받지 않았다 — 필요하면 사람이 직접 받아 `.arg/zadara/` 에 둔다. 따라서 Zadara 접속과 실제 `helm install` 은 하지 못했다.

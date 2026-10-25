@@ -1,0 +1,132 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: arg-api
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+automountServiceAccountToken: true   # 평가 Job 을 만들려면 Kubernetes API 토큰이 필요하다(권한은 eval 네임스페이스 Role 로만 제한)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: arg-api
+  labels:
+    app.kubernetes.io/name: arg-api
+    {{- include "arg.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: arg-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: arg-api
+        {{- include "arg.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: arg-api
+      {{- include "arg.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "arg.podSecurity" . | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "arg.image" (dict "img" .Values.image.api "root" .) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: ARG_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secrets.databaseUrl.name }}
+                  key: {{ .Values.api.secrets.databaseUrl.key }}
+            - name: ARG_API_TOKENS_FILE
+              value: /run/secrets/arg/tokens.json
+            - name: ARG_EXECUTOR
+              value: {{ .Values.api.executor | quote }}
+            - name: ARG_RUN_TIMEOUT_SECONDS
+              value: {{ .Values.api.runTimeoutSeconds | quote }}
+            - name: ARG_K8S_NAMESPACE
+              value: {{ .Values.evalJob.namespace | quote }}
+            - name: ARG_API_INTERNAL_URL
+              value: "http://arg-api.{{ .Release.Namespace }}.svc:8000"
+            - name: ARG_EVAL_SERVICE_ACCOUNT
+              value: {{ .Values.evalJob.serviceAccount | quote }}
+            {{- if eq .Values.api.executor "k8s" }}
+            - name: ARG_EVAL_IMAGE
+              value: {{ include "arg.image" (dict "img" .Values.image.eval "root" .) | quote }}
+            {{- end }}
+            {{- with .Values.api.corsOrigins }}
+            - name: ARG_CORS_ORIGINS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.api.upstream.litellmBaseUrl }}
+            - name: LITELLM_BASE_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.api.upstream.langfuseHost }}
+            - name: LANGFUSE_HOST
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.api.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ . | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: arg-api
+            {{- end }}
+            {{- if .Values.api.secrets.metricsToken.name }}
+            - name: ARG_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secrets.metricsToken.name }}
+                  key: {{ .Values.api.secrets.metricsToken.key }}
+            {{- end }}
+            {{- range $k, $v := .Values.api.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: tokens
+              mountPath: /run/secrets/arg
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            {{- include "arg.containerSecurity" . | nindent 12 }}
+      volumes:
+        - name: tokens
+          secret:
+            secretName: {{ .Values.api.secrets.tokensFile.name }}
+            items:
+              - key: {{ .Values.api.secrets.tokensFile.key }}
+                path: tokens.json
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: arg-api
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: arg-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
