@@ -1,0 +1,44 @@
+# ARG PR 리포트 (v0.1, report-only): 미리 만든 base/head 결과(JSON)를 비교해 PR 코멘트와 job summary 로 보여 준다.
+# 이 워크플로는 LiteLLM/Langfuse(내 PC)에 접근하지 않는다. 실제 실행(arg run)은 로컬 또는 클러스터 안 러너에서 하고,
+# 결과 JSON 을 ci/fixtures/ 에 커밋(또는 artifact)하는 방식이다(정리시트 M3 'fixture Actions').
+# 차단하지 않는다: 이 job 은 비교 결과가 나빠도 성공으로 끝난다.
+name: arg-report
+on:
+  pull_request:
+    paths: ["ci/fixtures/**", "arg/**", ".github/workflows/arg.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install arg (비교·리포트에는 외부 의존성이 필요 없다)
+        run: pip install -e . --no-deps
+      - name: Compare base vs head
+        run: arg compare ci/fixtures/base.json ci/fixtures/head.json --out-dir out --name cmp
+      - name: Job summary
+        run: arg report out/cmp.json --format summary >> "$GITHUB_STEP_SUMMARY"
+      - name: PR comment (같은 코멘트를 갱신)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          arg report out/cmp.json --format github --out out/comment.md > /dev/null
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file out/comment.md --edit-last --create-if-none
+      - name: 결과 보관 (artifact) — base 결과 저장 위치 안건의 v0.1 방식(local/CI artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arg-comparison
+          path: |
+            out/cmp.json
+            out/cmp.md
+            out/comment.md
+          if-no-files-found: ignore
+          retention-days: 30

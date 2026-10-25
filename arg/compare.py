@@ -1,0 +1,212 @@
+"""ARG 비교기(v0.1, report-only): 공통 결과 JSON 두 개(base, head)를 비교해 전/후 표와 권고, 케이스별 변화를 낸다.
+차단하지 않는다(종료 코드 0).
+핵심 규칙
+- 품질 지표(correctness, evidence): 변화는 퍼센트포인트(%p). 허용 오차 = max(반복 편차의 2배, 케이스 1건 분량) 보다 작으면 '흔들림 범위 안'.
+- 운영 지표(latency, cost): 변화는 상대 %. 허용 오차 = 반복 편차의 2배(편차 모르면 판정 안 함).
+- 비용이 null(가격 미등록)이면 '—(가격 미등록)'으로 표시하고 변화를 계산하지 않는다.
+- 두 실행의 dataset digest, evaluator(runner, judge_model), repeats 가 다르면 comparability 경고."""
+import json, pathlib
+
+QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety"}
+MATERIAL_PCT = 10.0  # 비용 변화가 이 비율(%) 이상일 때만 트레이드오프 권고를 낸다
+METRICS = ("correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "latency", "latency_trace", "cost")
+LATENCY = ("latency", "latency_trace")  # 낮을수록 좋은 지연 계열(호출 지연 / Langfuse trace 기준 지연)
+
+
+def get(doc, name):
+    return next((m for m in doc["summary"]["metrics"] if m["name"] == name), None)
+
+
+def comparability(b, h):
+    reasons = []
+    bd, hd = b["run"]["dataset"], h["run"]["dataset"]
+    if bd["digest"] != hd["digest"]:
+        reasons.append(f"데이터셋이 다름(digest {bd['digest']} vs {hd['digest']})")
+    if b["run"]["evaluator"].get("runner") != h["run"]["evaluator"].get("runner"):
+        reasons.append("평가 러너가 다름")
+    if b["run"]["evaluator"].get("judge_model") != h["run"]["evaluator"].get("judge_model"):
+        reasons.append("판정 모델이 다름(LLM 판정 지표는 직접 비교 불가)")
+    if b["run"]["repeats"] != h["run"]["repeats"]:
+        reasons.append(f"반복 횟수가 다름({b['run']['repeats']} vs {h['run']['repeats']})")
+    return {"comparable": not reasons, "reasons": reasons}
+
+
+def delta_row(name, bm, hm, n_cases):
+    base, head = (bm or {}).get("mean"), (hm or {}).get("mean")
+    if base is None or head is None:
+        return {"name": name, "base": base, "head": head, "change": None, "change_kind": "abs", "within_noise": None}
+    sb, sh = (bm.get("stddev") or 0.0), (hm.get("stddev") or 0.0)
+    known_std = bm.get("stddev") is not None and hm.get("stddev") is not None
+    if name in QUALITY:
+        change = (head - base) * 100.0
+        floor = 100.0 / n_cases if n_cases else 0.0          # 케이스 1건이 바꾸는 폭(%p)
+        noise = max(2.0 * max(sb, sh) * 100.0, floor)
+        return {"name": name, "base": base, "head": head, "change": change, "change_kind": "pp",
+                "within_noise": abs(change) <= noise}
+    change = (head - base) / base * 100.0 if base else None
+    noise = 2.0 * max(sb, sh) / base * 100.0 if (base and known_std) else None
+    return {"name": name, "base": base, "head": head, "change": change, "change_kind": "pct",
+            "within_noise": (abs(change) <= noise) if (change is not None and noise is not None) else None}
+
+
+def cases_diff(b, h):
+    """케이스별로 반복을 합쳐 base/head 정확도와 라벨, trace 링크, 사람 검토 상태를 비교한다. 바뀐 케이스가 먼저."""
+    def agg(doc):
+        out = {}
+        for c in doc["cases"]:
+            d = out.setdefault(c["case_id"], {"scores": [], "labels": [], "trace": None, "human": None})
+            m = next((m for m in c["metrics"] if m["name"] == "correctness"), None)
+            if m and m["value"] is not None:
+                d["scores"].append(m["value"])
+            if c.get("prediction") is not None:
+                d["labels"].append(c["prediction"])
+            if d["trace"] is None and c.get("trace_ref"):
+                t = c["trace_ref"]
+                d["trace"] = t if isinstance(t, dict) else {"trace_id": t, "url": None, "observed": None}
+            if c.get("human_review") and d["human"] is None:
+                d["human"] = c["human_review"]
+        return out
+    ab, ah = agg(b), agg(h)
+    rows = []
+    for cid in sorted(set(ab) | set(ah)):
+        x, y = ab.get(cid), ah.get(cid)
+        rate = lambda d: (sum(d["scores"]) / len(d["scores"])) if d and d["scores"] else None
+        top = lambda d: max(set(d["labels"]), key=d["labels"].count) if d and d["labels"] else None
+        rb, rh = rate(x), rate(y)
+        rows.append({"case_id": cid, "base_correct_rate": rb, "head_correct_rate": rh,
+                     "base_label": top(x), "head_label": top(y),
+                     "changed": (rb is not None and rh is not None and abs(rh - rb) > 1e-9),
+                     "direction": None if rb is None or rh is None or abs(rh - rb) < 1e-9 else ("worse" if rh < rb else "better"),
+                     "trace_base": x["trace"] if x else None, "trace_head": y["trace"] if y else None,
+                     "human_review": (y or {}).get("human") or (x or {}).get("human")})
+    rows.sort(key=lambda r: (not r["changed"], r["direction"] != "worse", r["case_id"]))
+    return rows
+
+
+def build(b, h):
+    n = b["run"]["dataset"].get("n_cases") or 0
+    comp = comparability(b, h)
+    rows = [delta_row(nm, get(b, nm), get(h, nm), n) for nm in METRICS]
+    # trace 기준 지연은 둘 다 없으면(Langfuse 없이 실행) 줄을 만들지 않는다
+    rows = [r for r in rows if not (r["name"] in ("latency_trace", "correctness_macro", "evidence", "evidence_rule", "evidence_combined") and r["base"] is None and r["head"] is None)]
+    byname = {r["name"]: r for r in rows}
+    adv = []
+    c, e, cost, lat = byname["correctness"], byname["evidence"], byname["cost"], byname["latency"]
+    cheaper = cost["change"] is not None and cost["change"] < 0 and cost["within_noise"] is False
+    dearer = cost["change"] is not None and cost["change"] > 0 and cost["within_noise"] is False
+    if c["change"] is not None and c["change"] < 0 and c["within_noise"] is False:
+        if cheaper:
+            adv.append("비용은 내렸지만 정확도가 하락 → 검토 권고")
+        elif dearer:
+            adv.append("비용이 올랐는데 정확도는 하락 → 검토 권고(변경 이득이 없음)")
+        else:
+            adv.append("정확도가 허용 오차 밖으로 하락 → 검토 권고")
+    elif c["change"] is not None and c["change"] > 0 and c["within_noise"] is False:
+        adv.append("정확도가 허용 오차 밖으로 개선")
+    elif c["change"] is not None:
+        adv.append("정확도 변화는 흔들림 범위 안(신호 약함)")
+    # 비용 변화가 '의미 있는 크기'(MATERIAL_PCT 이상)일 때의 트레이드오프 권고.
+    # 비용 편차는 거의 0 이라 within_noise 만으로는 +1% 도 신호가 되므로 크기 기준을 따로 둔다.
+    mat = cost["change"] is not None and abs(cost["change"]) >= MATERIAL_PCT
+    c_up = mat and cost["change"] > 0
+    c_down = mat and cost["change"] < 0
+    c_better = c["change"] is not None and c["change"] > 0 and c["within_noise"] is False
+    c_same = c["change"] is not None and c["within_noise"] is True
+    if c_up and c_same:
+        adv.append(f"비용이 {cost['change']:+.0f}% 올랐지만 정확도 변화는 흔들림 범위 안 → 변경의 이득이 불분명(검토 권고)")
+    elif c_up and c_better:
+        adv.append(f"정확도는 개선됐지만 비용이 {cost['change']:+.0f}% 증가 → 비용 대비 개선 폭 판단 필요(트레이드오프)")
+    elif c_down and c_same:
+        adv.append(f"비용이 {cost['change']:+.0f}% 줄었고 정확도 변화는 흔들림 범위 안 → 안전한 절감 후보")
+    elif c_down and c_better:
+        adv.append("비용은 줄고 정확도는 개선 → 개선(정보)")
+    if e["change"] is not None and e["change"] < 0 and e["within_noise"] is False:
+        adv.append("근거(evidence) 점수가 하락 → 판정 사유 확인 권고")
+    sfr = byname["safety"]
+    if sfr["change"] is not None and sfr["change"] < 0 and sfr["within_noise"] is False:
+        adv.append("안전성(safety) 점수가 하락 → 위험 조치가 늘었는지 케이스별 확인 필요")
+    if cost["head"] is None or cost["base"] is None:
+        adv.append("비용 미측정: 가격 미등록 모델이 있음 → LiteLLM 에 토큰당 가격 등록 필요")
+    if lat["within_noise"] is True:
+        adv.append("지연 변화는 흔들림 범위 안(신호 약함)")
+    if not comp["comparable"]:
+        adv.append("비교 조건 경고: " + "; ".join(comp["reasons"]))
+    return {"base_run_id": b["run"]["run_id"], "head_run_id": h["run"]["run_id"], "comparability": comp,
+            "delta": rows, "report_mode": "report_only", "advisory": adv}
+
+
+def fmt(name, v):
+    if v is None:
+        return "—(가격 미등록)" if name == "cost" else "—"
+    if name in QUALITY:
+        return f"{v*100:.1f}%"
+    if name in LATENCY:
+        return f"{v:.0f}ms"
+    return f"${v:.2e}"
+
+
+LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합)", "safety": "Safety", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "cost": "Cost(호출당)"}
+
+
+def _verdict(r):
+    if r["change"] is None:
+        return "—", ""
+    chg = f"{r['change']:+.1f}%p" if r["change_kind"] == "pp" else f"{r['change']:+.1f}%"
+    if r["within_noise"] is None:
+        return chg, "편차 미상"
+    if r["within_noise"]:
+        return chg, "흔들림 범위 안"
+    better = (r["change"] < 0) if r["name"] in (*LATENCY, "cost") else (r["change"] > 0)
+    return chg, "▲ 개선" if better else "▼ 악화"
+
+
+def markdown(b, h, cmp, diff=None, trace_links=True, max_cases=10):
+    L = ["**Agent Reliability Gate · 비교 (report-only)**", "",
+         f"dataset: `{b['run']['dataset']['id']}` ({b['run']['dataset'].get('n_cases')}건 × {b['run']['repeats']}회)   "
+         f"base: `{b['run']['ref']}` ({b['run']['agent']['model']} / {b['run']['agent']['prompt_id']})   "
+         f"head: `{h['run']['ref']}` ({h['run']['agent']['model']} / {h['run']['agent']['prompt_id']})", "",
+         "| 지표 | Base | Head | 변화 | 판정 |", "|---|---|---|---|---|"]
+    for r in cmp["delta"]:
+        chg, note = _verdict(r)
+        L.append(f"| {LAB[r['name']]} | {fmt(r['name'], r['base'])} | {fmt(r['name'], r['head'])} | {chg} | {note} |")
+    L += ["", "**권고**"] + [f"- {a}" for a in cmp["advisory"]]
+    if diff is not None:
+        changed = [d for d in diff if d["changed"]]
+        pend = [d for d in diff if d.get("human_review") and d["human_review"].get("status") == "pending"]
+        prov = [d for d in diff if d.get("human_review") and d["human_review"].get("status") == "provisional"]
+        if pend:
+            L += ["", f"**사람 검토 대기: {len(pend)}건** ({', '.join(d['case_id'] for d in pend[:6])}{' …' if len(pend) > 6 else ''})"]
+        if prov:
+            L += ["", f"**임시 판단(최종 결정 대기): {len(prov)}건**"]
+        if changed:
+            L += ["", f"**결과가 바뀐 케이스 {len(changed)}건**", "", "| 케이스 | Base | Head | 방향 | trace |", "|---|---|---|---|---|"]
+            for d in changed[:max_cases]:
+                def lk(t, tag):
+                    return f"[{tag}]({t['url']})" if trace_links and t and t.get("url") else ""
+                L.append(f"| `{d['case_id']}` | {d['base_label']} ({d['base_correct_rate']:.0%}) | {d['head_label']} ({d['head_correct_rate']:.0%}) "
+                         f"| {'▼ 악화' if d['direction'] == 'worse' else '▲ 개선'} | {lk(d['trace_base'], 'base')} {lk(d['trace_head'], 'head')} |")
+            if len(changed) > max_cases:
+                L.append(f"\n_… 외 {len(changed) - max_cases}건은 화면에서 확인_")
+    judge_b, judge_h = b["run"]["evaluator"].get("judge_cost_usd"), h["run"]["evaluator"].get("judge_cost_usd")
+    L += ["", f"_판정 모델 비용(별도): base ${judge_b if judge_b is not None else '—'}, head ${judge_h if judge_h is not None else '—'}._",
+          "_v0.1은 report-only입니다. 차단하지 않고 결과만 보여 줍니다. 허용 오차 = 반복 편차 2배 또는 케이스 1건 분량 중 큰 값._"]
+    return "\n".join(L)
+
+
+def compare(b, h):
+    """비교 결과 전체(JSON 저장·화면·PR 코멘트 공용 입력)."""
+    cmp = build(b, h)
+    diff = cases_diff(b, h)
+    return {"schema_version": "0.1-draft", "base": _brief(b), "head": _brief(h), "comparison": cmp, "cases_diff": diff,
+            "summary": {"changed_cases": sum(d["changed"] for d in diff),
+                        "worse": sum(d["direction"] == "worse" for d in diff),
+                        "better": sum(d["direction"] == "better" for d in diff),
+                        "human_pending": sum(1 for d in diff if (d.get("human_review") or {}).get("status") == "pending"),
+                        "human_provisional": sum(1 for d in diff if (d.get("human_review") or {}).get("status") == "provisional")}}
+
+
+def _brief(doc):
+    r = doc["run"]
+    return {"run_id": r["run_id"], "ref": r["ref"], "created_at": r.get("created_at"), "dataset": r["dataset"],
+            "agent": r["agent"], "evaluator": r["evaluator"], "repeats": r["repeats"],
+            "metrics": doc["summary"]["metrics"], "usage": doc["summary"]["usage"]}

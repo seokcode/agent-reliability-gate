@@ -1,0 +1,25 @@
+# 비밀값·로컬 상태 (커밋 금지)
+.env
+.env.*
+!.env.example
+.arg/
+*.kubeconfig
+kubeconfig*
+*.dump
+*.sql.gz
+# 파이썬
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+# 실행 결과·내려받은 데이터 (원본 실행 기록과 외부 데이터는 저장소에 넣지 않는다)
+out/
+data/external/
+data/real*/
+# 프론트엔드
+frontend/node_modules/
+frontend/dist/
+frontend/dev-dist/
+# 도커·로컬 볼륨
+deploy/local/.volumes/

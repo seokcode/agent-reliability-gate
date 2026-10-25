@@ -1,0 +1,149 @@
+"""평가 실행기: 에이전트(분류 프롬프트)를 LiteLLM 으로 실행하고 DeepEval 로 채점해 원본 결과(raw dict)를 돌려준다.
+지표: correctness(규칙: 라벨 정확 일치, source=rule), evidence(GEval: 로그 근거 인용, source=llm_judge).
+각 호출에는 결정적 trace id 를 붙여 LiteLLM -> Langfuse 로 보낸다(케이스 -> trace 연결)."""
+import asyncio, concurrent.futures as cf, json, os, pathlib, threading, time
+
+os.environ.setdefault("DEEPEVAL_TELEMETRY_OPT_OUT", "YES")
+from . import common as ac  # noqa: E402
+
+EVIDENCE_CRITERIA = (
+    "The actual output states a root cause and then gives Evidence. Judge whether the Evidence quotes or cites specific lines "
+    "that actually appear in the input log and that genuinely support the stated root cause. Penalize evidence that is vague, "
+    "fabricated, not present in the log, or unrelated to the stated cause."
+)
+
+
+def load_cases(path, limit=0):
+    rows = [json.loads(l) for l in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
+    return rows[:limit] if limit else rows
+
+
+def load_labels(cases_path):
+    """케이스 파일과 같은 폴더의 labels.json (없으면 ARG_DATA_DIR)."""
+    p = pathlib.Path(cases_path).with_name("labels.json")
+    if not p.exists():
+        p = ac.data_dir() / "labels.json"
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def load_prompt(name, prompts_dir=None):
+    d = pathlib.Path(prompts_dir) if prompts_dir else ac.data_dir() / "prompts"
+    return (d / f"{name}.txt").read_text(encoding="utf-8")
+
+
+def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
+        limit=0, run_id="local", ref="local", prompts_dir=None, log=print):
+    from deepeval import evaluate
+    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig
+    from deepeval.metrics import BaseMetric, GEval
+    from deepeval.models import DeepEvalBaseLLM
+    from deepeval.test_case import LLMTestCase, LLMTestCaseParams
+
+    labels = load_labels(cases_path)
+
+    class ExactLabelMetric(BaseMetric):
+        """규칙 지표(결정적, LLM 없음): 에이전트가 낸 라벨이 정답과 정확히 같은가."""
+        def __init__(self, threshold: float = 1.0):
+            self.threshold, self.evaluation_model = threshold, None
+            self.error = self.score = self.success = self.reason = None
+
+        def measure(self, test_case, *args, **kwargs) -> float:
+            pred, _ = ac.parse_label(test_case.actual_output, labels)
+            exp = (test_case.expected_output or "").strip()
+            self.score = 1.0 if pred == exp else 0.0
+            self.success = self.score >= self.threshold
+            self.reason = f"pred={pred!r} expected={exp!r}"
+            return self.score
+
+        async def a_measure(self, test_case, *args, **kwargs) -> float:
+            return self.measure(test_case)
+
+        def is_successful(self) -> bool:
+            return bool(self.success)
+
+        @property
+        def __name__(self):
+            return "correctness"
+
+    class JudgeLLM(DeepEvalBaseLLM):
+        """DeepEval 판정 모델 = LiteLLM 경유 모델. DeepEval 은 판정 비용을 알려 주지 않으므로(evaluation_cost=None)
+        호출마다 토큰·비용을 여기서 직접 합산한다."""
+        def __init__(self, model="solar-pro4"):
+            self.model, self._lock = model, threading.Lock()
+            self.usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost": 0.0, "cost_known": True}
+
+        def load_model(self):
+            return None
+
+        def generate(self, prompt: str, schema=None):
+            r = ac.call_llm(self.model, prompt, 0.0, 900,
+                            metadata={"trace_name": f"arg-judge-{ref}", "tags": ["arg", "judge", run_id], "session_id": run_id})
+            with self._lock:
+                u = self.usage
+                u["calls"] += 1; u["prompt_tokens"] += r["prompt_tokens"]; u["completion_tokens"] += r["completion_tokens"]
+                if r["cost_header"] is None or not ac.price_registered(self.model):
+                    u["cost_known"] = False
+                else:
+                    u["cost"] += r["cost_header"]
+            text = r["text"]
+            if schema is not None:
+                import re
+                m = re.search(r"\{.*\}", text, re.S)
+                return schema.model_validate_json(m.group(0) if m else text)
+            return text
+
+        async def a_generate(self, prompt: str, schema=None):
+            return await asyncio.to_thread(self.generate, prompt, schema)
+
+        def get_model_name(self):
+            return self.model
+
+    cases = load_cases(cases_path, limit)
+    tmpl = load_prompt(prompt, prompts_dir)
+    priced = ac.price_registered(model)
+
+    def run_agent(job):
+        case, rep = job
+        # LiteLLM 의 Langfuse(OTEL) 콜백은 metadata.trace_id 를 무시하고 임의 trace id 를 만든다(2026-10-19 실행확인).
+        # 대신 호출마다 고유한 generation_name 을 주고, 실행 뒤 Langfuse 에서 이름으로 실제 trace id 를 찾는다.
+        gen = f"agent-{case['id']}-r{rep}"
+        t0 = time.time()
+        r = ac.call_llm(model, tmpl.replace("{evidence}", case["evidence"]), temperature, max_tokens,
+                        metadata={"trace_name": f"arg-{ref}", "generation_name": gen,
+                                  "tags": ["arg", ref, run_id], "session_id": run_id})
+        label, evid = ac.parse_label(r["text"], labels)
+        r.update({"case_id": case["id"], "rep": rep, "label": label, "evidence_text": evid, "gen_name": gen,
+                  "case_latency_ms": (time.time() - t0) * 1000.0})
+        return r
+
+    jobs = [(c, rep) for rep in range(1, repeats + 1) for c in cases]
+    t0 = time.time()
+    with cf.ThreadPoolExecutor(workers) as ex:
+        calls = list(ex.map(run_agent, jobs))
+    log(f"agent calls done: {len(calls)} in {time.time()-t0:.0f}s")
+
+    judge_llm = JudgeLLM(judge)
+    evidence_metric = GEval(name="evidence", criteria=EVIDENCE_CRITERIA,
+                            evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT],
+                            model=judge_llm, threshold=0.5, async_mode=True)
+    by_id = {c["id"]: c for c in cases}
+    tcs = [LLMTestCase(name=f"{c['case_id']}#r{c['rep']}", input=by_id[c["case_id"]]["evidence"],
+                       actual_output=c["text"], expected_output=by_id[c["case_id"]]["expected_root_cause"]) for c in calls]
+    use_judge = judge not in (None, "", "none")  # --judge none: Evidence(판정) 없이 규칙 지표만(빠르고 판정 비용 0)
+    res = evaluate(test_cases=tcs, metrics=[ExactLabelMetric()] + ([evidence_metric] if use_judge else []),
+                   async_config=AsyncConfig(run_async=True, max_concurrent=6),
+                   display_config=DisplayConfig(show_indicator=False, print_results=False),
+                   cache_config=CacheConfig(write_cache=False, use_cache=False))
+    scores = {}
+    for tr in res.test_results:
+        scores[tr.name] = {(m.name or "").split(" ")[0]: {"score": m.score, "success": m.success, "reason": m.reason, "error": m.error}
+                           for m in tr.metrics_data}
+    for c in calls:
+        c["deepeval"] = scores.get(f"{c['case_id']}#r{c['rep']}", {})
+        c["category"] = by_id[c["case_id"]].get("category")
+    return {"config": {"cases_file": str(cases_path), "cases_digest": ac.cases_digest(cases_path),
+                       "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt,
+                       "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,
+                       "agent_price_registered": priced, "runner": "deepeval", "run_id": run_id, "ref": ref,
+                       "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+            "calls": calls, "judge_usage": judge_llm.usage}

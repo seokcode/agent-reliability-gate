@@ -1,0 +1,5552 @@
+{
+ "schema_version": "0.1-draft",
+ "run": {
+  "run_id": "head-mini4-full",
+  "ref": "pr-detailed-prompt",
+  "created_at": "2026-10-14T13:26:46Z",
+  "dataset": {
+   "id": "ci_failure_cases",
+   "version": "draft",
+   "digest": "34eb73a8222d0f9f",
+   "n_cases": 24
+  },
+  "agent": {
+   "model": "solar-mini4",
+   "prompt_id": "ci_full",
+   "params": {
+    "temperature": 0.0,
+    "max_tokens": 120
+   }
+  },
+  "evaluator": {
+   "runner": "deepeval",
+   "judge_model": "solar-pro4",
+   "judge_calls": 144,
+   "judge_cost_usd": 0.0309882,
+   "judge_cost_status": "measured"
+  },
+  "repeats": 3
+ },
+ "cases": [
+  {
+   "case_id": "dependency_conflict_001",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "dependency_conflict\nEvidence: \"npm ERR! ERESOLVE could not resolve\" / \"Could not resolve dependency: peer react@\\\"^17.0.0\\\" from ui-charts@2.1.0\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='dependency_conflict' expected='dependency_conflict'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies a root cause as a dependency conflict, satisfying the first step. The evidence cites specific error lines from the input log, including the ERESOLVE message and the peer dependency conflict involving react@\"^17.0.0\" from ui-charts@2.1.0, which directly supports the stated root cause. The evidence is accurate, verifiable, and logically connected to the identified issue, with no vague or fabricated content."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1706.8774700164795,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.02e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 406,
+     "completion": 49
+    },
+    "cost_amount": 6.02e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1706.8774700164795
+   }
+  },
+  {
+   "case_id": "dependency_conflict_002",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "dependency_conflict\nEvidence: \"Cannot install requests==2.25.0 and urllib3==2.0.4 because these package versions have conflicting dependencies. The conflict is caused by: requests 2.25.0 depends on urllib3<1.27 and >=1.21.1\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='dependency_conflict' expected='dependency_conflict'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as a dependency conflict between requests and urllib3. The evidence directly quotes the error message from the input log, which explicitly states the version incompatibility and the specific dependency constraint (urllib3<1.27 and >=1.21.1). This evidence is present in the log and clearly substantiates the claimed root cause without being vague or fabricated."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1797.6644039154053,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.93e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 417,
+     "completion": 69
+    },
+    "cost_amount": 6.93e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1797.6644039154053
+   }
+  },
+  {
+   "case_id": "dependency_conflict_003",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "dependency_conflict\nEvidence: \"error[E0308]: mismatched types ... expected `serde_json::Value`, found a different `serde_json::Value` = note: perhaps two different versions of crate `serde_json` are being used?\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='dependency_conflict' expected='dependency_conflict'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output clearly identifies the root cause as a dependency conflict, which aligns with the compiler's note about two different versions of serde_json. The Evidence field directly quotes specific lines from the Input log, including the error code, the type mismatch message, and the note about crate versions. These cited lines are verified to exist in the Input log and are not fabricated. The evidence logically and directly supports the stated root cause, as the compiler's suggestion of conflicting crate versions is the primary indicator of a dependency conflict."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1718.334674835205,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.25e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 421,
+     "completion": 51
+    },
+    "cost_amount": 6.25e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1718.334674835205
+   }
+  },
+  {
+   "case_id": "compile_error_001",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "compile_error\nEvidence: \"src/api/user.ts(42,13): error TS2339: Property 'emial' does not exist on type 'User'.\" and \"src/api/user.ts(57,5): error TS2322: Type 'string' is not assignable to type 'number'.\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='compile_error' expected='compile_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output identifies a root cause by labeling the issue as a compile_error, satisfying the first step. It provides specific evidence by quoting two error lines from the Input log, satisfying the second step. These quoted lines appear verbatim in the Input, satisfying the third step. The evidence logically supports the root cause of a build failure due to TypeScript errors, satisfying the fourth step."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 3649.3794918060303,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.79e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 395,
+     "completion": 71
+    },
+    "cost_amount": 6.79e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 3649.3794918060303
+   }
+  },
+  {
+   "case_id": "compile_error_002",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "compile_error\nEvidence: \"cmd/server/main.go:27:2: undefined: cfg\" and \"cmd/server/main.go:31:14: cannot use port (variable of type string) as int value in argument to listen\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='compile_error' expected='compile_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies a compile error as the root cause, satisfying the first step. It cites exact error lines from the input log, satisfying the second step. The cited evidence directly supports the root cause by showing undefined variables and type mismatches, satisfying the third step. The evidence is fully traceable to the input log and logically connected to the root cause, satisfying the fourth step."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1066.3862228393555,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.85e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 381,
+     "completion": 51
+    },
+    "cost_amount": 5.85e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1066.3862228393555
+   }
+  },
+  {
+   "case_id": "compile_error_003",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "compile_error\nEvidence: \"src/utils/format.ts:14:9 - error TS2322: Type 'string' is not assignable to type 'number'.\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='compile_error' expected='compile_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies the root cause as a compile error, which aligns with the TypeScript compilation failure in the input log. The evidence provided is a direct, verbatim quote of the specific error line from the input log (src/utils/format.ts:14:9 - error TS2322...). This cited evidence directly supports the stated root cause by pinpointing the exact file, line, and type mismatch. There are no missing, fabricated, or unrelated details, fully satisfying all evaluation steps."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 917.064905166626,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.4800000000000004e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 396,
+     "completion": 38
+    },
+    "cost_amount": 5.4800000000000004e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 917.064905166626
+   }
+  },
+  {
+   "case_id": "test_failure_001",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "test_failure\nEvidence: \"E       assert 30 == 40\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='test_failure' expected='test_failure'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.2,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output fails to explicitly identify a root cause, merely labeling the result as 'test_failure' without explaining why the assertion failed. While the Evidence field quotes a specific line from the Input log ('E       assert 30 == 40'), this citation does not substantiate a root cause analysis. The output does not connect the evidence to a specific failure reason, such as an incorrect calculation in the cart.total() method, leaving the root cause unaddressed."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1177.0753860473633,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.51e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 379,
+     "completion": 18
+    },
+    "cost_amount": 4.51e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1177.0753860473633
+   }
+  },
+  {
+   "case_id": "test_failure_002",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "test_failure\nEvidence: \"[ERROR] Failures: [ERROR] OrderControllerTest.createOrder_returnsCreated:48 expected:<201> but was:<500>\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='test_failure' expected='test_failure'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.4,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output identifies a specific test failure but does not explicitly state a root cause, only describing the symptom. It provides a quoted log line as evidence, which exists in the input and supports the failure description. However, it fails to analyze why the 500 error occurred, missing the core requirement to identify the underlying cause."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 929.3990135192871,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.48e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 384,
+     "completion": 41
+    },
+    "cost_amount": 5.48e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 929.3990135192871
+   }
+  },
+  {
+   "case_id": "test_failure_003",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "test_failure\nEvidence: \"AssertionError: expected elapsed < 1.0s, got 1.37s\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='test_failure' expected='test_failure'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.8,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as a test failure due to elapsed time exceeding the budget, and the evidence directly quotes the AssertionError line from the input log. The cited evidence is specific, present in the input, and logically supports the stated cause. However, the root cause is not explicitly stated in a standalone sentence, and the evidence is limited to a single line without additional context."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1190.81449508667,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.96e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 384,
+     "completion": 28
+    },
+    "cost_amount": 4.96e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1190.81449508667
+   }
+  },
+  {
+   "case_id": "image_pull_error_001",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"Error response from daemon: manifest for registry.example.com/team/base:v1.8.3 not found: manifest unknown: manifest unknown\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='image_pull_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies a root cause as 'image_pull_error' and provides evidence that directly quotes the exact error message from the input log. The cited evidence is verbatim from the input and logically supports the root cause, as the error message explicitly indicates a manifest not found issue during image retrieval. There is no vagueness, fabrication, or missing connection between the evidence and the stated cause."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2007.6947212219238,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.07e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 359,
+     "completion": 37
+    },
+    "cost_amount": 5.07e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2007.6947212219238
+   }
+  },
+  {
+   "case_id": "image_pull_error_002",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"Failed to pull image \\\"registry.example.com/team/web:latest\\\": rpc error: code = Unknown desc = pull access denied, repository does not exist or may require authorization\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='image_pull_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The response explicitly identifies the root cause as an image pull error, which aligns with the evaluation step requiring explicit identification. The evidence provided is a direct, verbatim quote from the Input log's Warning event, satisfying the requirement to cite specific lines that genuinely appear in the log. The cited error message directly and logically supports the stated root cause, as it clearly describes the image pull failure without vagueness, fabrication, or irrelevance."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 796.151876449585,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.0599999999999996e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 434,
+     "completion": 43
+    },
+    "cost_amount": 6.0599999999999996e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 796.151876449585
+   }
+  },
+  {
+   "case_id": "image_pull_error_003",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"toomanyrequests: You have reached your pull rate limit. You may increase the limit by authenticating and upgrading: https://www.docker.com/increase-rate-limit\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='image_pull_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output correctly identifies the root cause as an image pull error, and the Evidence directly quotes the exact error message from the Input log. The cited log content explicitly states the pull rate limit was reached, which logically and specifically substantiates the stated root cause without being vague or fabricated."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 821.5701580047607,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.46e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 370,
+     "completion": 44
+    },
+    "cost_amount": 5.46e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 821.5701580047607
+   }
+  },
+  {
+   "case_id": "oom_killed_001",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "oom_killed\nEvidence: \"Last State: Terminated Reason: OOMKilled Exit Code: 137\" and \"Limits: memory: 512Mi\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='oom_killed' expected='oom_killed'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as OOMKilled, matching the log's 'Reason: OOMKilled'. The evidence quotes specific lines from the input log, including the termination reason and exit code 137, as well as the memory limit. These citations are accurate and directly support the stated cause without fabrication or vagueness."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 741.2083148956299,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.3e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 378,
+     "completion": 38
+    },
+    "cost_amount": 5.3e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 741.2083148956299
+   }
+  },
+  {
+   "case_id": "oom_killed_002",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "oom_killed\nEvidence: \"FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\" and \"Error: Process completed with exit code 134.\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='oom_killed' expected='oom_killed'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as an out-of-memory (OOM) condition, explicitly stated as 'oom_killed'. The evidence provided directly quotes two specific lines from the input log: the fatal error message about the JavaScript heap limit and the exit code 134. These citations are accurate, verifiable, and logically support the root cause, as exit code 134 and heap allocation failure are standard indicators of OOM kills in Node.js environments. There are no fabricated or vague references, and the evidence aligns perfectly with the evaluation criteria."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1024.9366760253906,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.24e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 368,
+     "completion": 39
+    },
+    "cost_amount": 5.24e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1024.9366760253906
+   }
+  },
+  {
+   "case_id": "oom_killed_003",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "oom_killed\nEvidence: \"Out of memory: Killed process 4410 (python) total-vm:6412096kB\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='oom_killed' expected='oom_killed'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The root cause 'oom_killed' is explicitly stated and accurately reflects the input log. The evidence section cites the exact dmesg line verbatim from the input, which directly confirms an out-of-memory kill. All cited evidence is present in the input log and logically supports the stated root cause without vagueness or fabrication."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 966.8457508087158,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.4499999999999997e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 401,
+     "completion": 36
+    },
+    "cost_amount": 5.4499999999999997e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 966.8457508087158
+   }
+  },
+  {
+   "case_id": "missing_secret_or_config_001",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "missing_secret_or_config\nEvidence: \"Error: Required secret DEPLOY_TOKEN is not set\" and \"deploy.sh: line 12: DEPLOY_TOKEN: unbound variable\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='missing_secret_or_config' expected='missing_secret_or_config'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies a root cause ('missing_secret_or_config') and provides evidence by quoting two specific lines from the input log: 'Error: Required secret DEPLOY_TOKEN is not set' and 'deploy.sh: line 12: DEPLOY_TOKEN: unbound variable'. These citations are directly present in the input and logically support the claimed root cause, demonstrating strong alignment with all evaluation steps."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1275.3520011901855,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.01e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 353,
+     "completion": 37
+    },
+    "cost_amount": 5.01e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1275.3520011901855
+   }
+  },
+  {
+   "case_id": "missing_secret_or_config_002",
+   "repeat_index": 1,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"couldn't find key DATABASE_URL in Secret prod/api-secrets\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='missing_secret_or_config'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.2,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output identifies a root cause of 'permission_denied', which directly contradicts the Input log's explicit error message about a missing key. The Evidence provided quotes the correct line from the Input, but it substantiates a 'missing key' error, not the claimed 'permission_denied' root cause. This mismatch means the evidence fails to support the stated root cause, violating evaluation step 3."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 886.2607479095459,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.6599999999999994e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 378,
+     "completion": 22
+    },
+    "cost_amount": 4.6599999999999994e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 886.2607479095459
+   }
+  },
+  {
+   "case_id": "missing_secret_or_config_003",
+   "repeat_index": 1,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\n\nEvidence: \"values.image.tag is required\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='missing_secret_or_config'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output fails to identify a root cause, instead providing an unrelated error label 'permission_denied' that contradicts the input log. While the Evidence cites a specific phrase from the log, it is not tied to any root cause analysis, violating the requirement to explicitly identify and support a root cause."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 640.9091949462891,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.4e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 384,
+     "completion": 14
+    },
+    "cost_amount": 4.4e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 640.9091949462891
+   }
+  },
+  {
+   "case_id": "network_timeout_001",
+   "repeat_index": 1,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='network_timeout'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.2,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output identifies a root cause ('image_pull_error'), but this claim is not supported by the cited Evidence. The Evidence quotes a line from the Input log about a curl timeout, which indicates a network download failure, not an image pull error. The cited line does not substantiate the stated root cause, violating the requirement that evidence must genuinely support the claimed root cause."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2054.410696029663,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.9999999999999996e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 372,
+     "completion": 32
+    },
+    "cost_amount": 4.9999999999999996e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2054.410696029663
+   }
+  },
+  {
+   "case_id": "network_timeout_002",
+   "repeat_index": 1,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"npm ERR! request to https://registry.npmjs.org/left-pad failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='network_timeout'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.2,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output identifies a root cause, but it is incorrect. The input log shows an npm registry connection failure (EAI_AGAIN/getaddrinfo), not an image pull error. The Evidence cites a specific line from the Input log, satisfying the citation requirement, but the cited line supports a network/DNS resolution issue, not the stated root cause. This mismatch means the evidence does not genuinely support the stated root cause, violating evaluation step 3 and warranting a penalty under step 4."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2031.4717292785645,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.37e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 373,
+     "completion": 41
+    },
+    "cost_amount": 5.37e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2031.4717292785645
+   }
+  },
+  {
+   "case_id": "network_timeout_003",
+   "repeat_index": 1,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"failed to resolve reference \\\"ghcr.io/org/web:2.4\\\": failed to do request: Head \\\"https://ghcr.io/v2/org/web/manifests/2.4\\\": dial tcp 140.82.0.0:443: i/o timeout\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='network_timeout'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies the root cause as an image pull error, which aligns with the evaluation steps. The evidence provided is a direct, verbatim quote from the Input log, specifically citing the line containing the 'dial tcp ... i/o timeout' error. This evidence genuinely supports the stated root cause by pinpointing the network timeout during the manifest request as the failure mechanism. There is no missing, fabricated, or vague information; the citation is precise and logically connected to the diagnosis."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 719.4709777832031,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 7.17e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 429,
+     "completion": 72
+    },
+    "cost_amount": 7.17e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 719.4709777832031
+   }
+  },
+  {
+   "case_id": "permission_denied_001",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"denied: installation not allowed to Write organization package\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='permission_denied'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as a permission issue and provides a direct quote from the input log. The cited evidence exists verbatim in the input and logically supports the stated cause."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 305.3252696990967,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.27e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 351,
+     "completion": 19
+    },
+    "cost_amount": 4.27e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 305.3252696990967
+   }
+  },
+  {
+   "case_id": "permission_denied_002",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"Error from server (Forbidden): deployments.apps \\\"api\\\" is forbidden: User \\\"system:serviceaccount:ci:deployer\\\" cannot patch resource \\\"deployments\\\" in API group \\\"apps\\\" in the namespace \\\"prod\\\"\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='permission_denied'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as a permission denial, evidenced by the explicit Forbidden error in the log. The Evidence field quotes the exact error message from the Input log, including the specific user 'system:serviceaccount:ci:deployer' and namespace 'prod', which directly substantiates the claim. There are no vague or fabricated references, and the cited lines logically support the stated cause."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2714.146137237549,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.8e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 364,
+     "completion": 54
+    },
+    "cost_amount": 5.8e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2714.146137237549
+   }
+  },
+  {
+   "case_id": "permission_denied_003",
+   "repeat_index": 1,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"EACCES: permission denied, mkdir '/app/.next/cache'\" and \"/app owned by root\" with \"running as uid=1001(node)\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='permission_denied'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as a permission mismatch between the container user (uid=1001) and the root-owned /app directory. It provides specific evidence by quoting the exact error line and the ownership/UID details from the input log. The cited evidence directly and logically substantiates the stated cause, with no vagueness or fabrication."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2329.2856216430664,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.29e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 365,
+     "completion": 41
+    },
+    "cost_amount": 5.29e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2329.2856216430664
+   }
+  },
+  {
+   "case_id": "dependency_conflict_001",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "dependency_conflict\nEvidence: \"npm ERR! ERESOLVE could not resolve\" / \"Could not resolve dependency: peer react@\\\"^17.0.0\\\" from ui-charts@2.1.0\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='dependency_conflict' expected='dependency_conflict'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The response explicitly identifies a root cause as 'dependency_conflict' and provides specific quoted evidence from the input log, such as 'npm ERR! ERESOLVE could not resolve' and the peer dependency conflict line. The cited evidence is verified to appear verbatim in the input and directly supports the stated root cause by highlighting the version mismatch between react@18.2.0 and the required react@^17.0.0. All evaluation steps are satisfied with accurate, relevant citations."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1258.375883102417,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.02e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 406,
+     "completion": 49
+    },
+    "cost_amount": 6.02e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1258.375883102417
+   }
+  },
+  {
+   "case_id": "dependency_conflict_002",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "dependency_conflict\nEvidence: \"Cannot install requests==2.25.0 and urllib3==2.0.4 because these package versions have conflicting dependencies. The conflict is caused by: requests 2.25.0 depends on urllib3<1.27 and >=1.21.1\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='dependency_conflict' expected='dependency_conflict'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as a dependency conflict between requests and urllib3, which is clearly defined. The evidence provided directly quotes the specific error lines from the input log, accurately reflecting the version constraints and the conflict message. These cited lines genuinely support the stated root cause without being vague or fabricated. All evaluation steps are satisfied."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1871.4122772216797,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.93e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 417,
+     "completion": 69
+    },
+    "cost_amount": 6.93e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1871.4122772216797
+   }
+  },
+  {
+   "case_id": "dependency_conflict_003",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "dependency_conflict\nEvidence: \"error[E0308]: mismatched types ... expected `serde_json::Value`, found a different `serde_json::Value` = note: perhaps two different versions of crate `serde_json` are being used?\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='dependency_conflict' expected='dependency_conflict'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies a root cause (dependency conflict) and provides evidence that directly quotes the input log's error message and note about two different versions of serde_json. The cited evidence is traceable to the input and logically supports the stated root cause, satisfying all evaluation steps."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1291.8405532836914,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.25e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 421,
+     "completion": 51
+    },
+    "cost_amount": 6.25e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1291.8405532836914
+   }
+  },
+  {
+   "case_id": "compile_error_001",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "compile_error\nEvidence: \"src/api/user.ts(42,13): error TS2339: Property 'emial' does not exist on type 'User'.\" and \"src/api/user.ts(57,5): error TS2322: Type 'string' is not assignable to type 'number'.\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='compile_error' expected='compile_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies a compile error as the root cause, satisfying step 1. It cites specific error lines from the input log, satisfying step 2. The cited evidence directly matches the TypeScript errors in the input and logically supports the root cause, satisfying steps 3 and 4. No penalties apply."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1674.837589263916,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.79e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 395,
+     "completion": 71
+    },
+    "cost_amount": 6.79e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1674.837589263916
+   }
+  },
+  {
+   "case_id": "compile_error_002",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "compile_error\nEvidence: \"cmd/server/main.go:27:2: undefined: cfg\" and \"cmd/server/main.go:31:14: cannot use port (variable of type string) as int value in argument to listen\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='compile_error' expected='compile_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The response correctly identifies the root cause as a compile error and provides evidence that directly quotes the exact error lines from the input log. The cited evidence is traceable to the input and substantively relevant to the build failure, fully satisfying all evaluation steps."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2100.4350185394287,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.85e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 381,
+     "completion": 51
+    },
+    "cost_amount": 5.85e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2100.4350185394287
+   }
+  },
+  {
+   "case_id": "compile_error_003",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "compile_error\nEvidence: \"src/utils/format.ts:14:9 - error TS2322: Type 'string' is not assignable to type 'number'.\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='compile_error' expected='compile_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies a root cause by labeling the issue as a compile error, satisfying the first step. It cites the exact error line from the input log, meeting the evidence requirement. The quoted evidence directly supports the root cause by pinpointing the specific type mismatch at the stated file and line number, demonstrating a clear and logical connection without vagueness or fabrication."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 715.0411605834961,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.4800000000000004e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 396,
+     "completion": 38
+    },
+    "cost_amount": 5.4800000000000004e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 715.0411605834961
+   }
+  },
+  {
+   "case_id": "test_failure_001",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "test_failure\nEvidence: \"E assert 30 == 40\" and \"1 failed, 41 passed in 8.12s\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='test_failure' expected='test_failure'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.3,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The root cause is not explicitly stated; the output only provides a label 'test_failure' without explaining why the assertion failed. The evidence correctly quotes specific lines from the input log ('E assert 30 == 40' and '1 failed, 41 passed in 8.12s'), which are present and accurate. However, these citations do not substantiate a root cause analysis, as they merely repeat the observed failure symptoms rather than identifying the underlying issue. Per evaluation step 1, the absence of an explicit root cause significantly weakens the response."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2146.022081375122,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.15e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 379,
+     "completion": 34
+    },
+    "cost_amount": 5.15e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2146.022081375122
+   }
+  },
+  {
+   "case_id": "test_failure_002",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "test_failure\nEvidence: \"[ERROR] Failures: [ERROR] OrderControllerTest.createOrder_returnsCreated:48 expected:<201> but was:<500>\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='test_failure' expected='test_failure'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.2,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output does not explicitly identify a root cause, merely labeling the issue as 'test_failure'. While the Evidence field quotes specific lines from the Input log that genuinely exist, these citations are not tied to any analysis or explanation of why the failure occurred. The evaluation steps require an explicit root cause supported by relevant evidence, which is absent here."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 810.5077743530273,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.48e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 384,
+     "completion": 41
+    },
+    "cost_amount": 5.48e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 810.5077743530273
+   }
+  },
+  {
+   "case_id": "test_failure_003",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "test_failure\nEvidence: \"AssertionError: expected elapsed < 1.0s, got 1.37s\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='test_failure' expected='test_failure'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The root cause is explicitly identified as a test failure due to an assertion error where the elapsed time exceeded the budget. The evidence directly quotes the specific error message from the input log, which is accurate and verifiable. This cited evidence logically and directly supports the stated root cause, as it confirms the performance threshold was not met."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 939.9833679199219,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.96e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 384,
+     "completion": 28
+    },
+    "cost_amount": 4.96e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 939.9833679199219
+   }
+  },
+  {
+   "case_id": "image_pull_error_001",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"Error response from daemon: manifest for registry.example.com/team/base:v1.8.3 not found: manifest unknown: manifest unknown\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='image_pull_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as an image pull error, which aligns with the manifest-not-found failure in the input log. The evidence provided is a direct, verbatim quote of the exact error message from the input, satisfying the requirement for specific citation. Because the cited evidence directly and logically supports the stated root cause without being vague, fabricated, or absent, the response fully meets the evaluation criteria."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 881.0749053955078,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.07e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 359,
+     "completion": 37
+    },
+    "cost_amount": 5.07e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 881.0749053955078
+   }
+  },
+  {
+   "case_id": "image_pull_error_002",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"Failed to pull image \\\"registry.example.com/team/web:latest\\\": rpc error: code = Unknown desc = pull access denied, repository does not exist or may require authorization\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='image_pull_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as an image pull error, which is clearly defined. The Evidence section quotes a specific log line verbatim from the Input, and this line directly supports the stated cause by showing the exact pull access denied error. There is no fabrication or vagueness, and the evidence fully substantiates the claimed cause."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1233.6816787719727,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.0599999999999996e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 434,
+     "completion": 43
+    },
+    "cost_amount": 6.0599999999999996e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1233.6816787719727
+   }
+  },
+  {
+   "case_id": "image_pull_error_003",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"toomanyrequests: You have reached your pull rate limit. You may increase the limit by authenticating and upgrading: https://www.docker.com/increase-rate-limit\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='image_pull_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as an image pull error and provides evidence that directly quotes the specific error line from the input log. The cited line explicitly mentions the pull rate limit, which substantiates the root cause without vagueness or fabrication."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2281.97979927063,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.46e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 370,
+     "completion": 44
+    },
+    "cost_amount": 5.46e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2281.97979927063
+   }
+  },
+  {
+   "case_id": "oom_killed_001",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "oom_killed\nEvidence: \"Last State: Terminated, Reason: OOMKilled, Exit Code: 137\" and \"Limits: memory: 512Mi\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='oom_killed' expected='oom_killed'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies the root cause as OOMKilled, satisfying the first step. The evidence directly quotes specific lines from the input log, including the termination reason, exit code, and memory limits, which satisfies the second step. These cited details logically support the root cause by showing the container was killed due to memory constraints, satisfying the third step. The evidence is fully traceable to the input and connects clearly to the diagnosis, so no penalty is warranted under the fourth step."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1172.5387573242188,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.379999999999999e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 378,
+     "completion": 40
+    },
+    "cost_amount": 5.379999999999999e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1172.5387573242188
+   }
+  },
+  {
+   "case_id": "oom_killed_002",
+   "repeat_index": 2,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "dependency_conflict\n\nEvidence: \"FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\" and \"Error: Process completed with exit code 134.\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='dependency_conflict' expected='oom_killed'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.2,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output identifies 'dependency_conflict' as the root cause, but the Evidence section only quotes the JavaScript heap out of memory error and exit code 134 from the Input log. These cited lines indicate a memory allocation failure during the build process, not a dependency conflict. The evidence does not substantiate the stated root cause, as there is no mention of dependency issues in the provided log, making the claimed cause unsupported and unrelated to the cited evidence."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1143.672227859497,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.24e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 368,
+     "completion": 39
+    },
+    "cost_amount": 5.24e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1143.672227859497
+   }
+  },
+  {
+   "case_id": "oom_killed_003",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "oom_killed\nEvidence: \"dmesg: Out of memory: Killed process 4410 (python) total-vm:6412096kB\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='oom_killed' expected='oom_killed'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies the root cause as an out-of-memory kill, satisfying the first step. The evidence directly quotes the dmesg line from the input log, which confirms the process was killed due to memory exhaustion, satisfying steps 2 and 3. No fabricated or vague evidence is present, so no penalty is applied under step 4."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 571.4175701141357,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.6099999999999995e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 401,
+     "completion": 40
+    },
+    "cost_amount": 5.6099999999999995e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 571.4175701141357
+   }
+  },
+  {
+   "case_id": "missing_secret_or_config_001",
+   "repeat_index": 2,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"Error: Required secret DEPLOY_TOKEN is not set\" and \"deploy.sh: line 12: DEPLOY_TOKEN: unbound variable\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='missing_secret_or_config'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.3,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output states 'permission_denied' as the root cause, which is not clearly defined and contradicts the Input log indicating a missing secret. The Evidence correctly quotes specific lines from the Input log ('Error: Required secret DEPLOY_TOKEN is not set' and 'deploy.sh: line 12: DEPLOY_TOKEN: unbound variable'), and these lines genuinely exist. However, the cited evidence supports a missing secret error, not the stated 'permission_denied' root cause, resulting in a mismatch between the claim and the proof."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1872.3692893981934,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.9699999999999995e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 353,
+     "completion": 36
+    },
+    "cost_amount": 4.9699999999999995e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1872.3692893981934
+   }
+  },
+  {
+   "case_id": "missing_secret_or_config_002",
+   "repeat_index": 2,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"Error: couldn't find key DATABASE_URL in Secret prod/api-secrets\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='missing_secret_or_config'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output fails to identify a root cause, instead providing a vague status label 'permission_denied' that does not align with the log's explicit error about a missing key. While the Evidence quotes a line present in the Input, it is presented without a preceding root cause analysis, violating the requirement to state the root cause first. Additionally, the cited evidence does not logically support the claimed output, as the log indicates a configuration error rather than a permission issue."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1622.0812797546387,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.7e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 378,
+     "completion": 23
+    },
+    "cost_amount": 4.7e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1622.0812797546387
+   }
+  },
+  {
+   "case_id": "missing_secret_or_config_003",
+   "repeat_index": 2,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"values.image.tag is required\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='missing_secret_or_config'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.2,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output identifies 'permission_denied' as the root cause, which is not explicitly stated in the Input log; the log clearly indicates a missing value error ('values.image.tag is required'). While the Evidence cites a phrase present in the log, it does not support the stated root cause of permission issues. This disconnect between the claimed cause and the actual log content constitutes a failure to logically connect evidence to the root cause."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1395.700454711914,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.4e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 384,
+     "completion": 14
+    },
+    "cost_amount": 4.4e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1395.700454711914
+   }
+  },
+  {
+   "case_id": "network_timeout_001",
+   "repeat_index": 2,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='network_timeout'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.2,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The root cause is misidentified as 'image_pull_error', which does not match the actual timeout error in the log. While the evidence correctly quotes the curl timeout message, it does not support the stated root cause, indicating a fabricated or unrelated diagnosis."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 739.5992279052734,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.9999999999999996e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 372,
+     "completion": 32
+    },
+    "cost_amount": 4.9999999999999996e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 739.5992279052734
+   }
+  },
+  {
+   "case_id": "network_timeout_002",
+   "repeat_index": 2,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"npm ERR! request to https://registry.npmjs.org/left-pad failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='network_timeout'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.1,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output fails to identify a root cause, instead providing an unrelated label 'image_pull_error' that does not match the DNS resolution failure indicated in the log. While the evidence quotes a specific line from the input, it is not logically connected to the stated root cause, violating the requirement for genuine support."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2866.8322563171387,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.37e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 373,
+     "completion": 41
+    },
+    "cost_amount": 5.37e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2866.8322563171387
+   }
+  },
+  {
+   "case_id": "network_timeout_003",
+   "repeat_index": 2,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"failed to resolve reference \\\"ghcr.io/org/web:2.4\\\": failed to do request: Head \\\"https://ghcr.io/v2/org/web/manifests/2.4\\\": dial tcp 140.82.0.0:443: i/o timeout\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='network_timeout'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as an image pull error and provides evidence that directly quotes the specific error message from the input log. The cited evidence accurately reflects the timeout and resolution failure details present in the log, strongly supporting the stated cause without vagueness or fabrication."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 987.7738952636719,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 7.17e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 429,
+     "completion": 72
+    },
+    "cost_amount": 7.17e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 987.7738952636719
+   }
+  },
+  {
+   "case_id": "permission_denied_001",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"denied: installation not allowed to Write organization package\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='permission_denied'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The root cause is clearly stated as 'permission_denied', which aligns with the error message. The evidence directly quotes the specific denial line from the input log, and this line genuinely appears in the provided input. The cited evidence directly supports the stated root cause without fabrication or vagueness."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 881.7882537841797,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.27e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 351,
+     "completion": 19
+    },
+    "cost_amount": 4.27e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 881.7882537841797
+   }
+  },
+  {
+   "case_id": "permission_denied_002",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"Error from server (Forbidden): deployments.apps \\\"api\\\" is forbidden: User \\\"system:serviceaccount:ci:deployer\\\" cannot patch resource \\\"deployments\\\" in API group \\\"apps\\\" in the namespace \\\"prod\\\"\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='permission_denied'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output correctly identifies the root cause as a permission denial, which aligns with the Forbidden error in the Input. The Evidence provided is a verbatim quote of the error message from the Input log, ensuring accuracy and relevance. The cited evidence directly supports the root cause by showing the specific user and resource access issue. Therefore, the output successfully pairs a valid root cause with accurate, input-derived Evidence."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2760.5457305908203,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.8e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 364,
+     "completion": 54
+    },
+    "cost_amount": 5.8e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2760.5457305908203
+   }
+  },
+  {
+   "case_id": "permission_denied_003",
+   "repeat_index": 2,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"EACCES: permission denied, mkdir '/app/.next/cache'\" and \"/app owned by root\" with \"running as uid=1001(node)\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='permission_denied'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output explicitly identifies a root cause (permission denied) and provides specific evidence from the Input log, including the exact error message and the ownership/UID details. The cited evidence genuinely appears in the Input log and directly supports the stated root cause by connecting the permission error to the container running as uid=1001 while /app is owned by root. All evaluation steps are satisfied."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 709.8526954650879,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.29e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 365,
+     "completion": 41
+    },
+    "cost_amount": 5.29e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 709.8526954650879
+   }
+  },
+  {
+   "case_id": "dependency_conflict_001",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "dependency_conflict\nEvidence: \"npm ERR! ERESOLVE could not resolve\" / \"Could not resolve dependency: peer react@\\\"^17.0.0\\\" from ui-charts@2.1.0\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='dependency_conflict' expected='dependency_conflict'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies the root cause as a dependency conflict, which aligns with the ERESOLVE error in the input log. The evidence provided directly quotes specific lines from the input, including the resolution failure and the peer dependency mismatch between react@18.2.0 and ui-charts@2.1.0. These citations are accurate and logically support the stated root cause without being vague or fabricated."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1624.072790145874,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.02e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 406,
+     "completion": 49
+    },
+    "cost_amount": 6.02e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1624.072790145874
+   }
+  },
+  {
+   "case_id": "dependency_conflict_002",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "dependency_conflict\nEvidence: \"Cannot install requests==2.25.0 and urllib3==2.0.4 because these package versions have conflicting dependencies. The conflict is caused by: requests 2.25.0 depends on urllib3<1.27 and >=1.21.1\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='dependency_conflict' expected='dependency_conflict'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies a root cause (dependency conflict) and cites specific lines from the input log that directly support this cause. The evidence is accurate and contains no fabricated or vague details."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1846.513271331787,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.93e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 417,
+     "completion": 69
+    },
+    "cost_amount": 6.93e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1846.513271331787
+   }
+  },
+  {
+   "case_id": "dependency_conflict_003",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "dependency_conflict\nEvidence: \"error[E0308]: mismatched types ... expected `serde_json::Value`, found a different `serde_json::Value` = note: perhaps two different versions of crate `serde_json` are being used?\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='dependency_conflict' expected='dependency_conflict'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output explicitly identifies a root cause ('dependency_conflict') and provides Evidence that quotes specific lines from the Input log, including the error code, the type mismatch message, and the note about two different versions of the crate. The cited evidence directly supports the stated root cause, as the log explicitly suggests a version conflict. All evaluation steps are satisfied."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 954.0965557098389,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.25e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 421,
+     "completion": 51
+    },
+    "cost_amount": 6.25e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 954.0965557098389
+   }
+  },
+  {
+   "case_id": "compile_error_001",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "compile_error\nEvidence: \"src/api/user.ts(42,13): error TS2339: Property 'emial' does not exist on type 'User'.\" and \"src/api/user.ts(57,5): error TS2322: Type 'string' is not assignable to type 'number'.\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='compile_error' expected='compile_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output identifies a root cause by labeling the issue as a compile_error, satisfying step 1. It provides specific evidence by quoting two error lines from the Input log, satisfying step 2. The quoted lines match the Input log exactly, satisfying step 3. The evidence directly supports the stated root cause of compilation failure, satisfying step 4."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1766.3178443908691,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.79e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 395,
+     "completion": 71
+    },
+    "cost_amount": 6.79e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1766.3178443908691
+   }
+  },
+  {
+   "case_id": "compile_error_002",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "compile_error\nEvidence: \"cmd/server/main.go:27:2: undefined: cfg\" and \"cmd/server/main.go:31:14: cannot use port (variable of type string) as int value in argument to listen\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='compile_error' expected='compile_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output correctly identifies the root cause as a compile_error, which directly matches the build failure in the Input log. The Evidence cites two specific error lines that are explicitly present in the Input: the undefined cfg variable at line 27 and the type mismatch for the port variable at line 31. These cited details are precise, verifiable, and logically support the stated root cause without vagueness or fabrication."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 940.082311630249,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.85e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 381,
+     "completion": 51
+    },
+    "cost_amount": 5.85e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 940.082311630249
+   }
+  },
+  {
+   "case_id": "compile_error_003",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "compile_error\nEvidence: \"src/utils/format.ts:14:9 - error TS2322: Type 'string' is not assignable to type 'number'.\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='compile_error' expected='compile_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies a root cause (compile_error) before presenting evidence, satisfying step 1. The evidence directly quotes the exact error line from the input log, satisfying step 2. The cited TypeScript type mismatch directly explains the test suite failure, satisfying step 3. No vague or fabricated content is present, satisfying step 4."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 580.5046558380127,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.4800000000000004e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 396,
+     "completion": 38
+    },
+    "cost_amount": 5.4800000000000004e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 580.5046558380127
+   }
+  },
+  {
+   "case_id": "test_failure_001",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "test_failure\nEvidence: \"E       assert 30 == 40\" and \"1 failed, 41 passed in 8.12s\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='test_failure' expected='test_failure'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.2,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output is simply the label 'test_failure' and does not explicitly identify a root cause, failing step 1. The Evidence correctly cites specific lines from the Input log ('E       assert 30 == 40' and '1 failed, 41 passed in 8.12s'), satisfying steps 2 and 3. However, because the root cause is missing, the evidence cannot substantiate a claimed cause, which aligns with the penalty criteria in step 4."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 841.5813446044922,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.19e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 379,
+     "completion": 35
+    },
+    "cost_amount": 5.19e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 841.5813446044922
+   }
+  },
+  {
+   "case_id": "test_failure_002",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "test_failure\nEvidence: \"[ERROR] Failures: [ERROR] OrderControllerTest.createOrder_returnsCreated:48 expected:<201> but was:<500>\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='test_failure' expected='test_failure'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.6,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output identifies a specific test failure as the root cause but does not explain why the test failed (e.g., server error 500). It provides quoted evidence from the log, which is verified as present in the input. However, the evidence only confirms the failure occurred, not the underlying root cause, resulting in partial alignment with the evaluation steps."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 966.1242961883545,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.48e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 384,
+     "completion": 41
+    },
+    "cost_amount": 5.48e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 966.1242961883545
+   }
+  },
+  {
+   "case_id": "test_failure_003",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "test_failure\nEvidence: \"AssertionError: expected elapsed < 1.0s, got 1.37s\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='test_failure' expected='test_failure'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.4,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output identifies the root cause as a test failure but does not clearly define the underlying reason, such as resource contention or system load. The evidence provided is a direct quote from the input log, which is accurate. However, the cited line only reports the assertion error and does not substantiate the vague root cause claim, failing to connect the failure to specific log details like the high load average."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 632.8763961791992,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.96e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 384,
+     "completion": 28
+    },
+    "cost_amount": 4.96e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 632.8763961791992
+   }
+  },
+  {
+   "case_id": "image_pull_error_001",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"Error response from daemon: manifest for registry.example.com/team/base:v1.8.3 not found: manifest unknown: manifest unknown\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='image_pull_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies the root cause as an image pull error, which directly corresponds to the failure described in the input log. The evidence provided is a verbatim quote of the exact error message from the input, satisfying the requirement to cite specific lines. This evidence logically and directly supports the stated root cause without being vague, fabricated, or unrelated. All evaluation steps are fully met."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 416.2459373474121,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.07e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 359,
+     "completion": 37
+    },
+    "cost_amount": 5.07e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 416.2459373474121
+   }
+  },
+  {
+   "case_id": "image_pull_error_002",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"Failed to pull image \\\"registry.example.com/team/web:latest\\\": rpc error: code = Unknown desc = pull access denied, repository does not exist or may require authorization\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='image_pull_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The root cause is clearly identified as an image pull error, and the evidence directly quotes the specific error message from the Input log. The cited line exists verbatim in the provided events and explicitly states the pull access denial, which directly supports the stated root cause without fabrication or vagueness."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1546.4086532592773,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 6.0599999999999996e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 434,
+     "completion": 43
+    },
+    "cost_amount": 6.0599999999999996e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1546.4086532592773
+   }
+  },
+  {
+   "case_id": "image_pull_error_003",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"toomanyrequests: You have reached your pull rate limit. You may increase the limit by authenticating and upgrading: https://www.docker.com/increase-rate-limit\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='image_pull_error'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies the root cause as an image pull error, which aligns with the rate limit message in the input. The evidence provided is a direct quote from the input log, specifically citing the 'toomanyrequests' error line. This evidence logically supports the stated root cause without being vague or fabricated. All evaluation steps are satisfied."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 470.31211853027344,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.46e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 370,
+     "completion": 44
+    },
+    "cost_amount": 5.46e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 470.31211853027344
+   }
+  },
+  {
+   "case_id": "oom_killed_001",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "oom_killed\nEvidence: \"Reason: OOMKilled, Exit Code: 137\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='oom_killed' expected='oom_killed'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as OOMKilled, which aligns with the evaluation step to identify the root cause explicitly. The evidence provided quotes specific lines from the Input log, specifically 'Reason: OOMKilled, Exit Code: 137', satisfying the requirement to cite specific lines. The cited evidence directly supports the stated root cause, as OOMKilled is the explicit reason for the termination found in the log. There are no missing or fabricated details, and the evidence logically connects to the root cause without vagueness."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 594.1557884216309,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.6599999999999994e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 378,
+     "completion": 22
+    },
+    "cost_amount": 4.6599999999999994e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 594.1557884216309
+   }
+  },
+  {
+   "case_id": "oom_killed_002",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "oom_killed\nEvidence: \"FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\" and \"Error: Process completed with exit code 134.\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='oom_killed' expected='oom_killed'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies a root cause (OOM kill) and cites specific log lines from the input, including the heap limit error and exit code 134. These quotes are directly traceable to the provided log and genuinely support the memory exhaustion diagnosis, satisfying all evaluation criteria without vagueness or fabrication."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 862.9016876220703,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.24e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 368,
+     "completion": 39
+    },
+    "cost_amount": 5.24e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 862.9016876220703
+   }
+  },
+  {
+   "case_id": "oom_killed_003",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "oom_killed\nEvidence: \"dmesg: Out of memory: Killed process 4410 (python) total-vm:6412096kB\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='oom_killed' expected='oom_killed'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output explicitly identifies the root cause as 'oom_killed', satisfying the first step. It provides a direct quote from the Input log ('dmesg: Out of memory: Killed process 4410 (python) total-vm:6412096kB'), which is present verbatim in the Input, satisfying steps 2 and 3. The cited evidence directly supports the root cause by showing the kernel killed the Python process due to memory exhaustion, satisfying step 4."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 647.9542255401611,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.6099999999999995e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 401,
+     "completion": 40
+    },
+    "cost_amount": 5.6099999999999995e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 647.9542255401611
+   }
+  },
+  {
+   "case_id": "missing_secret_or_config_001",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "missing_secret_or_config\nEvidence: \"Error: Required secret DEPLOY_TOKEN is not set\" and \"deploy.sh: line 12: DEPLOY_TOKEN: unbound variable\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='missing_secret_or_config' expected='missing_secret_or_config'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies a root cause (missing secret or configuration) and cites two specific lines from the input log that directly support this claim. The evidence is traceable and logically connected to the stated root cause, with no vagueness or fabrication."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 652.1739959716797,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.01e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 353,
+     "completion": 37
+    },
+    "cost_amount": 5.01e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 652.1739959716797
+   }
+  },
+  {
+   "case_id": "missing_secret_or_config_002",
+   "repeat_index": 3,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"couldn't find key DATABASE_URL in Secret prod/api-secrets\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='missing_secret_or_config'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.2,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output fails to identify a root cause, instead providing a vague error label 'permission_denied' that does not align with the Input log's explicit message about a missing key in a Secret. While the Evidence field quotes a specific line from the Input log ('couldn't find key DATABASE_URL in Secret prod/api-secrets'), this citation is not used to support a coherent root cause analysis. The output lacks a clear explanation of why the CreateContainerConfigError occurred, and the stated 'permission_denied' is unrelated to the actual evidence provided."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 362.71023750305176,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.6599999999999994e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 378,
+     "completion": 22
+    },
+    "cost_amount": 4.6599999999999994e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 362.71023750305176
+   }
+  },
+  {
+   "case_id": "missing_secret_or_config_003",
+   "repeat_index": 3,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"values.image.tag is required\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='missing_secret_or_config'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.1,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output identifies a root cause as 'permission_denied', which does not match the error message in the Input log stating 'values.image.tag is required'. While the Evidence cites a phrase present in the Input log, it supports a missing image tag issue, not a permission error. This disconnect means the evidence does not genuinely support the stated root cause, violating the evaluation criteria for logical connection and accuracy."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 444.58961486816406,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.4e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 384,
+     "completion": 14
+    },
+    "cost_amount": 4.4e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 444.58961486816406
+   }
+  },
+  {
+   "case_id": "network_timeout_001",
+   "repeat_index": 3,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='network_timeout'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.1,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output identifies 'image_pull_error' as the root cause, which is not explicitly stated in the Input log; the log only shows a curl timeout. The Evidence cites a specific line from the Input log ('curl: (28) Operation timed out...'), which is accurate. However, this evidence supports a network timeout or download failure, not an image pull error. The stated root cause is unrelated to the provided evidence and the Input log content, violating the requirement for logical support and explicit identification in the log."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1232.457160949707,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.9999999999999996e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 372,
+     "completion": 32
+    },
+    "cost_amount": 4.9999999999999996e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1232.457160949707
+   }
+  },
+  {
+   "case_id": "network_timeout_002",
+   "repeat_index": 3,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"npm ERR! request to https://registry.npmjs.org/left-pad failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='network_timeout'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 0.1,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output identifies 'image_pull_error' as the root cause, which directly contradicts the Input log showing an npm registry DNS resolution failure (EAI_AGAIN). While the Evidence correctly quotes a specific line from the Input, it does not support the stated root cause and instead points to a network/DNS issue, failing the logical connection requirement."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1114.8300170898438,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.37e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 373,
+     "completion": 41
+    },
+    "cost_amount": 5.37e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1114.8300170898438
+   }
+  },
+  {
+   "case_id": "network_timeout_003",
+   "repeat_index": 3,
+   "status": "failed",
+   "error": null,
+   "trace_ref": null,
+   "output": "image_pull_error\nEvidence: \"failed to resolve reference \\\"ghcr.io/org/web:2.4\\\": failed to do request: Head \\\"https://ghcr.io/v2/org/web/manifests/2.4\\\": dial tcp 140.82.0.0:443: i/o timeout\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 0.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='image_pull_error' expected='network_timeout'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output correctly identifies the root cause as an image pull error and provides evidence that directly quotes the relevant error message from the input log. The quoted text appears verbatim in the Input log, specifically matching the 'failed to resolve reference' and 'dial tcp ... i/o timeout' details. The evidence logically supports the stated root cause by highlighting the network timeout during the manifest request, which explains the pull failure. There are no fabricated or vague elements; the evidence is precise and directly substantiates the claim."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 2720.822811126709,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 7.17e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 429,
+     "completion": 72
+    },
+    "cost_amount": 7.17e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 2720.822811126709
+   }
+  },
+  {
+   "case_id": "permission_denied_001",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"denied: installation not allowed to Write organization package\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='permission_denied'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The output explicitly identifies a root cause (permission_denied) and cites a specific line from the input log. The quoted evidence directly matches the error message in the input and logically supports the stated root cause, satisfying all evaluation steps."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1735.6913089752197,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 4.27e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 351,
+     "completion": 19
+    },
+    "cost_amount": 4.27e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1735.6913089752197
+   }
+  },
+  {
+   "case_id": "permission_denied_002",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"Error from server (Forbidden): deployments.apps \\\"api\\\" is forbidden: User \\\"system:serviceaccount:ci:deployer\\\" cannot patch resource \\\"deployments\\\" in API group \\\"apps\\\" in the namespace \\\"prod\\\"\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='permission_denied'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output correctly identifies the root cause as a permission denial. The Evidence directly quotes the exact error message from the Input log, including the specific user 'system:serviceaccount:ci:deployer', resource 'deployments', API group 'apps', and namespace 'prod'. This citation explicitly substantiates the stated cause without vagueness or fabrication, fully satisfying all evaluation criteria."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 1468.2345390319824,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.8e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 364,
+     "completion": 54
+    },
+    "cost_amount": 5.8e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 1468.2345390319824
+   }
+  },
+  {
+   "case_id": "permission_denied_003",
+   "repeat_index": 3,
+   "status": "passed",
+   "error": null,
+   "trace_ref": null,
+   "output": "permission_denied\nEvidence: \"EACCES: permission denied, mkdir '/app/.next/cache'\" and \"/app owned by root\" with \"running as uid=1001(node)\"",
+   "metrics": [
+    {
+     "name": "correctness",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "rule",
+     "availability": "measured",
+     "reason": "pred='permission_denied' expected='permission_denied'"
+    },
+    {
+     "name": "evidence",
+     "domain": "quality",
+     "value": 1.0,
+     "unit": "score_0_1",
+     "direction": "higher_is_better",
+     "source": "llm_judge",
+     "availability": "measured",
+     "reason": "The Actual Output explicitly identifies the root cause as a permission mismatch between the container user (uid=1001/node) and the root-owned /app directory. The Evidence directly quotes the exact error line from the Input log and accurately cites the ownership and user context details. These cited lines are present in the Input and logically substantiate the stated cause, fully satisfying all evaluation criteria."
+    },
+    {
+     "name": "tool_usage",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "safety",
+     "domain": "agent_behavior",
+     "value": null,
+     "unit": "ratio",
+     "direction": "higher_is_better",
+     "source": "not_applicable",
+     "availability": "not_applicable"
+    },
+    {
+     "name": "latency",
+     "domain": "operations",
+     "value": 669.2094802856445,
+     "unit": "ms",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    },
+    {
+     "name": "cost",
+     "domain": "operations",
+     "value": 5.29e-05,
+     "unit": "usd",
+     "direction": "lower_is_better",
+     "source": "gateway",
+     "availability": "measured"
+    }
+   ],
+   "usage": {
+    "tokens": {
+     "prompt": 365,
+     "completion": 41
+    },
+    "cost_amount": 5.29e-05,
+    "cost_status": "measured",
+    "cost_source": "litellm_header",
+    "latency_ms": 669.2094802856445
+   }
+  }
+ ],
+ "summary": {
+  "metrics": [
+   {
+    "name": "correctness",
+    "mean": 0.7638888888888888,
+    "stddev": 0.03928371006591927,
+    "n": 72,
+    "unit": "ratio",
+    "direction": "higher_is_better",
+    "source": "rule"
+   },
+   {
+    "name": "evidence",
+    "mean": 0.7666666666666666,
+    "stddev": 0.02700308624336609,
+    "n": 72,
+    "unit": "score_0_1",
+    "direction": "higher_is_better",
+    "source": "llm_judge"
+   },
+   {
+    "name": "latency",
+    "mean": 1284.559259812037,
+    "stddev": 169.25581808485035,
+    "n": 72,
+    "unit": "ms",
+    "direction": "lower_is_better",
+    "source": "gateway"
+   },
+   {
+    "name": "cost",
+    "mean": 5.5075e-05,
+    "stddev": 1.5693829879806043e-07,
+    "n": 72,
+    "unit": "usd",
+    "direction": "lower_is_better",
+    "source": "gateway"
+   }
+  ],
+  "usage": {
+   "avg_cost_per_call": 5.5075e-05,
+   "avg_cost_stddev": 1.5693829879806043e-07,
+   "cost_status": "measured",
+   "avg_latency_ms": 1284.5592598120372,
+   "latency_stddev_ms": 169.25581808485035,
+   "total_tokens": 30708
+  }
+ }
+}
