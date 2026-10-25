@@ -26,3 +26,6 @@ deploy/local/.volumes/
 
 # 로컬 compose 비밀값
 scripts/secrets/
+
+# 체험 스크립트 임시 비밀값
+.try_it/
