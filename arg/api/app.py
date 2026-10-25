@@ -1,0 +1,68 @@
+"""ARG API 앱 팩토리. 실행: `uvicorn arg.api.app:app` (설정은 환경변수: ARG_DATABASE_URL, ARG_API_TOKENS_FILE, ...).
+
+브라우저는 이 API 만 호출한다. LiteLLM·Langfuse·DB 주소와 키는 서버 쪽에서만 읽고 응답에 싣지 않는다."""
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session, sessionmaker
+
+from ..adapters import model_gateway as mg
+from ..adapters import trace_store as ts
+from ..db import session as dbs
+from ..executor import Executor, NoopExecutor
+from .auth import AuthBackend, TokenFileBackend
+from .routes import router
+from .settings import Settings
+
+
+def _executor(name: str) -> Executor:
+    if name in ("", "noop"):
+        return NoopExecutor()
+    from .. import executors     # P4: local / k8s 실행기
+    return executors.build(name)
+
+
+def create_app(settings: Settings | None = None, session_factory: sessionmaker[Session] | None = None, auth: AuthBackend | None = None,
+               executor: Executor | None = None, model_gateway=None, trace_store=None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    app = FastAPI(title="ARG API", version="0.1.0", docs_url="/docs", openapi_url="/openapi.json")
+    app.state.settings = settings
+    app.state.session_factory = session_factory or dbs.make_session_factory(dbs.make_engine())
+    app.state.auth = auth or TokenFileBackend(settings.tokens_file, settings.dev_token, settings.allow_dev_token)
+    app.state.executor = executor or _executor(settings.executor)
+    app.state.model_gateway = model_gateway if model_gateway is not None else mg.LiteLLMGateway()
+    app.state.trace_store = trace_store if trace_store is not None else ts.from_env()
+    if settings.cors_origins:
+        app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST"],
+                           allow_headers=["Authorization", "Content-Type"], allow_credentials=False)
+    app.include_router(router)
+
+    @app.get("/healthz", tags=["meta"])
+    def healthz():
+        return {"status": "ok"}
+
+    @app.get("/readyz", tags=["meta"])
+    def readyz():
+        from fastapi.responses import JSONResponse
+        try:
+            with app.state.session_factory() as db:
+                db.execute(text("select 1"))
+            db_ok = True
+        except Exception:
+            db_ok = False
+        body = {"database": db_ok,
+                "model_gateway": {"configured": app.state.model_gateway.configured, "healthy": app.state.model_gateway.healthy()},
+                "trace_store": {"configured": app.state.trace_store.configured}}
+        return JSONResponse(body, status_code=200 if db_ok else 503)   # 선택 upstream 이 꺼져 있어도 준비 상태는 DB 로만 판단한다
+
+    return app
+
+
+def __getattr__(name):     # `uvicorn arg.api.app:app` 에서 import 시점 부작용(DB 연결 등)을 피하려고 지연 생성
+    if name == "app":
+        global app
+        app = create_app()
+        return app
+    raise AttributeError(name)

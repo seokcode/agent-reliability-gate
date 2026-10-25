@@ -1,0 +1,43 @@
+"""평가 실행기 인터페이스. 구현은 P4(LocalExecutor, KubernetesExecutor)에서 추가한다.
+
+API 는 실행 레코드를 만들고 이 인터페이스로 평가를 넘기며, HTTP 요청 worker 에 장시간 묶지 않는다.
+DeepEval 은 상시 서버가 아니라 CI 또는 일회성 실행에서만 돈다.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class RunRequest:
+    run_id: str
+    project_slug: str
+    ref: str
+    model: str
+    prompt_id: str
+    repeats: int
+    judge: str | None
+    dataset_name: str
+    dataset_version: str
+    dataset_source_uri: str | None
+
+
+class Executor(Protocol):
+    name: str
+
+    def submit(self, req: RunRequest) -> str:
+        """실행을 시작하고 job 이름(추적용 ID)을 돌려준다."""
+
+    def cancel(self, job_name: str) -> bool: ...
+
+
+class NoopExecutor:
+    """아무것도 실행하지 않는다(실행 레코드는 queued 로 남는다). 외부 CI 가 직접 결과를 올리는 구성이나 테스트용."""
+    name = "noop"
+
+    def submit(self, req: RunRequest) -> str:
+        return f"noop-{req.run_id}"
+
+    def cancel(self, job_name: str) -> bool:
+        return True
