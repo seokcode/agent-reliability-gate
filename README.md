@@ -1,40 +1,59 @@
 # ARG — Agent Reliability Gate
 
-ARG is planned as one product with four areas: **ARG Web**, **ARG API**, **ARG DB**, and **Monitoring**.
+ARG는 네 영역으로 구성되는 오픈소스 제품입니다: **ARG Web**, **ARG API**, **ARG DB**, **Monitoring**.
 
-- **ARG Web** is our own frontend. The browser calls ARG API only.
-- **ARG API** owns authentication, orchestration, comparisons, and release decisions. It uses only the required LiteLLM and Langfuse APIs/SDKs. DeepEval runs as a required CI release gate and an on-demand evaluation job, not as an always-on service.
-- **ARG DB** is ARG-owned PostgreSQL by default. Other upstream databases are needed only when their optional self-hosted services are enabled.
-- **Monitoring** exports standard telemetry. Grafana is an optional operator view, with an optional Grafana, Alloy, Prometheus, Loki, and Tempo profile; customers can connect their own monitoring stack.
+- **ARG Web**: 자체 프런트엔드입니다. 브라우저는 ARG API만 호출합니다.
+- **ARG API**: 인증/RBAC, 평가 orchestration, 비교와 release decision을 담당합니다. LiteLLM·Langfuse에서 필요한 기능은 SDK/API adapter로 사용합니다. DeepEval은 필수 CI release gate이고, 요청 시 Kubernetes Job으로도 실행합니다.
+- **ARG DB**: ARG 소유 PostgreSQL이 기본 데이터 저장소입니다. LiteLLM Proxy와 Langfuse 전체 서버를 선택 설치할 때만 각 upstream 전용 저장소를 추가합니다.
+- **Monitoring**: ARG는 표준 metrics/logs/traces를 내보냅니다. 고객의 기존 관측 시스템 연결을 우선하며, Grafana 기반 관측 구성은 선택 프로파일입니다. Grafana는 운영자용 UI이며 ARG Web을 대체하지 않습니다.
 
-## Deployment targets
+## Kubernetes 배포 기준
 
-- **Local**: Docker Compose with ARG Web, ARG API, PostgreSQL, and evaluation execution.
-- **Zadara**: first cloud target. The current one-node K3s profile is for development and validation, not HA production.
-- **AWS/GCP**: future deployment adapters; not yet supported.
+로컬 개발과 클라우드 배포는 모두 Kubernetes를 대상으로 합니다. 로컬 Kubernetes 클러스터의 설치·관리는 개발자가 담당하고, ARG 배포물은 기존 클러스터에 같은 OCI 이미지와 Kubernetes 배포 계약을 적용하는 방향입니다. Docker Compose와 Terraform은 배포 기준에서 제외합니다.
 
-## Current status
+목표 배포 흐름은 `source → CI/필수 DeepEval gate → GHCR → Kubernetes`입니다. GHCR을 기본 OCI 이미지 registry로 정하고, Local 개발 cluster와 Zadara K3s에 같은 검증 digest를 배포합니다. AWS의 ECR/EKS와 비슷한 registry→Kubernetes 흐름을 제공하되 AWS 서비스를 필수로 두지 않습니다. 게시 절차는 [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)를 참고하세요.
 
-Implemented on branch `feat/product-impl` (P1–P8 of the plan) and verified on one Windows PC with Docker. Support states follow the plan: **Planned** (no working artifact), **Preview** (works locally, not validated on the target), **Validated** (the core end-to-end suite passed on that target). Nothing is **Validated** yet.
+첫 클라우드 인프라 제공자는 Zadara입니다. 현재 Zadara zCompute의 Ubuntu 22.04 단일 노드에 K3s `v1.35.9+k3s1`와 ARG PostgreSQL 17.11을 배포했습니다. 전용 80 GiB block volume을 K3s `local-path` 저장소로 사용하고, PostgreSQL에는 30 GiB PVC를 연결했습니다. 이는 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. ARG Web/API, 제품 schema/migration, 제품 이미지 정의, `arg gate` release gate의 코드는 이 브랜치에서 구현했습니다(아래 "구현 상태"). Helm chart와 Kubernetes 설치는 아직 없습니다. AWS/GCP는 이후 Kubernetes provider adapter 대상으로 둡니다.
 
-| Area | State | Evidence / limit |
+운영자 접속용 Zadara bastion은 별도 VM으로 구성했습니다. SSH는 승인된 운영자 `/32`에서 TCP 443만 허용하고, K3s API TCP 6443은 bastion 사설 IP에서만 허용합니다. bastion을 경유한 kubectl 접근과 PostgreSQL port-forward를 확인했습니다. 실제 주소와 로컬 전용 key 위치는 비공개 인프라 현황 시트의 `접속 정보` 탭에서 관리합니다. 절차는 [서버 접속 가이드](docs/server-access.md)와 [DB 접속 가이드](docs/database-access.md)를 참고하세요.
+
+## 데이터와 보안 상태
+
+PostgreSQL Service는 `arg-data` namespace의 `arg-postgres` ClusterIP이며 외부 포트는 공개하지 않습니다. `arg_app` 계정과 URL은 Kubernetes Secret `arg-data/arg-db-credentials`에 저장되고, K3s Secret encryption을 활성화했습니다. DB 접속은 ARG namespace NetworkPolicy와 Bastion 경유 Kubernetes port-forward로 제한합니다. 개발자용 로컬 URL은 `.arg/zadara/developer-db.env`에 권한 `0600`으로 저장하고, 승인된 내부 인프라 시트에도 기록합니다. 실제 비밀값은 Git과 공개 문서에 포함하지 않습니다.
+
+이번 baseline에는 별도 외부 Secret Manager를 연동하지 않았습니다. 런타임 자격 증명은 K3s가 암호화하는 Kubernetes Secret으로 관리하며, 고객 관리형 암호화 키나 provider key custody는 확인되지 않았습니다.
+
+Zadara native built-in `gp2` Volume Type 설정은 encryption을 활성으로 보고합니다. zCompute EC2-compatible per-volume `Encrypted` 필드는 `false`로 반환되어 서로 일치하지 않으며, provider-managed key의 custody/고객별 키 통제 여부는 확인되지 않았습니다. 이를 고객 관리형 키 암호화로 표현하지 않습니다. PostgreSQL은 단일 인스턴스이며 HA, 자동 백업, 별도 장애영역 복구와 restore rehearsal는 아직 구성·검증하지 않았습니다. PostgreSQL client TLS도 미설정이며, 현재는 비공개 VPC·ClusterIP·NetworkPolicy 경계와 개발자 port-forward를 사용합니다.
+
+Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출이 HTTP 200을 반환했습니다. API key는 `arg-system/upstage-api-key` Kubernetes Secret에 넣었고 테스트 응답 내용은 로그에 남기지 않았습니다. 이는 Zadara에서 외부 모델 API 연결이 되는 smoke 결과이며, 아직 ARG API에 모델 adapter가 통합된 것은 아닙니다.
+
+### 개발자 접속 안내
+
+실제 접속 절차와 점검 방법은 [서버 접속 가이드](docs/server-access.md)와 [DB 접속 가이드](docs/database-access.md)에 정리했습니다. 접속 주소와 승인된 자격증명은 내부 인프라 현황 시트의 `접속 정보` 탭에서 관리하고, 공개 Git에는 비밀값을 올리지 않습니다.
+
+## 현재 저장소 상태
+
+`feat/product-impl` 브랜치에서 계획서의 P1–P8 코드를 구현했고, Docker가 있는 Windows PC 한 대에서 검증했습니다. 지원 단계는 계획서 기준입니다: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **`Validated`는 아직 없습니다.**
+
+### 구현 상태
+
+| 영역 | 상태 | 근거 / 한계 |
 |---|---|---|
-| ARG DB (own PostgreSQL 18, Alembic, 9 tables) | Preview | migration up/down round trip and model↔migration diff on a real PostgreSQL 18 container |
-| ARG API (RBAC, approvals, runs, comparisons, decisions, override, audit, review queue) | Preview | 101 pytest tests on SQLite and PostgreSQL; `scripts/e2e.py` 20/20 against the containerised stack |
-| Policy gate (`arg gate`: pass/warn/fail/not_ready, exit codes) | Preview | `tests/test_policy.py`; thresholds in `policies/default.yaml` are **unapproved defaults** |
-| Evaluation execution: local process | Preview | unit tests with a stand-in job |
-| Evaluation execution: Kubernetes Job | **Planned** | manifest and API calls are unit-tested only; no cluster was available, so a real Job run is **unverified** |
-| ARG Web (React + Vite PWA, API mode) | Preview | 15 vitest tests; checked by hand in a browser against the real API; installability not re-measured |
-| Monitoring (`/metrics`, JSON logs, OTLP traces) | Preview | tests check labels and that no secrets or bodies appear; no real OTLP collector was used |
-| Containers + local Docker Compose | Preview | images build and run as non-root; the compose stack passes the E2E; images are not scanned or signed |
-| Helm values contract | **Planned** | `deploy/helm/` is a values contract only; chart templates belong to the infrastructure repo |
-| Zadara (single-node K3s, non-HA) | **Planned** | not deployed from here |
-| OIDC login; LiteLLM/Langfuse live use inside the Job | **Planned** | token-hash auth only; adapters are import-boundary tested, not exercised end to end |
+| ARG DB (PostgreSQL, Alembic, 테이블 9개) | Preview | 실제 PostgreSQL 18과 17.11(Zadara와 같은 버전)에서 up/down 왕복, 모델↔마이그레이션 차이 없음 확인 |
+| ARG API (RBAC, 승인, 실행, 비교, 결정, override, 감사, 사람 검토 큐) | Preview | pytest 101개(SQLite + PostgreSQL 17/18), `scripts/e2e.py` 20/20(컨테이너로 띄운 API + PostgreSQL 17.11) |
+| 정책 게이트 `arg gate` (pass/warn/fail/not_ready) | Preview | `tests/test_policy.py`. `policies/default.yaml`의 threshold는 **승인 전 기본값** |
+| 평가 실행: Kubernetes Job | **Planned** | manifest와 API 호출 형태만 단위 시험. 클러스터가 없어 실제 Job 실행은 **미확인** |
+| 평가 실행: 로컬 프로세스 | 시험·개발 보조 | 계획서는 Kubernetes Job만 배포 경로로 둔다. LocalExecutor는 시험용이며 기본 실행기는 `noop` |
+| ARG Web (React + Vite PWA, API 모드) | Preview | vitest 15개, 실제 API에 연결해 브라우저에서 수동 확인. 설치 가능성은 재측정하지 않음 |
+| Monitoring (`/metrics`, JSON 로그, OTLP trace) | Preview | 라벨과 비밀값·본문 부재 시험. 실제 OTLP collector는 쓰지 않음 |
+| OCI 이미지(api/eval/web) | Preview | 빌드와 비루트 실행 확인. 취약점 스캔·서명·GHCR 게시는 하지 않음 |
+| Helm 값 계약 | **Planned** | `deploy/helm/`은 값 계약뿐이며 chart 템플릿과 Kubernetes 설치는 아직 없음 |
+| Zadara 배포, OIDC 로그인, Job 안의 LiteLLM·Langfuse 실제 호출 | **Planned** | 구현·검증 없음 |
 
-See [docs/dev-log.md](docs/dev-log.md) for what changed and why, [docs/runbook.md](docs/runbook.md) to run it, [SECURITY.md](SECURITY.md), and [docs/license-notes.md](docs/license-notes.md). Full offline evaluation still requires a local model endpoint and separately validated images and dependencies.
+자세한 변경 이유는 [docs/dev-log.md](docs/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [제품 구현 계획](arg-product-impl-plan-1025.md), [서버 접속 가이드](docs/server-access.md), [DB 접속 가이드](docs/database-access.md), [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 linux/amd64 Docker Scout 검사에서 3건의 High CVE가 확인됐고 Debian Trixie에 수정 패키지가 없는 상태였습니다. 제품 공개 전 재검사와 해결 여부 판단이 필요합니다.
 
-ARG is intended to use an open-source license that permits commercial use. Apache-2.0 is the current recommendation, pending ownership and license review; no license has been selected yet. Third-party components have separate license terms.
+ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. LiteLLM, Langfuse, DeepEval 및 선택형 관측 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다.
 
-## Plan
+## 계획
 
-See [ARG product implementation plan](arg-product-impl-plan-1025.md).
+[ARG 제품 구현 계획](arg-product-impl-plan-1025.md)에서 기능 경계, Kubernetes 배포 순서, 검증 기준과 현재 인프라 상태를 확인할 수 있습니다.

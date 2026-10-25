@@ -1,7 +1,18 @@
 # Runbook (local, v0.1 Preview)
 
 ## Start the full local stack
-See [deploy/local/README.md](../deploy/local/README.md): `make_tokens.py` → `docker compose up -d --build` → `scripts/e2e.py`.
+The deployment baseline is Kubernetes (local developer-owned cluster, then Zadara K3s); Docker Compose is **not** used. Chart templates are not in this repository yet, so a cluster install is **unverified**.
+
+Developer smoke without a cluster (single containers, not a deployment path):
+```bash
+python scripts/make_dev_tokens.py          # hashes -> scripts/secrets/tokens.json, plaintext -> scripts/secrets/tokens.env (git-ignored)
+docker run -d --name arg-pg --network <net> -e POSTGRES_USER=arg -e POSTGRES_DB=arg -e POSTGRES_PASSWORD=<pw> postgres:17
+docker build -f deploy/docker/Dockerfile --target api -t arg-api:dev .
+docker run --rm --network <net> -e ARG_DATABASE_URL=postgresql+psycopg://arg:<pw>@arg-pg:5432/arg arg-api:dev alembic upgrade head
+docker run -d --network <net> -p 127.0.0.1:18000:8000 -e ARG_DATABASE_URL=... -e ARG_API_TOKENS_FILE=/run/secrets/tokens.json -v <abs path>/scripts/secrets/tokens.json:/run/secrets/tokens.json:ro --read-only --tmpfs /tmp --cap-drop ALL arg-api:dev
+set -a; . scripts/secrets/tokens.env; set +a; python scripts/e2e.py --api http://127.0.0.1:18000
+```
+PostgreSQL 17 matches the version running on Zadara (17.11).
 
 ## Release decision semantics
 | decision | meaning | CI exit code | override |
@@ -20,7 +31,7 @@ Precedence: fail > not_ready > warn > pass. Gate mode is report first; switch a 
 - A required metric (for example `safety`) is missing from a result: the default policy returns `fail` unconditionally; re-run with a runner that emits it.
 
 ## Backup and restore (local draft)
-`deploy/db/backup.sh <file>` then `deploy/db/restore_check.sh <file>` (restores into a temporary database, compares the row counts of the 9 tables, drops it). Backup schedule, retention and encryption for real environments are infrastructure decisions and are not defined here.
+`ARG_PG_EXEC="docker exec -i <db container>"` (or `kubectl -n arg-data exec -i <pod> --`), then `deploy/db/backup.sh <file>` and `deploy/db/restore_check.sh <file>` (restores into a temporary database, compares the row counts of the 9 tables, drops it). Backup schedule, retention and encryption for real environments are infrastructure decisions and are not defined here.
 
 ## Observability
 `/metrics` (Prometheus, internal only), JSON logs on stdout with `request_id` / `trace_id`, OTLP traces when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. See `deploy/monitoring/`.

@@ -12,7 +12,7 @@
 | P4 실행기 | LocalExecutor, KubernetesExecutor(잠긴 Job 매니페스트), `job_entry`(데이터셋 지문 검증·결과 업로드), 결과 없이 종료/시간 초과 정리·재시도 | 평가는 일회성 Job, DB 에 직접 접근하지 않음 | 매니페스트·호출 형태·로컬 프로세스 시험 | **실제 Kubernetes 에서 Job 실행(클러스터 없음)** |
 | P5 계측 | `/metrics`, JSON 로그, OTLP trace, 본문·비밀값 미포함 시험 | 운영 가시성, 민감정보 유출 방지 | `tests/api/test_telemetry.py` 7개(라벨 cardinality, 토큰·쿼리 문자열 부재) | 실제 OTLP collector 수신 |
 | P6 Web | API 모드(`VITE_ARG_API_URL`), 결정 배지, 승인·실행·검토 큐 화면, 서비스 워커가 API 경로를 가로채지 않음 | 정적 데모에서 실제 API 연결로 | vitest 15개, 실제 API 에 연결해 브라우저에서 결정·지표·케이스 표시와 콘솔 오류 없음 확인 | OIDC 로그인, Lighthouse 재측정 |
-| P7 컨테이너 | api/eval/web 이미지(비루트), 로컬 compose, Helm 값 계약, 백업·복구 확인 스크립트 | 같은 코드를 컨테이너로 재현 가능하게 | 이미지 빌드, uid 10001 확인, compose 위 E2E 20/20, 백업→임시 DB 복원→행 수 일치 | 이미지 취약점 스캔·서명, 차트 템플릿(타 저장소), Zadara 배포 |
+| P7 컨테이너 | api/eval/web 이미지(비루트), Helm 값 계약, 백업·복구 확인 스크립트(처음에 만든 Docker Compose 는 계획서 갱신(Kubernetes 만 배포 기준)에 맞춰 제거) | 같은 코드를 컨테이너로 재현 가능하게 | 이미지 빌드, uid 10001 확인, 단일 컨테이너(PostgreSQL 17.11 = Zadara 와 같은 버전)에 대한 E2E 20/20, pytest 101개도 PG 17 에서 통과, 백업→임시 DB 복원→행 수 일치 | 이미지 취약점 스캔·서명, 차트 템플릿(타 저장소), 실제 Kubernetes 설치, Zadara 배포 |
 | P8 E2E·문서 | `scripts/e2e.py`, `arg.yml` 에 `arg gate` 연결(PR 코멘트는 `--allow-not-ready`, 차단은 별도 `release-gate` job), 보안·기여·런북·라이선스 문서 | 공개 준비 | 위 E2E, 비밀값 검사 | GitHub Actions 실제 실행(PR 이후 확인) |
 
 ## 발견해서 고친 것
@@ -26,3 +26,10 @@
 - 정책 threshold 와 데이터셋은 아직 사람 승인 전이므로 기본은 `not_ready`(차단)이다.
 - 평가 라벨·점수는 Claude 임시 판단이며 사람 검토 대기(198건 저신뢰 사례 등)가 남아 있다.
 - 단일 노드 non-HA 전제. Zadara·Helm 차트·실제 Kubernetes Job 은 인프라 쪽 협의와 환경이 필요하다.
+
+## 계획서 갱신(2026-10-25, main)에 맞춘 조정
+이 브랜치를 만드는 동안 main 의 계획서가 바뀌었다: Docker Compose 는 배포 기준에서 제외되고 Kubernetes 만 배포 경로이며, Zadara 의 ARG PostgreSQL 은 17.11 이다.
+- 처음 만든 Docker Compose(`deploy/local/`)는 **삭제**했다. 토큰 생성 스크립트는 `scripts/make_dev_tokens.py` 로 옮겼다. 백업·복구 스크립트는 `ARG_PG_EXEC`(docker exec 또는 kubectl exec 접두어)로 실행 대상을 받는다.
+- 시험을 PostgreSQL 17.11 에서 다시 돌렸다(pytest 101개, 단일 컨테이너 API 에 대한 `scripts/e2e.py` 20/20, 백업→임시 DB 복원 일치).
+- 계획서는 평가 실행을 Kubernetes Job 으로만 두므로 LocalExecutor 는 배포 경로가 아니라 시험·개발 보조로 남겼다(기본 실행기 `noop`, 제품 경로 `k8s`). 제거 여부는 사람이 정한다.
+- 개발자 로컬 Kubernetes 에서의 설치·E2E 는 chart 가 없어 하지 못했다(**미확인**).

@@ -17,6 +17,6 @@ Open a private security advisory on this GitHub repository (Security tab). Do no
 
 ## Known gaps
 - Authentication is a token-hash file (and an opt-in dev token). OIDC is not implemented.
-- No rate limiting, and no TLS termination in this repository (compose binds to 127.0.0.1; TLS belongs to the ingress).
+- No rate limiting, and no TLS termination in this repository (TLS belongs to the ingress).
 - Container images are not scanned, signed or SBOM-attested; base images are pinned by tag, not digest.
 - Downloaded datasets are treated as untrusted input, but no sandbox beyond the evaluation Job settings exists.

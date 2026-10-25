@@ -25,4 +25,4 @@ frontend/dev-dist/
 deploy/local/.volumes/
 
 # 로컬 compose 비밀값
-deploy/local/secrets/
+scripts/secrets/

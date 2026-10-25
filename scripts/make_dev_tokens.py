@@ -5,7 +5,7 @@ import json
 import pathlib
 import secrets
 
-OUT = pathlib.Path(__file__).parent / "secrets"
+OUT = pathlib.Path(__file__).parent / "secrets"  # scripts/secrets/ 는 gitignore
 USERS = {"admin": ("root", True), "eval": ("alice", False), "approver": ("carol", False), "viewer": ("bob", False)}
 
 if (OUT / "tokens.json").exists():
