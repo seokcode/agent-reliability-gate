@@ -33,14 +33,14 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 
 ## 현재 저장소 상태
 
-`feat/product-impl` 브랜치에서 계획서의 P1–P8 코드를 구현했고, Docker가 있는 Windows PC 한 대에서 검증했습니다. 지원 단계는 계획서 기준입니다: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **`Validated`는 아직 없습니다.**
+계획서의 P1–P8 코드를 구현했고(PR #1로 main에 병합), Docker가 있는 Windows PC 한 대에서 검증했습니다. 지원 단계는 계획서 기준입니다: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **`Validated`는 아직 없습니다.**
 
 ### 구현 상태
 
 | 영역 | 상태 | 근거 / 한계 |
 |---|---|---|
 | ARG DB (PostgreSQL, Alembic, 테이블 9개) | Preview | 실제 PostgreSQL 18과 17.11(Zadara와 같은 버전)에서 up/down 왕복, 모델↔마이그레이션 차이 없음 확인 |
-| ARG API (RBAC, 승인, 실행, 비교, 결정, override, 감사, 사람 검토 큐) | Preview | pytest 101개(SQLite + PostgreSQL 17/18), `scripts/e2e.py` 20/20(컨테이너로 띄운 API + PostgreSQL 17.11) |
+| ARG API (RBAC, 승인, 실행, 비교, 결정, override, 감사, 사람 검토 큐) | Preview | pytest 116개(SQLite + PostgreSQL 17/18, Helm 차트 렌더링 시험 포함), `scripts/e2e.py` 20/20(컨테이너로 띄운 API + PostgreSQL 17.11) |
 | 정책 게이트 `arg gate` (pass/warn/fail/not_ready) | Preview | `tests/test_policy.py`. `policies/default.yaml`의 threshold는 **승인 전 기본값** |
 | 평가 실행: Kubernetes Job | **Planned** | manifest와 API 호출 형태만 단위 시험. 클러스터가 없어 실제 Job 실행은 **미확인** |
 | 평가 실행: 로컬 프로세스 | 시험·개발 보조 | 계획서는 Kubernetes Job만 배포 경로로 둔다. LocalExecutor는 시험용이며 기본 실행기는 `noop` |
@@ -54,6 +54,36 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 자세한 변경 이유는 [docs/dev-log.md](docs/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [제품 구현 계획](arg-product-impl-plan-1025.md), [서버 접속 가이드](docs/server-access.md), [DB 접속 가이드](docs/database-access.md), [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 linux/amd64 Docker Scout 검사에서 3건의 High CVE가 확인됐고 Debian Trixie에 수정 패키지가 없는 상태였습니다. 제품 공개 전 재검사와 해결 여부 판단이 필요합니다.
 
 ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. LiteLLM, Langfuse, DeepEval 및 선택형 관측 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다.
+
+## 저장소 구성
+
+| 경로 | 내용 |
+|---|---|
+| `arg/` | Python 패키지: CLI(`arg run/compare/report/gate`), 정책 게이트 `policy.py`, 평가 실행기 `executors.py`, Job 진입점 `job_entry.py`, `api/`(FastAPI), `db/`(SQLAlchemy 모델), `adapters/`(LiteLLM·Langfuse 경계) |
+| `migrations/` | Alembic 마이그레이션(ARG PostgreSQL 스키마) |
+| `frontend/` | ARG Web (React + Vite PWA). `VITE_ARG_API_URL`이 있으면 API 모드, 없으면 정적 JSON 데모 모드 |
+| `policies/` | release 정책(`default.yaml`은 승인 전 기본값) |
+| `deploy/docker/` | api / eval / web OCI 이미지 정의 (비루트) |
+| `deploy/helm/arg/` | Helm 차트 (Planned: 렌더링 시험만 통과, 클러스터 설치는 미확인) |
+| `deploy/db/`, `deploy/monitoring/` | DB 백업·복구 확인 스크립트, scrape/OTLP 예시 |
+| `scripts/` | `e2e.py`(실행 중인 API에 대한 20단계 E2E), `make_dev_tokens.py`(개발용 토큰) |
+| `tests/` | pytest (`tests/api`, `tests/db`, Helm 차트, import 경계 등) |
+| `docs/` | 접속 가이드, GHCR 가이드, [인프라 설계](docs/infra-design.md), [런북](docs/runbook.md), [개발 기록](docs/dev-log.md), [라이선스 노트](docs/license-notes.md) |
+| `.github/workflows/` | `arg.yml`(고정 fixture 비교·`arg gate` 보고), `publish-images.yml`(태그·수동 실행에서만 GHCR 게시) |
+
+## 개발 시작
+
+```bash
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements.lock      # macOS/Linux: .venv/bin/python
+.venv/Scripts/python -m pip install --no-deps -e .
+PYTHONUTF8=1 .venv/Scripts/python -m pytest -q                 # PostgreSQL 시험은 ARG_TEST_DATABASE_URL 이 있을 때만 실행(없으면 UNVERIFIED 로 건너뜀)
+cd frontend && npm ci && npm test && npm run build
+```
+
+- 로컬 전체 흐름(컨테이너 단독 실행 + `scripts/e2e.py`)은 [docs/runbook.md](docs/runbook.md)를 따릅니다. 배포 기준은 Kubernetes이며 Docker Compose는 쓰지 않습니다.
+- release 결정은 `pass`·`warn`·`fail`·`not_ready` 네 가지이고 `fail`·`not_ready`는 종료 코드 1입니다. 승인된 데이터셋과 기준값이 없으면 항상 `not_ready`입니다.
+- 비밀값(키·토큰·DB 주소)은 코드·문서·로그에 넣지 않습니다. 규칙은 [SECURITY.md](SECURITY.md), 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)를 보세요.
 
 ## 계획
 

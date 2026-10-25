@@ -1,7 +1,7 @@
 # Runbook (local, v0.1 Preview)
 
 ## Start the full local stack
-The deployment baseline is Kubernetes (local developer-owned cluster, then Zadara K3s); Docker Compose is **not** used. Chart templates are not in this repository yet, so a cluster install is **unverified**.
+The deployment baseline is Kubernetes (local developer-owned cluster, then Zadara K3s); Docker Compose is **not** used. The Helm chart lives in `deploy/helm/arg`, but it has never been installed on a real cluster, so a cluster install is **unverified**.
 
 Developer smoke without a cluster (single containers, not a deployment path):
 ```bash
