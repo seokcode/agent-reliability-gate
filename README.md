@@ -33,7 +33,7 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 
 ## 현재 저장소 상태
 
-계획서의 P1–P8 코드를 구현했고(PR #1로 main에 병합), Docker가 있는 Windows PC 한 대에서 검증했습니다. 지원 단계는 계획서 기준입니다: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **`Validated`는 아직 없습니다.**
+계획서의 P1–P8 코드를 구현했습니다. 지원 단계: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **Helm 차트·평가 Job 은 로컬 k3d + Zadara 단일 노드 K3s 에서 E2E 20/20 으로 `Validated(단일 노드)`** 입니다(멀티 노드·HA·관리형 K8s 는 여전히 미검증). 테스트 결과에는 실행 환경을 병기합니다(#9).
 
 ### 구현 상태
 
@@ -42,16 +42,16 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 | ARG DB (PostgreSQL, Alembic, 테이블 9개) | Preview | 실제 PostgreSQL 18과 17.11(Zadara와 같은 버전)에서 up/down 왕복, 모델↔마이그레이션 차이 없음 확인 |
 | ARG API (RBAC, 승인, 실행, 비교, 결정, override, 감사, 사람 검토 큐) | Preview | pytest 116개(SQLite + PostgreSQL 17/18, Helm 차트 렌더링 시험 포함), `scripts/e2e.py` 20/20(컨테이너로 띄운 API + PostgreSQL 17.11) |
 | 정책 게이트 `arg gate` (pass/warn/fail/not_ready) | Preview | `tests/test_policy.py`. `policies/default.yaml`의 threshold는 **승인 전 기본값** |
-| 평가 실행: Kubernetes Job | Preview | 로컬 k3d 단일 노드에서 API 가 RBAC(arg-api-eval-jobs Role)로 평가 Job 을 실제 생성·스케줄·실행함을 확인. Zadara 등 대상 환경은 미검증 |
+| 평가 실행: Kubernetes Job | Validated(단일 노드) | 로컬 k3d + Zadara 단일 노드 K3s 에서 API 가 RBAC(arg-api-eval-jobs Role)로 평가 Job 을 실제 생성·스케줄·실행함을 확인. 멀티 노드·HA 미검증 |
 | 평가 실행: 로컬 프로세스 | 시험·개발 보조 | 계획서는 Kubernetes Job만 배포 경로로 둔다. LocalExecutor는 시험용이며 기본 실행기는 `noop` |
 | ARG Web (React + Vite PWA, API 모드) | Preview | vitest 15개, 실제 API에 연결해 브라우저에서 수동 확인. 설치 가능성은 재측정하지 않음 |
 | Monitoring (`/metrics`, JSON 로그, OTLP trace) | Preview | 라벨과 비밀값·본문 부재 시험. 실제 OTLP collector는 쓰지 않음 |
 | OCI 이미지(api/eval/web) | Preview | 빌드와 비루트 실행 확인. 취약점 스캔·서명·GHCR 게시는 하지 않음 |
-| Helm 차트 `deploy/helm/arg` (Web/API/마이그레이션 hook/Job RBAC/NetworkPolicy/백업 CronJob/로컬 opt-in PostgreSQL) | Preview | 로컬 k3d 단일 노드에서 `helm install` → migrate-job(alembic) → API/Web Running → `/readyz` database:true → `scripts/e2e.py` 20/20 확인. **로컬 한정**이며 Zadara 등 대상 환경 설치는 여전히 미검증(아래 Zadara 행). 자세한 한계는 [docs/infra-design.md](docs/infra-design.md) |
+| Helm 차트 `deploy/helm/arg` (Web/API/마이그레이션 hook/Job RBAC/NetworkPolicy/백업 CronJob/로컬 opt-in PostgreSQL) | Validated(단일 노드) | **로컬 k3d + Zadara 단일 노드 K3s 양쪽**에서 `helm install` → migrate-job(alembic) → API/Web Running → `/readyz` database:true → `scripts/e2e.py` 20/20 확인. Zadara 는 공개 URL(Ingress) 경유로도 20/20. **단일 노드 한정**(멀티 노드·HA·관리형 K8s 미검증). 한계: [docs/infra-design.md](docs/infra-design.md) |
 | 이미지 게시 워크플로 `publish-images.yml` | **Planned** | 태그·수동 실행에서만 동작, GitHub에서 실행해 본 적 없음 |
 | Zadara 배포, OIDC 로그인, Job 안의 LiteLLM·Langfuse 실제 호출 | **Planned** | 구현·검증 없음 |
 
-자세한 변경 이유는 [docs/log/dev-log.md](docs/log/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), 클라우드 배포는 [provider 가이드](docs/cloud/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [인프라 설계](docs/infra-design.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 High CVE 재검사가 필요합니다(#5).
+자세한 변경 이유는 [docs/log/dev-log.md](docs/log/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), **설치 후 첫 사용은 [docs/getting-started.md](docs/getting-started.md)**, 클라우드 배포는 [provider 가이드](docs/cloud/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [인프라 설계](docs/infra-design.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 High CVE 재검사가 필요합니다(#5).
 
 ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. 평가·게이트웨이·관측에 쓰는 선택형 upstream 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다(#6).
 

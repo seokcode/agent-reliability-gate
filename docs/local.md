@@ -51,6 +51,8 @@ python scripts/e2e.py --api http://127.0.0.1:18000    # 20/20 통과
 # 웹: kubectl port-forward svc/arg-web 8080:8080 → http://127.0.0.1:8080
 ```
 
+설치 후 **처음 뭘 해야 하는지**(토큰 발급·로그인·데이터 시드)는 [getting-started.md](getting-started.md)를 보세요.
+
 ## 로컬 vs 클라우드 차이 요약
 | 항목 | 로컬 | 클라우드(provider) |
 |---|---|---|
