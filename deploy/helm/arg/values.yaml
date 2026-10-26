@@ -37,6 +37,7 @@ api:
     databaseUrl: { name: arg-db, key: url }                    # 필수. arg-app 네임스페이스에 있어야 한다(아래 docs 참고)
     tokensFile:  { name: arg-api-tokens, key: tokens.json }    # 필수. {sha256(token): {subject, platform_admin}}
     metricsToken: { name: "", key: token }                     # 선택. 이름을 주면 /metrics 가 Bearer 를 요구한다
+    otlpHeaders: { name: "", key: headers }                    # 선택. OTLP 수집기 인증 헤더(OTEL_EXPORTER_OTLP_HEADERS, 예: "authorization=Bearer ..."). otlpEndpoint 가 있을 때만 쓰인다
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: "1", memory: 512Mi }
