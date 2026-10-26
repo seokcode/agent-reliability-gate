@@ -67,6 +67,14 @@ def main() -> int:
     down()   # 이전 체험의 잔여물을 먼저 정리한다
     STATE.mkdir(exist_ok=True)
 
+    print("""
+┌─────────────────────────────────────────────────────────────┐
+│  이것은 '체험(demo)'입니다 — 쿠버네티스 배포 검증이 아닙니다.  │
+│  단일 PC 에서 컨테이너로 흐름만 보여 주며, 평가 결과는 미리     │
+│  저장된 예시입니다(모델 호출 없음). 실제 배포는 docs/local.md  │
+│  (로컬 Helm)·docs/cloud/ (클라우드)를 보세요.                  │
+└─────────────────────────────────────────────────────────────┘""")
+
     say("1/6 로그인 토큰과 DB 비밀번호를 새로 만듭니다(이 PC 안에서만 사용)")
     pw = secrets.token_hex(12)
     table, env_lines = {}, []
@@ -120,6 +128,9 @@ def main() -> int:
    - 화면에서 '프로젝트 E2E 데모'의 비교, 실패(fail) 판정, 승인 탭을 볼 수 있습니다.
  API 문서:           http://127.0.0.1:{API_PORT}/docs
  끝내고 싶을 때:     python scripts/try_it.py --down
+
+ ⚠ 이 체험은 K8s/Helm 배포, 실제 모델 품질, 로그인(OIDC)을 검증하지 않습니다.
+   실제 배포: docs/local.md(로컬 Helm) · docs/cloud/(클라우드).
 """)
     return 0 if rc == 0 else 1
 

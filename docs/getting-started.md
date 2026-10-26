@@ -1,0 +1,51 @@
+# 설치 후 첫 사용 (Getting Started)
+
+로컬 Helm 설치([local.md](local.md))를 마쳤다면 아래 순서로 진행합니다. 클라우드 배포는 [cloud/](cloud/README.md), 코드 없이 흐름만 보는 체험은 [demo.md](demo.md)를 보세요.
+
+> **참고:** 웹 UI는 **리뷰/승인 콘솔**입니다. 프로젝트·데이터셋·정책·런을 만드는 관리 UI는 의도적으로 제공하지 않습니다(#20). 이런 리소스는 REST API로 생성합니다.
+
+## 1. 토큰 발급
+
+OIDC는 아직 구현되지 않았고, 토큰을 직접 입력하는 방식입니다(#21에서 개선 예정). 개발용 토큰은 다음으로 생성합니다.
+
+```bash
+python scripts/make_dev_tokens.py
+```
+
+`scripts/secrets/tokens.env`(git 제외)에 아래 값이 기록됩니다.
+
+- `ARG_E2E_TOKEN_ADMIN` (전체 권한)
+- `ARG_E2E_TOKEN_APPROVER` (승인 권한)
+- `ARG_E2E_TOKEN_EVAL` (평가 실행)
+- `ARG_E2E_TOKEN_VIEWER` (읽기 전용)
+
+역할 위계: `viewer < evaluator < approver < admin`. `platform_admin`은 모든 프로젝트의 admin.
+
+## 2. 웹 로그인
+
+<http://127.0.0.1:8080> 을 열고 TOKEN 입력창에 `ARG_E2E_TOKEN_ADMIN=` **뒤의 문자열**을 붙여 넣습니다.
+
+로그인 직후에는 프로젝트 목록이 **비어 있어** 화면이 비어 보입니다. 정상 동작입니다(3단계에서 데이터를 넣으면 채워집니다).
+
+## 3. REST API로 데이터 시드
+
+API 호스트의 `/docs`(OpenAPI)에서 직접 호출하거나 curl을 사용합니다. 인증은 `Authorization: Bearer <토큰>` 헤더입니다.
+
+| 순서 | 엔드포인트 |
+|---|---|
+| 프로젝트 | `POST /v1/projects` |
+| 데이터셋 | `POST /v1/projects/{slug}/datasets` |
+| 정책 | `POST /v1/projects/{slug}/policies` |
+| 런 | `POST /v1/projects/{slug}/runs` |
+
+요청 본문 스키마는 `/docs`에서 확인하세요.
+
+> `arg` CLI(`run`/`convert`/`compare`/`report`/`review`/`gate`/`push-scores`/`publish`)는 **파일 기반**으로 동작하며, API 쪽 프로젝트·데이터셋·정책을 생성하지 않습니다. 로컬 파일 워크플로(실행→비교→게이트)에 쓰입니다.
+
+## 4. 웹에서 확인
+
+페이지를 새로고침하고 프로젝트를 선택하면 비교(comparisons)·결정(decisions)·승인(approvals)·리뷰 큐(review-queue)가 표시됩니다. 데이터셋/정책 승인과 결정 override는 `APPROVER` 토큰으로 로그인해 수행합니다(데이터셋·기준값이 승인되기 전에는 결정이 `not_ready`로 막힘).
+
+## 관련 자료
+- [로컬 배포](local.md) · [클라우드 배포](cloud/README.md) · [체험(배포 아님)](demo.md)
+- [운영 레퍼런스(결정 의미·흔한 실패)](runbook.md)

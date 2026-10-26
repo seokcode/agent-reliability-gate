@@ -40,6 +40,10 @@ deploy/local/.volumes/
 
 # 로컬 compose 비밀값
 scripts/secrets/
+# Google OAuth 토큰·로컬 전용 운영 스크립트 (비밀값/레포 무관)
+scripts/token.json
+scripts/gdrive_*.py
+scripts/gsheet_*.py
 
 # 체험 스크립트 임시 비밀값
 .try_it/
