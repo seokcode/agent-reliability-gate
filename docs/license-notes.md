@@ -9,6 +9,9 @@
 
 ## Apache-2.0 호환성 점검 (#6)
 
+> **인벤토리(자동 생성)**: Python 핀 96개와 npm 519개의 라이선스는 [license-inventory.md](license-inventory.md) 에 있다(`python scripts/license_inventory.py`). 2026-10-26 기준 기계 분류에서 GPL/AGPL/SSPL/비상업은 **0개**, 약한 copyleft(LGPL·MPL) 18개, 불명 0개(CC-BY-4.0 데이터 1개는 저작자 표시 대상). 컨테이너 이미지·선택 구성요소는 범위 밖이므로 위 go/no-go 체크리스트의 나머지 항목은 여전히 열려 있다.
+
+
 **호환성 우려**
 - **LGPL-3.0 (`psycopg`):** 동적 링크로 쓰면 보통 호환되나, 실제 패키징(wheel / 컨테이너 이미지 / vendoring) 기준으로 확인해야 한다.
 - **미검토 의존성:** 아래 확인된 건 97개 Python 핀 중 일부뿐이다. 나머지와 `frontend/package-lock.json` 의 모든 npm 패키지는 미검토다. 거기서 GPL/AGPL/SSPL/비상업 라이선스가 나오면 **블로커**다.
