@@ -11,11 +11,11 @@ ARG는 네 영역으로 구성되는 오픈소스 제품입니다: **ARG Web**, 
 
 로컬 개발과 클라우드 배포는 모두 Kubernetes를 대상으로 합니다. 로컬 Kubernetes 클러스터의 설치·관리는 개발자가 담당하고, ARG 배포물은 기존 클러스터에 같은 OCI 이미지와 Kubernetes 배포 계약을 적용하는 방향입니다. Docker Compose와 Terraform은 배포 기준에서 제외합니다.
 
-목표 배포 흐름은 `source → CI/필수 DeepEval gate → GHCR → Kubernetes`입니다. GHCR을 기본 OCI 이미지 registry로 정하고, Local 개발 cluster와 Zadara K3s에 같은 검증 digest를 배포합니다. AWS의 ECR/EKS와 비슷한 registry→Kubernetes 흐름을 제공하되 AWS 서비스를 필수로 두지 않습니다. 게시 절차는 [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)를 참고하세요.
+목표 배포 흐름은 `source → CI/릴리스 게이트 → 이미지 레지스트리 → Kubernetes`입니다. 레지스트리는 provider 선택 사항이며(Zadara 경로에서는 GHCR, AWS는 ECR, GCP는 Artifact Registry), Local 개발 cluster와 클라우드 K3s/K8s에 같은 검증 digest를 배포합니다. 특정 클라우드 서비스를 필수로 두지 않습니다. 레지스트리 중립 원칙은 [core 런북](docs/runbook.md), provider별 절차는 [provider 가이드](docs/providers/README.md)를 참고하세요.
 
-첫 클라우드 인프라 제공자는 Zadara입니다. 현재 Zadara zCompute의 Ubuntu 22.04 단일 노드에 K3s `v1.35.9+k3s1`와 ARG PostgreSQL 17.11을 배포했습니다. 전용 80 GiB block volume을 K3s `local-path` 저장소로 사용하고, PostgreSQL에는 30 GiB PVC를 연결했습니다. 이는 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. ARG Web/API, 제품 schema/migration, 제품 이미지 정의, `arg gate` release gate의 코드는 이 브랜치에서 구현했습니다(아래 "구현 상태"). Helm chart와 Kubernetes 설치는 아직 없습니다. AWS/GCP는 이후 Kubernetes provider adapter 대상으로 둡니다.
+첫 클라우드 인프라 제공자는 Zadara이며, **단일 노드 K3s에 ARG를 실제 배포하고 E2E 20/20을 검증**했습니다(helm install → `/readyz` database:true → E2E; [providers/zadara.md](docs/providers/zadara.md)). 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. Helm 차트(`deploy/helm/arg`)와 provider 가이드가 저장소에 있습니다. AWS/GCP는 미검증 템플릿([providers/](docs/providers/README.md))으로, 같은 core 런북을 각 클라우드에서 밟으면 됩니다.
 
-운영자 접속용 Zadara bastion은 별도 VM으로 구성했습니다. SSH는 승인된 운영자 `/32`에서 TCP 443만 허용하고, K3s API TCP 6443은 bastion 사설 IP에서만 허용합니다. bastion을 경유한 kubectl 접근과 PostgreSQL port-forward를 확인했습니다. 실제 주소와 로컬 전용 key 위치는 비공개 인프라 현황 시트의 `접속 정보` 탭에서 관리합니다. 절차는 [서버 접속 가이드](docs/server-access.md)와 [DB 접속 가이드](docs/database-access.md)를 참고하세요.
+운영자 접속은 provider별로 다릅니다. Zadara 경로는 별도 bastion VM(SSH TCP 443, 승인된 운영자 `/32`만; K3s API 6443은 bastion 사설 IP에서만)을 거쳐 kubectl·PostgreSQL port-forward를 확인했습니다. 실제 주소와 로컬 전용 key 위치는 비공개 인프라 현황 시트의 `접속 정보` 탭에서 관리합니다. provider별 절차는 [provider 가이드](docs/providers/README.md)를 참고하세요.
 
 ## 데이터와 보안 상태
 
@@ -29,7 +29,7 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 
 ### 개발자 접속 안내
 
-실제 접속 절차와 점검 방법은 [서버 접속 가이드](docs/server-access.md)와 [DB 접속 가이드](docs/database-access.md)에 정리했습니다. 접속 주소와 승인된 자격증명은 내부 인프라 현황 시트의 `접속 정보` 탭에서 관리하고, 공개 Git에는 비밀값을 올리지 않습니다.
+실제 접속 절차와 점검 방법은 provider 가이드([providers/zadara.md](docs/providers/zadara.md))에 정리했습니다. 접속 주소와 승인된 자격증명은 내부 인프라 현황 시트의 `접속 정보` 탭에서 관리하고, 공개 Git에는 비밀값을 올리지 않습니다.
 
 ## 현재 저장소 상태
 
@@ -51,7 +51,9 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 | 이미지 게시 워크플로 `publish-images.yml` | **Planned** | 태그·수동 실행에서만 동작, GitHub에서 실행해 본 적 없음 |
 | Zadara 배포, OIDC 로그인, Job 안의 LiteLLM·Langfuse 실제 호출 | **Planned** | 구현·검증 없음 |
 
-자세한 변경 이유는 [docs/dev-log.md](docs/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [제품 구현 계획](arg-product-impl-plan-1025.md), [서버 접속 가이드](docs/server-access.md), [DB 접속 가이드](docs/database-access.md), [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 linux/amd64 Docker Scout 검사에서 3건의 High CVE가 확인됐고 Debian Trixie에 수정 패키지가 없는 상태였습니다. 제품 공개 전 재검사와 해결 여부 판단이 필요합니다.
+자세한 변경 이유는 [docs/dev-log.md](docs/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), 클라우드 배포는 [provider 가이드](docs/providers/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [제품 구현 계획](arg-product-impl-plan-1025.md)과 [인프라 설계](docs/infra-design.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 High CVE 재검사가 필요합니다(#5).
+
+ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. 평가·게이트웨이·관측에 쓰는 선택형 upstream 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다(#6).
 
 ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. LiteLLM, Langfuse, DeepEval 및 선택형 관측 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다.
 
