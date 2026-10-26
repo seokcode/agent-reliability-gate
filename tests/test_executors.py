@@ -154,3 +154,21 @@ def test_build_and_noop():
         executors.build("docker-swarm")
     n = NoopExecutor()
     assert n.status(n.submit(REQ)) == "unknown"
+
+
+def test_job_gets_the_gateway_url_from_the_api_environment_and_never_a_secret_value(monkeypatch):
+    """#23: API 에만 있던 LITELLM_BASE_URL 이 Job 에 전달되지 않으면 Job 은 로컬 기본값(127.0.0.1:4000)으로 호출해 클러스터에서 연결되지 않는다."""
+    assert "LITELLM_BASE_URL" not in {e["name"] for e in manifest()["spec"]["template"]["spec"]["containers"][0]["env"]}       # 주소가 없으면 넣지 않는다
+    env = {e["name"]: e for e in manifest(gateway_url="http://litellm.gateway.svc:4000")["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["LITELLM_BASE_URL"] == {"name": "LITELLM_BASE_URL", "value": "http://litellm.gateway.svc:4000"}
+    assert "valueFrom" in env["LITELLM_API_KEY"] and "value" not in env["LITELLM_API_KEY"]                                  # 키는 여전히 Secret 참조
+    # KubernetesExecutor.submit 은 자신의 환경변수에서 주소를 읽어 매니페스트에 싣는다
+    monkeypatch.setenv("LITELLM_BASE_URL", "http://gw.example.test:4000")
+    http = FakeK8s({"POST": (201, {})})
+    executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=http).submit(REQ)
+    sent = http.calls[0][2]["spec"]["template"]["spec"]["containers"][0]["env"]
+    assert {"name": "LITELLM_BASE_URL", "value": "http://gw.example.test:4000"} in sent
+    monkeypatch.delenv("LITELLM_BASE_URL")
+    http2 = FakeK8s({"POST": (201, {})})
+    executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=http2).submit(REQ)
+    assert "LITELLM_BASE_URL" not in {e["name"] for e in http2.calls[0][2]["spec"]["template"]["spec"]["containers"][0]["env"]}
