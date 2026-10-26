@@ -26,6 +26,7 @@ Precedence: fail > not_ready > warn > pass. Gate mode is report first; switch a 
 ## Common failures
 - `not_ready`: approve the dataset (by digest) and the policy thresholds in the Web "승인" tab or via the API (approver role, evidence required).
 - Run stuck in `running`: the API reconciles on read — an executor that ended without uploading a result becomes `failed`; past `ARG_RUN_TIMEOUT_SECONDS` it becomes `timed_out`. Use retry to start a new run (the old record is kept).
+- Evaluation Job inputs (#77): the eval image contains `data/ci` (label set `labels.json`, `prompts/`, synthetic cases) at `/opt/arg-data` and the Job's `ARG_DATA_DIR` points there. To change prompts or labels, rebuild the eval image. A dataset's `source_uri` must be an `https://` URL or a path inside the image (for example `/opt/arg-data/ci_failure_cases.jsonl`); its digest is verified before evaluating. Verified on a local k3d cluster (K3s v1.35.9): an API-requested run evaluated 24 cases with a real model and uploaded the result.
 - Evaluation Job cannot reach the API: check `ARG_API_INTERNAL_URL` and the Job token Secret.
 - A required metric (for example `safety`) is missing from a result: the default policy returns `fail` unconditionally; re-run with a runner that emits it.
 

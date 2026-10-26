@@ -23,4 +23,8 @@ CMD ["uvicorn", "arg.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
 FROM base AS eval
 # 읽기 전용 루트 파일시스템에서 쓸 수 있도록 출력 위치를 /tmp 로 둔다(매니페스트의 emptyDir 마운트).
 ENV ARG_OUT_DIR=/tmp/arg-out HOME=/tmp
+# 평가 입력(라벨 집합 labels.json, 프롬프트 prompts/, 합성 케이스)을 이미지에 포함한다(#77). 클러스터 Job 은 이 경로를 ARG_DATA_DIR 로 쓴다.
+# 프롬프트·라벨을 바꾸려면 이미지를 다시 빌드한다(프롬프트 레지스트리 #57 이 생기면 API 가 전달하는 방식으로 대체). 외부 데이터(data/external, data/real*)는 .dockerignore 로 제외된다.
+COPY --chown=10001:10001 data/ci /opt/arg-data
+ENV ARG_DATA_DIR=/opt/arg-data
 ENTRYPOINT ["python", "-m", "arg.job_entry"]
