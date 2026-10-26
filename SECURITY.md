@@ -18,5 +18,14 @@ Open a private security advisory on this GitHub repository (Security tab). Do no
 ## Known gaps
 - Authentication is a token-hash file (and an opt-in dev token). OIDC is not implemented.
 - No rate limiting, and no TLS termination in this repository (TLS belongs to the ingress).
-- Container images are not scanned, signed or SBOM-attested; base images are pinned by tag, not digest.
+- Container images: the publish workflow (`.github/workflows/publish-images.yml`) now scans each
+  published digest with Trivy (fails on fixable HIGH/CRITICAL), signs it with cosign keyless, and
+  attaches a syft SPDX SBOM attestation. App base images are `python:3.12-slim` and
+  `nginxinc/nginx-unprivileged:alpine`. **UNVERIFIED**: the workflow has not been run on GitHub yet,
+  so no signed/attested digest exists and the scan gate's real output is unconfirmed. Base images are
+  still pinned by tag, not digest.
+- PostgreSQL backup image (`backup.image`, `postgres:17`) previously showed 3 fixable HIGH CVEs with
+  no fixed packages in Debian Trixie. Re-check before public release: run
+  `trivy image --severity HIGH,CRITICAL --ignore-unfixed postgres:17`; if still unfixed, either pin a
+  digest with a documented justification or switch to an image with fixes. Tracked in issue #5.
 - Downloaded datasets are treated as untrusted input, but no sandbox beyond the evaluation Job settings exists.
