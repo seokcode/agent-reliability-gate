@@ -24,8 +24,13 @@ Open a private security advisory on this GitHub repository (Security tab). Do no
   `nginxinc/nginx-unprivileged:alpine`. **UNVERIFIED**: the workflow has not been run on GitHub yet,
   so no signed/attested digest exists and the scan gate's real output is unconfirmed. Base images are
   still pinned by tag, not digest.
-- PostgreSQL backup image (`backup.image`, `postgres:17`) previously showed 3 fixable HIGH CVEs with
-  no fixed packages in Debian Trixie. Re-check before public release: run
-  `trivy image --severity HIGH,CRITICAL --ignore-unfixed postgres:17`; if still unfixed, either pin a
-  digest with a documented justification or switch to an image with fixes. Tracked in issue #5.
+- PostgreSQL backup image (`backup.image`, `postgres:17`): Trivy re-check (trivy 0.76, `--severity HIGH,CRITICAL
+  --ignore-unfixed`) on 2026-10 found 26 fixable HIGH/CRITICAL, **all in `/usr/local/bin/gosu`'s Go `stdlib`**
+  (1 CRITICAL CVE-2025-68121 + 25 HIGH; net/http, crypto/tls, mime, encoding/xml, etc.). PostgreSQL server
+  binaries themselves show no stdlib CVEs. gosu is a tiny setuid-drop helper used only by the entrypoint to step
+  down root→postgres; it is not a network server, so the HTTP/TLS/MIME CVEs are not reachable in this use.
+  Risk is low (transitive, unreachable), not "no fix available". Remediation options: (a) pin a postgres image
+  whose gosu is rebuilt with current Go, (b) drop gosu in favour of the image's `--user`/`su-exec` path, or
+  (c) accept with this documented justification. The publish workflow's Trivy gate (`--ignore-unfixed`,
+  HIGH/CRITICAL) covers the app images; the postgres backup image is third-party and tracked here. Issue #5.
 - Downloaded datasets are treated as untrusted input, but no sandbox beyond the evaluation Job settings exists.
