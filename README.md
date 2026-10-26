@@ -11,11 +11,11 @@ ARG는 네 영역으로 구성되는 오픈소스 제품입니다: **ARG Web**, 
 
 로컬 개발과 클라우드 배포는 모두 Kubernetes를 대상으로 합니다. 로컬 Kubernetes 클러스터의 설치·관리는 개발자가 담당하고, ARG 배포물은 기존 클러스터에 같은 OCI 이미지와 Kubernetes 배포 계약을 적용하는 방향입니다. Docker Compose와 Terraform은 배포 기준에서 제외합니다.
 
-목표 배포 흐름은 `source → CI/릴리스 게이트 → 이미지 레지스트리 → Kubernetes`입니다. 레지스트리는 provider 선택 사항이며(Zadara 경로에서는 GHCR, AWS는 ECR, GCP는 Artifact Registry), Local 개발 cluster와 클라우드 K3s/K8s에 같은 검증 digest를 배포합니다. 특정 클라우드 서비스를 필수로 두지 않습니다. 레지스트리 중립 원칙은 [core 런북](docs/runbook.md), provider별 절차는 [provider 가이드](docs/providers/README.md)를 참고하세요.
+목표 배포 흐름은 `source → CI/릴리스 게이트 → 이미지 레지스트리 → Kubernetes`입니다. 레지스트리는 provider 선택 사항이며(Zadara 경로에서는 GHCR, AWS는 ECR, GCP는 Artifact Registry), Local 개발 cluster와 클라우드 K3s/K8s에 같은 검증 digest를 배포합니다. 특정 클라우드 서비스를 필수로 두지 않습니다. 레지스트리 중립 원칙은 [core 런북](docs/runbook.md), provider별 절차는 [provider 가이드](docs/cloud/README.md)를 참고하세요.
 
-첫 클라우드 인프라 제공자는 Zadara이며, **단일 노드 K3s에 ARG를 실제 배포하고 E2E 20/20을 검증**했습니다(helm install → `/readyz` database:true → E2E; [providers/zadara.md](docs/providers/zadara.md)). 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. Helm 차트(`deploy/helm/arg`)와 provider 가이드가 저장소에 있습니다. AWS/GCP는 미검증 템플릿([providers/](docs/providers/README.md))으로, 같은 core 런북을 각 클라우드에서 밟으면 됩니다.
+첫 클라우드 인프라 제공자는 Zadara이며, **단일 노드 K3s에 ARG를 실제 배포하고 E2E 20/20을 검증**했습니다(helm install → `/readyz` database:true → E2E; [providers/zadara.md](docs/cloud/zadara.md)). 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. Helm 차트(`deploy/helm/arg`)와 provider 가이드가 저장소에 있습니다. AWS/GCP는 미검증 템플릿([providers/](docs/cloud/README.md))으로, 같은 core 런북을 각 클라우드에서 밟으면 됩니다.
 
-운영자 접속은 provider별로 다릅니다. Zadara 경로는 별도 bastion VM(SSH TCP 443, 승인된 운영자 `/32`만; K3s API 6443은 bastion 사설 IP에서만)을 거쳐 kubectl·PostgreSQL port-forward를 확인했습니다. 실제 주소와 로컬 전용 key 위치는 비공개 인프라 현황 시트의 `접속 정보` 탭에서 관리합니다. provider별 절차는 [provider 가이드](docs/providers/README.md)를 참고하세요.
+운영자 접속은 provider별로 다릅니다. Zadara 경로는 별도 bastion VM(SSH TCP 443, 승인된 운영자 `/32`만; K3s API 6443은 bastion 사설 IP에서만)을 거쳐 kubectl·PostgreSQL port-forward를 확인했습니다. 실제 주소와 로컬 전용 key 위치는 비공개 인프라 현황 시트의 `접속 정보` 탭에서 관리합니다. provider별 절차는 [provider 가이드](docs/cloud/README.md)를 참고하세요.
 
 ## 데이터와 보안 상태
 
@@ -29,7 +29,7 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 
 ### 개발자 접속 안내
 
-실제 접속 절차와 점검 방법은 provider 가이드([providers/zadara.md](docs/providers/zadara.md))에 정리했습니다. 접속 주소와 승인된 자격증명은 내부 인프라 현황 시트의 `접속 정보` 탭에서 관리하고, 공개 Git에는 비밀값을 올리지 않습니다.
+실제 접속 절차와 점검 방법은 provider 가이드([providers/zadara.md](docs/cloud/zadara.md))에 정리했습니다. 접속 주소와 승인된 자격증명은 내부 인프라 현황 시트의 `접속 정보` 탭에서 관리하고, 공개 Git에는 비밀값을 올리지 않습니다.
 
 ## 현재 저장소 상태
 
@@ -51,7 +51,7 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 | 이미지 게시 워크플로 `publish-images.yml` | **Planned** | 태그·수동 실행에서만 동작, GitHub에서 실행해 본 적 없음 |
 | Zadara 배포, OIDC 로그인, Job 안의 LiteLLM·Langfuse 실제 호출 | **Planned** | 구현·검증 없음 |
 
-자세한 변경 이유는 [docs/dev-log.md](docs/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), 클라우드 배포는 [provider 가이드](docs/providers/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [제품 구현 계획](arg-product-impl-plan-1025.md)과 [인프라 설계](docs/infra-design.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 High CVE 재검사가 필요합니다(#5).
+자세한 변경 이유는 [docs/log/dev-log.md](docs/log/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), 클라우드 배포는 [provider 가이드](docs/cloud/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [인프라 설계](docs/infra-design.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 High CVE 재검사가 필요합니다(#5).
 
 ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. 평가·게이트웨이·관측에 쓰는 선택형 upstream 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다(#6).
 
@@ -70,12 +70,12 @@ ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니�
 | `deploy/db/`, `deploy/monitoring/` | DB 백업·복구 확인 스크립트, scrape/OTLP 예시 |
 | `scripts/` | `try_it.py`(한 줄 체험), `e2e.py`(실행 중인 API에 대한 20단계 E2E), `make_dev_tokens.py`(개발용 토큰) |
 | `tests/` | pytest (`tests/api`, `tests/db`, Helm 차트, import 경계 등) |
-| `docs/` | 접속 가이드, GHCR 가이드, [인프라 설계](docs/infra-design.md), [런북](docs/runbook.md), [개발 기록](docs/dev-log.md), [라이선스 노트](docs/license-notes.md) |
+| `docs/` | 접속 가이드, GHCR 가이드, [인프라 설계](docs/infra-design.md), [런북](docs/runbook.md), [개발 기록](docs/log/dev-log.md), [라이선스 노트](docs/license-notes.md) |
 | `.github/workflows/` | `arg.yml`(고정 fixture 비교·`arg gate` 보고), `publish-images.yml`(태그·수동 실행에서만 GHCR 게시) |
 
 ## 직접 실행해 보기 (코드를 몰라도 됩니다)
 
-Docker 와 Python 3 만 있으면 `python scripts/try_it.py` 한 줄로 ARG 를 내 PC 에 띄우고, 승인 전 차단·회귀 차단·예외 승인 흐름을 20단계로 자동 점검하고 화면에서 볼 수 있습니다. 안내: [docs/try-it.md](docs/try-it.md). (체험용이며 Kubernetes 배포 검증이 아닙니다.)
+Docker 와 Python 3 만 있으면 `python scripts/try_it.py` 한 줄로 ARG 를 내 PC 에 띄우고, 승인 전 차단·회귀 차단·예외 승인 흐름을 20단계로 자동 점검하고 화면에서 볼 수 있습니다. 안내: [docs/demo.md](docs/demo.md). (체험용이며 Kubernetes 배포 검증이 아닙니다.)
 
 ## 개발 시작
 
@@ -91,6 +91,6 @@ cd frontend && npm ci && npm test && npm run build
 - release 결정은 `pass`·`warn`·`fail`·`not_ready` 네 가지이고 `fail`·`not_ready`는 종료 코드 1입니다. 승인된 데이터셋과 기준값이 없으면 항상 `not_ready`입니다.
 - 비밀값(키·토큰·DB 주소)은 코드·문서·로그에 넣지 않습니다. 규칙은 [SECURITY.md](SECURITY.md), 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)를 보세요.
 
-## 계획
+## 계획과 설계
 
-[ARG 제품 구현 계획](arg-product-impl-plan-1025.md)에서 기능 경계, Kubernetes 배포 순서, 검증 기준과 현재 인프라 상태를 확인할 수 있습니다.
+기능 경계·검증 기준·현재 인프라 상태는 [인프라 설계](docs/infra-design.md)와 [배포 가이드](docs/cloud/README.md)에서 확인할 수 있습니다.

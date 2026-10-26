@@ -2,9 +2,9 @@
 
 > **상태: ✅ 검증 완료.** 로컬 k3d/OrbStack 단일 노드에 `helm install`로 ARG를 배포하고 `/readyz`(database:true)·E2E 20/20을 확인했다. **로컬이 ARG의 기본(local-first) 배포 대상이며, 클라우드 provider는 같은 절차를 각 환경에서 밟는 것이다.**
 
-이 문서는 개발자 소유 로컬 Kubernetes(k3d, kind, minikube, OrbStack 등)에 ARG를 배포하는 방법이다. 코드를 몰라도 되는 **체험**은 배포가 아니라 [try-it.md](../try-it.md)를 보라 — 그건 단일 컨테이너 데모다. 이 문서는 실제 Helm 배포 경로의 로컬 버전이다.
+이 문서는 개발자 소유 로컬 Kubernetes(k3d, kind, minikube, OrbStack 등)에 ARG를 배포하는 방법이다. 코드를 몰라도 되는 **체험**은 배포가 아니라 [demo.md](demo.md)를 보라 — 그건 단일 컨테이너 데모다. 이 문서는 실제 Helm 배포 경로의 로컬 버전이다.
 
-공통 절차는 [core 런북](../runbook.md)을 따른다. 이 문서는 **로컬에서만 다른 점**만 적는다.
+공통 절차는 [core 런북](runbook.md)을 따른다. 이 문서는 **로컬에서만 다른 점**만 적는다.
 
 ## 1. 클러스터
 - k3d(권장, K3s 기반) / kind / minikube / OrbStack Kubernetes 중 하나. 단일 노드로 충분.
@@ -61,5 +61,22 @@ python scripts/e2e.py --api http://127.0.0.1:18000    # 20/20 통과
 | NetworkPolicy | 보통 off(로컬 CNI 한계) | on(`kubeApiCidr` 등 실제 값 주입) |
 | 네트워크 접근 | 직접 / port-forward | bastion·방화벽·egress 고려 |
 
+## 클러스터 없이 빠른 확인 (개발자 smoke, 선택)
+
+k3d 등 클러스터를 띄우기 전에, 단일 컨테이너로 API를 빠르게 확인할 수 있다(배포 경로가 아니라 개발자 smoke다 — 비개발자 체험은 [demo.md](demo.md)).
+
+```bash
+python scripts/make_dev_tokens.py   # scripts/secrets/tokens.{json,env} (git 제외)
+docker run -d --name arg-pg --network <net> -e POSTGRES_USER=arg -e POSTGRES_DB=arg -e POSTGRES_PASSWORD=<pw> postgres:17
+docker build -f deploy/docker/Dockerfile --target api -t arg-api:dev .
+docker run --rm --network <net> -e ARG_DATABASE_URL=postgresql+psycopg://arg:<pw>@arg-pg:5432/arg arg-api:dev alembic upgrade head
+docker run -d --network <net> -p 127.0.0.1:18000:8000 \
+  -e ARG_DATABASE_URL=... -e ARG_API_TOKENS_FILE=/run/secrets/tokens.json \
+  -v <abs path>/scripts/secrets/tokens.json:/run/secrets/tokens.json:ro \
+  --read-only --tmpfs /tmp --cap-drop ALL arg-api:dev
+set -a; . scripts/secrets/tokens.env; set +a; python scripts/e2e.py --api http://127.0.0.1:18000
+```
+PostgreSQL 17은 Zadara에서 도는 버전(17.11)과 맞춘 것이다.
+
 ## 관련 자료
-- [core 런북](../runbook.md), [인프라 설계](../infra-design.md), [provider 개요](README.md), [체험(배포 아님)](../try-it.md)
+- [core 런북](runbook.md), [인프라 설계](infra-design.md), [클라우드 배포 개요](cloud/README.md), [체험(배포 아님)](demo.md)

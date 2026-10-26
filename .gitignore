@@ -43,3 +43,6 @@ scripts/secrets/
 
 # 체험 스크립트 임시 비밀값
 .try_it/
+
+# 내부 개발 계획서 (오픈소스에 불필요 — 추적 중단은 git rm --cached 로 처리)
+arg-product-impl-plan-1025.md
