@@ -124,3 +124,22 @@ def test_local_values_render_with_tags_and_without_netpol():
     ds = [d for d in yaml.safe_load_all(out.stdout) if d]
     assert not any(d["kind"] == "NetworkPolicy" for d in ds)
     assert next(s for n, s in pod_specs(ds) if n == "arg-api")["containers"][0]["image"] == "arg-api:dev"
+
+
+def test_install_fails_when_kube_api_cidr_missing_with_k8s_executor():
+    # zadara 값은 netpol on + executor k8s 이고 kubeApiCidr 가 비어 있다.
+    # 가드가 없으면 Job 생성용 egress 가 조용히 누락된 채 설치된다(#8).
+    out = render(*DIGESTS, values="values-zadara.yaml")
+    assert out.returncode != 0 and "kubeApiCidr" in out.stderr
+
+
+def test_install_fails_when_db_pod_labels_empty():
+    out = render(*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32",
+                 "--set", "networkPolicy.dbPodLabels=null", values="values-zadara.yaml")
+    assert out.returncode != 0 and "dbPodLabels" in out.stderr
+
+
+def test_guards_do_not_affect_local_without_netpol():
+    # 로컬은 netpol off 라 kubeApiCidr/dbPodLabels 가 비어도 설치가 막히지 않는다.
+    out = render(values="values-local.yaml")
+    assert out.returncode == 0, out.stderr

@@ -3,8 +3,12 @@ api:
   executor: k8s
 networkPolicy:
   dbNamespace: arg-data
-  dbPodLabels: { app.kubernetes.io/name: arg-postgres }   # 확인 필요: 인프라가 만든 arg-postgres 파드의 실제 라벨
-  kubeApiCidr: ""                                          # 설치 시 --set networkPolicy.kubeApiCidr=<K3s node private IP>/32
+  # DB egress 를 이 라벨의 파드로만 제한한다. 인프라가 만든 arg-postgres 파드의 실제 라벨과 반드시 일치시킨다.
+  # 비우면 설치가 실패한다(arg.validateNetworkPolicy 가드, #8). 기본값이 실제와 다르면 --set 으로 교정한다.
+  dbPodLabels: { app.kubernetes.io/name: arg-postgres }
+  # executor=k8s 면 필수. 비운 채 두면 설치가 실패한다. 설치 시 K3s 노드 private IP/32 를 주입한다:
+  #   --set networkPolicy.kubeApiCidr=<K3s node private IP>/32
+  kubeApiCidr: ""
 backup:
   enabled: true
   persistence: { enabled: true, size: 5Gi, storageClass: local-path }
