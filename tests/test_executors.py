@@ -52,9 +52,8 @@ def test_job_injects_model_key_as_secret_ref_with_documented_name():
     assert "value" not in key
     ref = key["valueFrom"]["secretKeyRef"]
     assert ref["name"] == "arg-eval-model-key" and ref["key"] == "key"
-    # KNOWN LIMITATION(#10): optional=True 라 Secret 이 없어도 Job 은 뜨고 모델 호출 시 401.
-    # fail-fast(optional=False) 전환은 클러스터 E2E 가 필요해 #4/#8 후속으로 이연한다.
-    assert ref["optional"] is True
+    # #73: optional=False — Secret 이 없으면 Pod 가 CreateContainerConfigError 로 즉시 실패한다(예전 KNOWN LIMITATION 해소, k3d 실측).
+    assert ref["optional"] is False
 
 
 def test_job_omits_model_key_when_model_secret_disabled():
@@ -172,3 +171,73 @@ def test_job_gets_the_gateway_url_from_the_api_environment_and_never_a_secret_va
     http2 = FakeK8s({"POST": (201, {})})
     executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=http2).submit(REQ)
     assert "LITELLM_BASE_URL" not in {e["name"] for e in http2.calls[0][2]["spec"]["template"]["spec"]["containers"][0]["env"]}
+
+
+# ---- #73: 모델 키 Secret fail-fast ----------------------------------------------------------------------------
+
+def _key_env(m):
+    return next(e for e in m["spec"]["template"]["spec"]["containers"][0]["env"] if e["name"] == "LITELLM_API_KEY")
+
+
+def test_model_key_secret_is_required_not_optional_and_can_be_renamed_or_omitted():
+    ref = _key_env(manifest())["valueFrom"]["secretKeyRef"]
+    assert ref == {"name": "arg-eval-model-key", "key": "key", "optional": False}               # 없으면 Pod 가 즉시 실패
+    ref2 = _key_env(manifest(model_secret=("my-key", "token")))["valueFrom"]["secretKeyRef"]
+    assert ref2["name"] == "my-key" and ref2["key"] == "token" and ref2["optional"] is False
+    names = {e["name"] for e in manifest(model_secret=None)["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert "LITELLM_API_KEY" not in names                                                        # 인증 없는 게이트웨이
+
+
+def test_model_secret_settings_come_from_environment(monkeypatch):
+    monkeypatch.delenv("ARG_EVAL_MODEL_SECRET", raising=False)
+    monkeypatch.delenv("ARG_EVAL_MODEL_SECRET_KEY", raising=False)
+    assert executors._model_secret_from_env() == ("arg-eval-model-key", "key")
+    monkeypatch.setenv("ARG_EVAL_MODEL_SECRET", "team-key")
+    monkeypatch.setenv("ARG_EVAL_MODEL_SECRET_KEY", "api")
+    assert executors._model_secret_from_env() == ("team-key", "api")
+    monkeypatch.setenv("ARG_EVAL_MODEL_SECRET", "")
+    assert executors._model_secret_from_env() is None
+
+
+class PodReplies:
+    """Job 조회와 Pod 목록 조회를 구분해 답하는 가짜 Kubernetes API."""
+    def __init__(self, job_status=None, pods=None):
+        self.job_status, self.pods, self.calls = job_status or {}, pods or [], []
+
+    def __call__(self, method, url, body):
+        self.calls.append((method, url))
+        if method == "DELETE":
+            return 200, {}
+        if "/pods?" in url:
+            return 200, {"items": self.pods}
+        return 200, {"status": self.job_status}
+
+
+def _waiting(reason, message):
+    return {"status": {"containerStatuses": [{"state": {"waiting": {"reason": reason, "message": message}}}]}}
+
+
+def test_missing_secret_is_detected_cancelled_and_reported_with_its_reason():
+    http = PodReplies(pods=[_waiting("CreateContainerConfigError", 'secret "arg-eval-model-key" not found')])
+    ex = executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=http)
+    assert ex.status("arg-eval-x") == "failed"                                                    # 시간 초과를 기다리지 않는다
+    assert ex.problem("arg-eval-x") == 'CreateContainerConfigError: secret "arg-eval-model-key" not found'
+    assert any(m == "DELETE" for m, _ in http.calls)                                              # 남은 Job 을 치운다
+    assert ex.problem("other-job") is None
+
+
+def test_transient_or_healthy_pods_are_not_treated_as_failed():
+    for pods in ([], [_waiting("ContainerCreating", "")], [_waiting("ImagePullBackOff", "x")], [{"status": {}}]):
+        http = PodReplies(pods=pods)
+        ex = executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=http)
+        assert ex.status("j") == "running" and ex.problem("j") is None
+        assert not any(m == "DELETE" for m, _ in http.calls)
+
+
+def test_pod_lookup_errors_never_break_status():
+    def broken(method, url, body):
+        if "/pods?" in url:
+            raise RuntimeError("boom")
+        return 200, {"status": {}}
+    assert executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=broken).status("j") == "running"
+    assert executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=lambda m, u, b: (403, {})).status("j") == "running"

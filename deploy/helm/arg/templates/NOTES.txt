@@ -4,7 +4,7 @@ ARG {{ .Chart.AppVersion }} 를 네임스페이스 {{ .Release.Namespace }} 에 
   1. Secret {{ .Values.api.secrets.databaseUrl.name }} (키 {{ .Values.api.secrets.databaseUrl.key }}) — ARG PostgreSQL 연결 문자열. 인프라의 arg-data/arg-db-credentials 는 다른 네임스페이스라 직접 참조할 수 없으므로 {{ .Release.Namespace }} 로 복사하는 절차가 필요합니다.
   2. Secret {{ .Values.api.secrets.tokensFile.name }} (키 {{ .Values.api.secrets.tokensFile.key }}) — sha256 해시 토큰 표.
   3. 네임스페이스 {{ .Values.evalJob.namespace }} 와 그 안의 Secret {{ .Values.evalJob.jobTokenSecret.name }} (키 {{ .Values.evalJob.jobTokenSecret.key }}).
-  4. (모델 평가 시 필수) 네임스페이스 {{ .Values.evalJob.namespace }} 안의 Secret arg-eval-model-key (키 key) — 평가 Job 이 모델 게이트웨이(LiteLLM) 를 호출할 API 키. 이 이름은 현재 평가 Job 생성 코드(arg/executors.py)에 고정돼 있어 차트 값으로 바꿀 수 없습니다. 만들지 않으면 Job 은 뜨지만 모델 호출에서 401 로 실패합니다.
+  4. (모델 평가 시 필수) 네임스페이스 {{ .Values.evalJob.namespace }} 안의 Secret {{ .Values.evalJob.modelKeySecret.name | default "(키 없이 실행하도록 설정됨)" }} (키 {{ .Values.evalJob.modelKeySecret.key }}) — 평가 Job 이 모델 게이트웨이(LiteLLM) 를 호출할 API 키. 이름·키는 evalJob.modelKeySecret 로 바꿀 수 있습니다. 만들지 않으면 평가 Job 의 Pod 가 CreateContainerConfigError 로 즉시 실패하고 실행(run)의 오류에 사유가 표시됩니다.
 
 확인:
   kubectl -n {{ .Release.Namespace }} rollout status deploy/arg-api

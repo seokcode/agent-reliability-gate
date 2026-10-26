@@ -55,6 +55,10 @@ spec:
               value: "http://arg-api.{{ .Release.Namespace }}.svc:8000"
             - name: ARG_EVAL_SERVICE_ACCOUNT
               value: {{ .Values.evalJob.serviceAccount | quote }}
+            - name: ARG_EVAL_MODEL_SECRET
+              value: {{ .Values.evalJob.modelKeySecret.name | quote }}
+            - name: ARG_EVAL_MODEL_SECRET_KEY
+              value: {{ .Values.evalJob.modelKeySecret.key | quote }}
             {{- if eq .Values.api.executor "k8s" }}
             - name: ARG_EVAL_IMAGE
               value: {{ include "arg.image" (dict "img" .Values.image.eval "root" .) | quote }}

@@ -65,3 +65,13 @@ def test_succeeded_run_is_not_reconciled_and_cannot_retry(api, project, executor
     executor.state = "failed"
     assert get(api, run["id"])["status"] == "succeeded"
     assert api.post(f"/v1/projects/p1/runs/{run['id']}/retry", headers=hdr("alice")).status_code == 409
+
+
+def test_run_error_shows_why_the_executor_could_not_start_the_job(api, project, executor):
+    """#73: 실행기가 시작 실패 사유(예: 모델 키 Secret 없음)를 알면 run 의 error 에 그 사유가 나온다."""
+    executor.problem = lambda job: 'CreateContainerConfigError: secret "arg-eval-model-key" not found'
+    ds = make_dataset(api)
+    run = submit(api, ds)
+    executor.state = "failed"
+    after = get(api, run["id"])
+    assert after["status"] == "failed" and "시작하지 못했다" in after["error"] and "arg-eval-model-key" in after["error"]

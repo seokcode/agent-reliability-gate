@@ -95,7 +95,9 @@ def test_eval_rbac_is_minimal_and_job_cannot_reach_db():
     ds = docs()
     roles = [d for d in ds if d["kind"] == "Role"]
     assert len(roles) == 1 and roles[0]["metadata"]["namespace"] == "arg-eval"
-    assert roles[0]["rules"] == [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["create", "get", "list", "delete"]}]
+    assert roles[0]["rules"] == [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["create", "get", "list", "delete"]},
+                                 {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "list"]}]       # pods 는 읽기 전용(시작 실패 사유 표시용, #73)
+    assert not any("secrets" in r["resources"] for r in roles[0]["rules"])                                      # Secret 은 읽을 수 없다
     assert not any(d["kind"] in ("ClusterRole", "ClusterRoleBinding") for d in ds)           # 클러스터 전역 권한 없음
     eval_np = next(d for d in ds if d["kind"] == "NetworkPolicy" and d["metadata"].get("namespace") == "arg-eval")
     assert "5432" not in json.dumps(eval_np)
@@ -254,3 +256,14 @@ def test_local_postgres_policy_is_absent_without_local_postgres_or_without_netpo
     assert not any(d["metadata"].get("name") == "arg-postgres-local" for d in prod)
     local = render(values="values-local.yaml")                                          # localPostgres 켜짐 + netpol 꺼짐
     assert "arg-postgres-local" not in local.stdout
+
+
+def test_model_key_secret_name_is_configurable_and_reaches_the_api_environment():
+    api = next(sp for n, sp in pod_specs(docs()) if n == "arg-api")["containers"][0]
+    env = {e["name"]: e.get("value") for e in api["env"]}
+    assert env["ARG_EVAL_MODEL_SECRET"] == "arg-eval-model-key" and env["ARG_EVAL_MODEL_SECRET_KEY"] == "key"       # 기본값
+    custom = next(sp for n, sp in pod_specs(docs("--set", "evalJob.modelKeySecret.name=my-key", "--set", "evalJob.modelKeySecret.key=token")) if n == "arg-api")["containers"][0]
+    env = {e["name"]: e.get("value") for e in custom["env"]}
+    assert env["ARG_EVAL_MODEL_SECRET"] == "my-key" and env["ARG_EVAL_MODEL_SECRET_KEY"] == "token"
+    none = next(sp for n, sp in pod_specs(docs("--set", "evalJob.modelKeySecret.name=")) if n == "arg-api")["containers"][0]
+    assert {e["name"]: e.get("value") for e in none["env"]}["ARG_EVAL_MODEL_SECRET"] == ""                       # 빈 이름 = 키 없이 실행

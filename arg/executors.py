@@ -91,11 +91,11 @@ def build_job_manifest(req: RunRequest, *, image: str, namespace: str = "arg-eva
         # 모델 게이트웨이 주소(비밀 아님). 이것이 없으면 Job 은 arg.common 의 로컬 기본값(127.0.0.1:4000)으로 호출해 클러스터에서는 연결되지 않는다(#23).
         env.append({"name": "LITELLM_BASE_URL", "value": gateway_url})
     if model_secret:
-        # 모델 게이트웨이(LiteLLM) 호출 키. optional=True 라 Secret 이 없어도 Job 은 뜨고 모델 호출 시점에 401 로 실패한다.
-        # 운영자는 eval 네임스페이스에 이 Secret(기본 이름 arg-eval-model-key)을 만들어야 한다(NOTES.txt·deploy/helm/README.md 체크리스트).
-        # KNOWN LIMITATION(#10): optional→False(없으면 Job 즉시 실패)로 바꾸는 fail-fast 와 submit() 에서 이름 설정화는
-        # 런타임 동작 변경이라 클러스터 E2E 가 필요해 #4/#8 후속으로 이연한다.
-        env.append({"name": "LITELLM_API_KEY", "valueFrom": {"secretKeyRef": {"name": model_secret[0], "key": model_secret[1], "optional": True}}})
+        # 모델 게이트웨이(LiteLLM) 호출 키. optional=False 라 Secret 이 없으면 Pod 가 CreateContainerConfigError 로 즉시 실패한다(#73).
+        # 예전에는 optional=True 라 Job 이 뜬 뒤 모델 호출 시점에 401 로 늦게 실패해 원인을 알기 어려웠다.
+        # 이름·키는 ARG_EVAL_MODEL_SECRET / ARG_EVAL_MODEL_SECRET_KEY 로 정한다(기본 arg-eval-model-key / key).
+        # 인증이 필요 없는 게이트웨이라면 이름을 빈 문자열로 주어 키 없이 실행한다(model_secret=None).
+        env.append({"name": "LITELLM_API_KEY", "valueFrom": {"secretKeyRef": {"name": model_secret[0], "key": model_secret[1], "optional": False}}})
     pod_spec = {
         "restartPolicy": "Never",
         "automountServiceAccountToken": False,         # Job 은 클러스터 API 를 쓰지 않는다
@@ -150,6 +150,8 @@ class KubernetesExecutor:
         self.service_account = service_account or os.environ.get("ARG_EVAL_SERVICE_ACCOUNT") or None
         self._http = http or _in_cluster_http
         self._base = base
+        self.model_secret = _model_secret_from_env()
+        self._problems: dict[str, str] = {}
 
     def _jobs(self) -> str:
         return f"{self._base}/apis/batch/v1/namespaces/{self.namespace}/jobs"
@@ -157,7 +159,7 @@ class KubernetesExecutor:
     def submit(self, req: RunRequest) -> str:
         manifest = build_job_manifest(req, image=self.image, namespace=self.namespace, api_url=self.api_url,
                                       service_account=self.service_account, timeout_seconds=self.timeout_seconds,
-                                      gateway_url=os.environ.get("LITELLM_BASE_URL") or None)
+                                      gateway_url=os.environ.get("LITELLM_BASE_URL") or None, model_secret=self.model_secret)
         code, body = self._http("POST", self._jobs(), manifest)
         if code not in (200, 201):
             raise RuntimeError(f"Job 생성 실패: HTTP {code} {str(body.get('message', ''))[:200]}")
@@ -176,7 +178,41 @@ class KubernetesExecutor:
             return "succeeded"
         if st.get("failed"):
             return "failed"
+        reason = self._find_problem(job_name)
+        if reason:                          # 설정 오류로 Pod 가 시작하지 못하면 시간 초과를 기다리지 않고 바로 실패 처리한다(#73)
+            self._problems[job_name] = reason       # Job 을 지우면 Pod 도 사라지므로 사유를 먼저 기억해 둔다
+            self.cancel(job_name)
+            return "failed"
         return "running"
+
+    def problem(self, job_name: str) -> str | None:
+        """시작하지 못한 사유(status() 가 감지해 기억한 것). 없으면 None."""
+        return self._problems.get(job_name)
+
+    def _find_problem(self, job_name: str) -> str | None:
+        """Job 의 Pod 가 설정 오류(Secret/ConfigMap 없음 등)로 시작하지 못하면 사유 문자열, 아니면 None. 비밀값은 읽지 않는다.
+        kubelet 이 주는 사유·메시지(예: 'secret "arg-eval-model-key" not found')만 쓰고 200자로 자른다."""
+        try:
+            code, body = self._http("GET", f"{self._base}/api/v1/namespaces/{self.namespace}/pods?labelSelector=job-name%3D{job_name}", None)
+        except Exception:
+            return None
+        if code != 200:
+            return None
+        for pod in (body or {}).get("items", []):
+            for cs in (pod.get("status") or {}).get("containerStatuses", []) or []:
+                w = (cs.get("state") or {}).get("waiting") or {}
+                if w.get("reason") in CONFIG_ERRORS:
+                    return f"{w['reason']}: {str(w.get('message', ''))[:200]}"
+        return None
+
+
+CONFIG_ERRORS = ("CreateContainerConfigError", "InvalidImageName")
+
+
+def _model_secret_from_env() -> tuple[str, str] | None:
+    """ARG_EVAL_MODEL_SECRET(이름, 기본 arg-eval-model-key; 빈 문자열이면 키 없이 실행)과 ARG_EVAL_MODEL_SECRET_KEY(기본 key)."""
+    name = os.environ.get("ARG_EVAL_MODEL_SECRET", "arg-eval-model-key")
+    return (name, os.environ.get("ARG_EVAL_MODEL_SECRET_KEY", "key") or "key") if name else None
 
 
 def build(name: str) -> Executor:

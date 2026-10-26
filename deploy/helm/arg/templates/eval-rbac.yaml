@@ -18,7 +18,10 @@ metadata:
 rules:
   - apiGroups: ["batch"]
     resources: ["jobs"]
-    verbs: ["create", "get", "list", "delete"]     # 그 외 리소스·동사 없음(secrets 읽기 불가)
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]      # 읽기 전용: Pod 가 시작하지 못한 사유(예: 모델 키 Secret 없음)를 run 오류로 보여 주려고(#73). 그 외 리소스·동사 없음(secrets 읽기 불가)
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
