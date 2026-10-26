@@ -82,11 +82,14 @@ def build_job_manifest(req: RunRequest, *, image: str, namespace: str = "arg-eva
                        token_secret: tuple[str, str] = ("arg-eval-job-token", "token"),
                        model_secret: tuple[str, str] | None = ("arg-eval-model-key", "key"),
                        service_account: str | None = None, timeout_seconds: int = 3600,
-                       cpu_limit: str = "1", memory_limit: str = "1Gi") -> dict:
+                       cpu_limit: str = "1", memory_limit: str = "1Gi", gateway_url: str | None = None) -> dict:
     """일회성 평가 Job 매니페스트(순수 함수). 비밀값은 Secret 참조로만 들어가며 매니페스트에 값이 없다."""
     name = _dns_label(f"arg-eval-{req.run_id[:8]}-{req.run_id[-4:]}")
     env = [{"name": k, "value": v} for k, v in _job_env(req, api_url, None, {"ARG_OUT_DIR": "/work/out", "ARG_DATA_DIR": "/work/data"}).items()]
     env.append({"name": "ARG_API_TOKEN", "valueFrom": {"secretKeyRef": {"name": token_secret[0], "key": token_secret[1]}}})
+    if gateway_url:
+        # 모델 게이트웨이 주소(비밀 아님). 이것이 없으면 Job 은 arg.common 의 로컬 기본값(127.0.0.1:4000)으로 호출해 클러스터에서는 연결되지 않는다(#23).
+        env.append({"name": "LITELLM_BASE_URL", "value": gateway_url})
     if model_secret:
         # 모델 게이트웨이(LiteLLM) 호출 키. optional=True 라 Secret 이 없어도 Job 은 뜨고 모델 호출 시점에 401 로 실패한다.
         # 운영자는 eval 네임스페이스에 이 Secret(기본 이름 arg-eval-model-key)을 만들어야 한다(NOTES.txt·deploy/helm/README.md 체크리스트).
@@ -153,7 +156,8 @@ class KubernetesExecutor:
 
     def submit(self, req: RunRequest) -> str:
         manifest = build_job_manifest(req, image=self.image, namespace=self.namespace, api_url=self.api_url,
-                                      service_account=self.service_account, timeout_seconds=self.timeout_seconds)
+                                      service_account=self.service_account, timeout_seconds=self.timeout_seconds,
+                                      gateway_url=os.environ.get("LITELLM_BASE_URL") or None)
         code, body = self._http("POST", self._jobs(), manifest)
         if code not in (200, 201):
             raise RuntimeError(f"Job 생성 실패: HTTP {code} {str(body.get('message', ''))[:200]}")

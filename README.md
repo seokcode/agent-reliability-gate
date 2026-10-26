@@ -70,7 +70,7 @@ ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니�
 | `deploy/db/`, `deploy/monitoring/` | DB 백업·복구 확인 스크립트, scrape/OTLP 예시 |
 | `scripts/` | `try_it.py`(한 줄 체험), `e2e.py`(실행 중인 API에 대한 20단계 E2E), `make_dev_tokens.py`(개발용 토큰) |
 | `tests/` | pytest (`tests/api`, `tests/db`, Helm 차트, import 경계 등) |
-| `docs/` | 접속 가이드, GHCR 가이드, [인프라 설계](docs/infra-design.md), [런북](docs/runbook.md), [외부 DB 연결](docs/external-db.md), [모니터링·OTLP 연동](docs/monitoring.md), [지표→결정 매핑](docs/metrics-decision-map.md), [개발 기록](docs/log/dev-log.md), [라이선스 노트](docs/license-notes.md) |
+| `docs/` | 접속 가이드, GHCR 가이드, [인프라 설계](docs/infra-design.md), [런북](docs/runbook.md), [외부 DB 연결](docs/external-db.md), [모니터링·OTLP 연동](docs/monitoring.md), [지표→결정 매핑](docs/metrics-decision-map.md), [모델 게이트웨이](docs/model-gateway.md), [개발 기록](docs/log/dev-log.md), [라이선스 노트](docs/license-notes.md) |
 | `.github/workflows/` | `arg.yml`(고정 fixture 비교·`arg gate` 보고), `publish-images.yml`(태그·수동 실행에서만 GHCR 게시) |
 
 ## 직접 실행해 보기 (코드를 몰라도 됩니다)
