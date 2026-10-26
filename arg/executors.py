@@ -82,10 +82,12 @@ def build_job_manifest(req: RunRequest, *, image: str, namespace: str = "arg-eva
                        token_secret: tuple[str, str] = ("arg-eval-job-token", "token"),
                        model_secret: tuple[str, str] | None = ("arg-eval-model-key", "key"),
                        service_account: str | None = None, timeout_seconds: int = 3600,
-                       cpu_limit: str = "1", memory_limit: str = "1Gi", gateway_url: str | None = None) -> dict:
-    """일회성 평가 Job 매니페스트(순수 함수). 비밀값은 Secret 참조로만 들어가며 매니페스트에 값이 없다."""
+                       cpu_limit: str = "1", memory_limit: str = "1Gi", gateway_url: str | None = None,
+                       data_dir: str = "/opt/arg-data") -> dict:
+    """일회성 평가 Job 매니페스트(순수 함수). 비밀값은 Secret 참조로만 들어가며 매니페스트에 값이 없다.
+    data_dir: 평가 입력(labels.json·prompts/)이 있는 경로. eval 이미지가 /opt/arg-data 에 포함한다(#77). 예전 기본값 /work/data 는 빈 emptyDir 이라 모든 평가가 실패했다."""
     name = _dns_label(f"arg-eval-{req.run_id[:8]}-{req.run_id[-4:]}")
-    env = [{"name": k, "value": v} for k, v in _job_env(req, api_url, None, {"ARG_OUT_DIR": "/work/out", "ARG_DATA_DIR": "/work/data"}).items()]
+    env = [{"name": k, "value": v} for k, v in _job_env(req, api_url, None, {"ARG_OUT_DIR": "/work/out", "ARG_DATA_DIR": data_dir}).items()]
     env.append({"name": "ARG_API_TOKEN", "valueFrom": {"secretKeyRef": {"name": token_secret[0], "key": token_secret[1]}}})
     if gateway_url:
         # 모델 게이트웨이 주소(비밀 아님). 이것이 없으면 Job 은 arg.common 의 로컬 기본값(127.0.0.1:4000)으로 호출해 클러스터에서는 연결되지 않는다(#23).
