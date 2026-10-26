@@ -1,13 +1,29 @@
 # Zadara 단일 노드 K3s(개발·검증, 비HA) 값. 실제 주소·IP·digest 는 여기에 쓰지 않고 설치 시 --set 또는 별도 비공개 values 로 넣는다.
+#
+# 이 실험 배포의 전제:
+# - 단일 노드 K3s(비HA). 'infra owns the DB' 를 단일 노드에서 흉내 내기 위해 localPostgres 를 켜고
+#   릴리스 네임스페이스를 arg-data 로 두어 networkPolicy.dbNamespace 와 일치시킨다(실제 외부 DB 로 바꾸면 localPostgres=false).
+# - 이미지는 노드 containerd 에 미리 import 된 로컬 빌드(ghcr.io/seokcode/arg-*:zadara). GHCR push 스코프가 없어
+#   digest 고정 대신 allowTag=true + tag 로 쓴다. 레지스트리 pull 은 하지 않는다(pullPolicy=IfNotPresent).
+localPostgres:
+  enabled: true
+image:
+  allowTag: true
+  pullPolicy: IfNotPresent
+  # 노드 containerd 에 미리 import 한 로컬 빌드(레지스트리 접두사 없음 → CRI 가 docker.io/library/* 로 정규화).
+  # 레지스트리 pull 이 전혀 발생하지 않으므로 계정명/벤더에 종속되지 않는다(멀티클라우드 중립).
+  # 멀티아키(amd64+arm64) 는 레지스트리 push 경로(CI/런북)의 책임이고, 이 레지스트리-없는 단일 노드 실험은 노드 arch 에 맞춘 단일 플랫폼을 import 한다.
+  api:  { repository: arg-api,  tag: zadara }
+  web:  { repository: arg-web,  tag: zadara }
+  eval: { repository: arg-eval-runner, tag: zadara }
 api:
   executor: k8s
 networkPolicy:
+  enabled: false   # 1단계: 앱 기동 검증 후 2단계에서 켠다(아래 주석 참고)
   dbNamespace: arg-data
-  # DB egress 를 이 라벨의 파드로만 제한한다. 인프라가 만든 arg-postgres 파드의 실제 라벨과 반드시 일치시킨다.
-  # 비우면 설치가 실패한다(arg.validateNetworkPolicy 가드, #8). 기본값이 실제와 다르면 --set 으로 교정한다.
   dbPodLabels: { app.kubernetes.io/name: arg-postgres }
-  # executor=k8s 면 필수. 비운 채 두면 설치가 실패한다. 설치 시 K3s 노드 private IP/32 를 주입한다:
-  #   --set networkPolicy.kubeApiCidr=<K3s node private IP>/32
+  # 2단계에서 networkPolicy.enabled=true 로 켤 때 함께 준다:
+  #   --set networkPolicy.kubeApiCidr=10.241.0.172/32   (K3s 노드 private IP/32)
   kubeApiCidr: ""
 backup:
   enabled: true

@@ -42,3 +42,24 @@
 - **백업·복구**: 차트의 백업 CronJob·복구 리허설 스크립트를 PostgreSQL 17 컨테이너에서 실행해 백업 → 임시 DB 복원 → 행 수 일치 확인.
 - **이미지 게시**: `Makefile`(release-gate)과 `publish-images.yml`. 태그·수동 실행에서만 동작.
 - **하지 못한 것**: Drive 의 PNG·drawio·xlsx 파일은 도구가 base64 로만 내려줘 디스크에 저장하지 못했다(시트는 텍스트로 읽어 설계에 반영, 그림은 기존 사본 사용). Bastion 개인키 파일(`arg-bastion-operator-*`)은 자격증명이라 내려받지 않았다 — 필요하면 사람이 직접 받아 `.arg/zadara/` 에 둔다. 따라서 Zadara 접속과 실제 `helm install` 은 하지 못했다.
+
+## Zadara 실제 배포·검증 완료 (2026-10-26)
+
+이전까지 **미확인**이던 "Zadara 접속과 실제 `helm install`"을 완료했다. 단일 노드 K3s에 ARG를 배포하고 E2E 20/20을 확인했다. 상세 절차와 함정은 [providers/zadara.md](providers/zadara.md).
+
+### 한 일
+- 새 SSH keypair 생성 → zCompute `ImportKeyPair` → `RunInstances`로 새 K3s 노드(amd64, z2.large, EIP) 생성. 20 GiB 추가 볼륨을 `/var/lib/rancher`에 마운트.
+- bastion ProxyJump 터널로 로컬 kubectl 접근. K3s v1.36.5 설치(Traefik=L7 Ingress, ALB 불필요).
+- 로컬 빌드 이미지를 노드 containerd에 직접 import(레지스트리 없이). `localPostgres.enabled=true` + 릴리스 네임스페이스 `arg-data`로 helm install.
+- `/healthz` ok, `/readyz` database:true, `scripts/e2e.py` 20/20 통과.
+
+### 부딪혀 고친 것 (런북 함정으로 기록)
+- **bastion SG egress 화이트리스트**: bastion 아웃바운드가 기존 노드 IP로만 열려 있어 새 노드 접근이 전부 timeout(SYN-SENT, SYN-ACK 없음)이었다. 노드 문제가 아니라 bastion egress 규칙이 원인. 인바운드 SG만 보면 함정.
+- **아키텍처 불일치(#37)**: macOS(arm64) 빌드 이미지를 amd64 노드가 받자 CRI가 조용히 무시하고 레지스트리 pull(403)로 폴백했다. `ctr images list`엔 보이나 `crictl images`엔 안 보임. `docker buildx --platform linux/amd64` + `ctr import --platform`으로 해결.
+- **egress/EIP**: VPC에 IGW가 있어도 노드 egress엔 EIP 필요. k3s SG의 외부 DNS(53) 차단으로 이름 해석 실패.
+
+### 이 작업으로 연 이슈
+- #36 docs 멀티클라우드 재편(core + providers/{zadara,aws,gcp}), #37 멀티아키 정책, #38 레지스트리-없는 배포 스크립트, #39 GHCR `write:packages` 스코프, #40 SG 80/443 하드닝, #41 재배포 자동화.
+
+### 아직 아닌 것
+- 멀티 노드·HA·관리형 K8s(EKS/GKE) 미검증. 재배포는 아직 수동(#41). GHCR push 경로는 스코프 부재로 미동작(#39), 그래서 이번엔 노드 직접 import를 썼다.

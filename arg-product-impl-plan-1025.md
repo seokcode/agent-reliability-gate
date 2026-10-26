@@ -114,7 +114,7 @@ Zadara native built-in `gp2` Volume Type 설정은 encryption 활성 상태를 �
 ### P7. OCI 이미지·Kubernetes 배포 계약 (1일)
 - Web/API/eval-job OCI 이미지를 비루트 사용자와 고정 dependency로 빌드하고 ARG PostgreSQL chart/manifests를 제공한다. 로컬과 클라우드의 유일한 workload 배포 기준은 Kubernetes다.
 - 개발자가 준비한 로컬 Kubernetes와 Zadara K3s에 동일 digest의 ARG 이미지·DB·health checks를 Helm/chart 또는 고정 manifest 계약으로 설치한다. 이후 단일 install 명령을 제공하되 기존 cluster, registry 접근, target network/quota 준비를 자동으로 가정하지 않는다. ARG DB는 Kubernetes PVC를 사용하는 기본 구성이다.
-- 배포 흐름은 `GHCR → Kubernetes cluster`다. image tag로 빌드·게시하더라도 배포 manifest에는 검증한 immutable digest를 기록한다. 게시 예시는 [GHCR 이미지 게시 가이드](docs/ghcr-publishing.md)에 둔다.
+- 배포 흐름은 `레지스트리 → Kubernetes cluster`다. image tag로 빌드·게시하더라도 배포 manifest에는 검증한 immutable digest를 기록한다. 레지스트리 중립 원칙은 [core 런북](docs/runbook.md), provider별 게시 절차는 [provider 가이드](docs/providers/README.md)에 둔다.
 - Terraform은 사용하지 않는다. 현재 Zadara K3s와 PostgreSQL 인프라 baseline은 zCompute API 및 Kubernetes API로 배포했다. ARG 앱 image/chart가 없어 Web/API와 제품 workload는 아직 설치하지 않았다. cluster 생성 자동화는 별도 후속 작업이며 필요 시 zCompute AWS-compatible API를 직접 client/CLI로 호출한다. AWS CLI는 그 API의 client일 뿐 AWS 계정·리소스를 뜻하지 않는다.
 - 현재 Zadara K3s는 1-node 개발·검증용 비HA baseline이다. site·project·zone·CIDR·quota는 target에서 확인하고 공통 기본값으로 고정하지 않는다. native `gp2` Volume Type은 encryption 활성 상태를 보고하지만 provider key custody/customer key control은 미확인이다. PostgreSQL은 `local-path` PVC에 저장되고 backup/restore와 HA는 검증이 필요하다.
 - 앱 차트 계약: image/tag, namespace, ARG_DATABASE_URL Secret, LiteLLM/Langfuse 선택 adapter endpoint, OTLP 설정, readiness, Eval Job 권한·resource limits, ingress는 사용자가 명시적으로 선택할 때만 켠다.

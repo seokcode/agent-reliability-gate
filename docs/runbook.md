@@ -1,7 +1,20 @@
-# Runbook (local, v0.1 Preview)
+# Runbook (core, provider-무관)
+
+> 이 문서는 **어느 클라우드에서나 동일한** 배포 절차의 뼈대다. 클라우드별로 다른 점(인스턴스 생성, 네트워크, 레지스트리 선택, L7 진입점)은 [providers/](providers/README.md)에서 다룬다. Zadara는 실제 배포·E2E 검증을 마쳤다([providers/zadara.md](providers/zadara.md)).
+
+## 이미지 준비 (레지스트리 중립 원칙)
+
+ARG는 특정 레지스트리에 묶이지 않는다. GHCR·ECR·Artifact Registry 중 무엇을 쓰든, 또는 레지스트리 없이 노드 containerd에 직접 import하든, 다음 원칙은 동일하다:
+
+- **배포는 불변 digest로.** `latest`를 릴리스 식별자로 쓰지 않는다. 사람이 읽을 태그(`sha-<commit>`)는 탐색용으로만.
+- **멀티아키.** 게시 이미지는 `linux/amd64,linux/arm64`로 빌드해 어느 노드 arch든 맞는 변형을 받게 한다(#37). 로컬 개발 기본은 워크스테이션 네이티브 arch(Apple Silicon = arm64).
+- **플랫폼 일치.** 레지스트리 없이 노드에 import할 때는 노드 arch에 맞춰 빌드하고 `--platform`을 명시한다. arch가 어긋나면 CRI가 조용히 무시하고 pull로 폴백한다(함정, [zadara.md](providers/zadara.md) 참고).
+- **토큰 안전.** 레지스트리 자격증명은 로컬 secret manager나 추적 안 되는 환경변수에만. Git·shell history·명령 리터럴·공유 문서에 넣지 않는다.
+
+레지스트리별 구체 명령(GHCR push/pull, ECR, Artifact Registry)은 해당 [provider 가이드](providers/README.md)에 있다.
 
 ## Start the full local stack
-The deployment baseline is Kubernetes (local developer-owned cluster, then Zadara K3s); Docker Compose is **not** used. The Helm chart lives in `deploy/helm/arg`, but it has never been installed on a real cluster, so a cluster install is **unverified**.
+The deployment baseline is Kubernetes (local developer-owned cluster, then a cloud K3s/K8s); Docker Compose is **not** used. The Helm chart lives in `deploy/helm/arg`. A real-cluster install has been **verified on Zadara zCompute** (single-node K3s, `/readyz` database:true, E2E 20/20 — see [providers/zadara.md](providers/zadara.md)). Other providers (AWS, GCP) are **unverified templates** until someone runs them.
 
 Developer smoke without a cluster (single containers, not a deployment path):
 ```bash

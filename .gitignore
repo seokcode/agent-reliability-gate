@@ -7,6 +7,20 @@
 kubeconfig*
 *.dump
 *.sql.gz
+# SSH / 인증 키 (어떤 클라우드든 레포에 넣지 않는다)
+*.pem
+*_rsa
+*_ed25519
+id_ed25519*
+id_rsa*
+# 시크릿 값이 포함된 helm values (중립 values만 커밋)
+*-secret.yaml
+values-*-secret.yaml
+# IaC 상태/캐시 (멀티클라우드 provisioning 산출물)
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
 # 파이썬
 .venv/
 __pycache__/
