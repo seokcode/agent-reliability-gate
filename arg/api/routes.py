@@ -7,6 +7,7 @@ import datetime as dt
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -17,9 +18,10 @@ from ..db.models import (AuditLog, Comparison, Dataset, Decision, EvaluationRun,
                          ReleaseDecision, Role, RunRef, RunStatus)
 from ..executor import RunRequest
 from . import audit
+from .auth import _ensure_aware
 from .deps import Ctx, get_db, get_principal, project_access
 from .results import slim
-from .schemas import (ApprovalIn, ComparisonIn, DatasetIn, DecisionIn, MemberIn, OverrideIn, PolicyIn, ProjectIn,
+from .schemas import (ApiKeyIn, ApprovalIn, ComparisonIn, DatasetIn, DecisionIn, MemberIn, OverrideIn, PolicyIn, ProjectIn,
                       ReviewIn, RunIn, RunResultIn)
 
 router = APIRouter(prefix="/v1")
@@ -501,3 +503,67 @@ def list_audit(limit: int = 100, offset: int = 0, ctx: Ctx = Depends(project_acc
     q = select(AuditLog).where(AuditLog.project_id == ctx.project.id).order_by(AuditLog.created_at.desc(), AuditLog.id).limit(min(limit, 500)).offset(offset)
     return [{"id": str(a.id), "at": _iso(a.created_at), "actor": a.actor, "action": a.action, "target_type": a.target_type,
              "target_id": a.target_id, "detail": a.detail} for a in ctx.db.scalars(q)]
+
+
+# ----------------------------------------------------------------------------- API 키 수명주기 (#60)
+# 프로젝트 경계가 아니라 호출자(principal) 기준. 권한 상승 방지(opus 리뷰):
+#  - 비관리자는 자기 subject 키만 발급, scope 는 허용목록, DB 키는 platform_admin 미부여.
+#  - 폐기는 소유자·관리자만, 타인 키는 404(존재 은폐).
+def _apikey_out(k) -> dict:
+    """마스킹 표현. token_hash 는 절대 싣지 않는다."""
+    return {"id": str(k.id), "subject": k.subject, "masked": f"arg_…{k.display_suffix}", "scope": k.scope,
+            "created_by": k.created_by, "created_at": _iso(k.created_at), "last_used_at": _iso(k.last_used_at),
+            "expires_at": _iso(k.expires_at), "revoked_at": _iso(k.revoked_at),
+            "active": k.revoked_at is None and (k.expires_at is None or _ensure_aware(k.expires_at) > _now())}
+
+
+@router.post("/keys", tags=["keys"], status_code=201)
+def create_key(body: ApiKeyIn, request: Request, principal=Depends(get_principal), db: Session = Depends(get_db)):
+    from ..db.models import ApiKey
+    from .auth import ALLOWED_KEY_SCOPES, generate_token
+
+    # DB 키로 인증한 요청은 새 키를 발급할 수 없다(폐기 우회 방지, opus 리뷰). 파일/세션 주체만 발급 가능.
+    if principal.via_db_key:
+        raise HTTPException(403, "API 키로 인증된 요청은 새 키를 발급할 수 없습니다. 토큰 파일 또는 세션 인증을 사용하세요.")
+    if body.scope not in ALLOWED_KEY_SCOPES:
+        raise HTTPException(422, f"scope 는 {ALLOWED_KEY_SCOPES} 중 하나여야 한다")
+    # subject 결정: 비관리자는 자기 자신만. 관리자만 타 subject 발급 가능.
+    subject = body.subject or principal.subject
+    if subject != principal.subject and not principal.platform_admin:
+        raise HTTPException(403, "다른 주체의 키는 관리자만 발급할 수 있다")
+
+    token, token_hash, suffix = generate_token()
+    expires_at = _now() + dt.timedelta(days=body.expires_in_days) if body.expires_in_days else None
+    key = ApiKey(subject=subject, token_hash=token_hash, display_suffix=suffix, scope=body.scope,
+                 created_by=principal.subject, expires_at=expires_at)
+    db.add(key)
+    db.flush()
+    audit.record(db, principal.subject, "apikey.create", "api_key", key.id, detail={"name": body.name, "subject": subject})
+    db.commit()
+    # 전체 토큰은 여기서 1회만 노출. Cache-Control: no-store 로 중간 캐시 금지.
+    out = _apikey_out(key) | {"token": token, "warning": "이 토큰은 지금 한 번만 표시됩니다. 안전한 곳에 보관하세요."}
+    return JSONResponse(out, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/keys", tags=["keys"])
+def list_keys(principal=Depends(get_principal), db: Session = Depends(get_db)):
+    from ..db.models import ApiKey
+    # 자기 키만. 관리자는 전체.
+    q = select(ApiKey).order_by(ApiKey.created_at.desc(), ApiKey.id)
+    if not principal.platform_admin:
+        q = q.where(ApiKey.subject == principal.subject)
+    return [_apikey_out(k) for k in db.scalars(q)]
+
+
+@router.post("/keys/{key_id}/revoke", tags=["keys"])
+def revoke_key(key_id: str, principal=Depends(get_principal), db: Session = Depends(get_db)):
+    from ..db.models import ApiKey
+    key = db.get(ApiKey, _uuid(key_id, "key_id"))
+    # 소유자·관리자만. 그 외에는 존재를 숨기려 404.
+    if key is None or (key.subject != principal.subject and not principal.platform_admin):
+        raise HTTPException(404, "키를 찾을 수 없다")
+    if key.revoked_at is None:   # 멱등
+        key.revoked_at = _now()
+        audit.record(db, principal.subject, "apikey.revoke", "api_key", key.id)
+        db.commit()
+    return _apikey_out(key)

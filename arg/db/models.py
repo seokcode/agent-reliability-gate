@@ -149,6 +149,27 @@ class Account(Stamped, Base):
     user: Mapped[User] = relationship(back_populates="accounts")
 
 
+class ApiKey(Stamped, Base):
+    """발급·만료·폐기·사용추적이 가능한 API 키(#60). 토큰 자체가 아니라 sha256(또는 pepper HMAC) 해시만 저장한다.
+
+    기존 파일 기반 토큰(TokenFileBackend)과 **공존**한다(ChainAuthBackend). 보안 원칙(opus 리뷰 반영):
+    - 전체 토큰은 생성 응답에서 1회만 노출, 저장은 해시만. token_hash 는 응답·로그에 절대 싣지 않는다.
+    - DB 키는 `platform_admin` 을 부여하지 않는다(관리자 승격은 파일/명시 scope 로만).
+    - 조회는 revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now) 를 한 쿼리로 — not found/revoked/expired 를
+      구분해 흘리지 않는다.
+    벤치마킹(스키마만, 런타임 의존 없음): Langfuse `ApiKey`, LiteLLM `LiteLLM_VerificationToken`.
+    """
+    __tablename__ = "api_keys"
+    subject: Mapped[str] = mapped_column(String(200), index=True)        # 이 키가 인증하는 주체(= Principal.subject)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)   # sha256 hex(또는 pepper HMAC-sha256)
+    display_suffix: Mapped[str] = mapped_column(String(8))               # 마스킹 표시용 끝 4자(비밀 아님)
+    scope: Mapped[str] = mapped_column(String(40), default="project")    # 허용목록으로 검증
+    created_by: Mapped[str] = mapped_column(String(200))
+    last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ScoreConfig(Stamped, Base):
     """점수 스키마 정의(#55). 사람 검토·judge 점수가 숫자/범주/불리언 중 무엇이고 어떤 범위·허용값인지 규정한다.
 
@@ -255,6 +276,6 @@ class AuditLog(Stamped, Base):
     detail: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
 
 
-EXPECTED_TABLES = {"projects", "workspaces", "members", "users", "sessions", "accounts",
+EXPECTED_TABLES = {"projects", "workspaces", "members", "users", "sessions", "accounts", "api_keys",
                    "score_configs", "datasets", "policies", "evaluation_runs",
                    "comparisons", "release_decisions", "audit_log"}
