@@ -46,6 +46,8 @@ API 호스트의 `/docs`(OpenAPI)에서 직접 호출하거나 curl을 사용합
 
 페이지를 새로고침하고 프로젝트를 선택하면 비교(comparisons)·결정(decisions)·승인(approvals)·리뷰 큐(review-queue)가 표시됩니다. 데이터셋/정책 승인과 결정 override는 `APPROVER` 토큰으로 로그인해 수행합니다(데이터셋·기준값이 승인되기 전에는 결정이 `not_ready`로 막힘).
 
+> **대시보드 탭**: 프로젝트의 최근 실행 상태, release 결정 분포·통과율·추이, 자주 위반된 규칙, 예외 승인 건수를 한눈에 봅니다(`GET /v1/projects/{slug}/decisions` 와 실행 목록 API 만 사용). 서버 지표(CPU·지연 등)는 보여 주지 않으며 그것은 `/metrics` 를 수집하는 관측 스택의 몫입니다([모니터링](monitoring.md)).
+
 ## 관련 자료
 - [로컬 배포](local.md) · [클라우드 배포](cloud/README.md) · [체험(배포 아님)](demo.md)
 - [운영 레퍼런스(결정 의미·흔한 실패)](runbook.md)

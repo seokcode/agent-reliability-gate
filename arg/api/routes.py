@@ -431,6 +431,15 @@ def list_decisions(comparison_id: str, ctx: Ctx = Depends(project_access(Role.vi
     return [decision_out(d) for d in ctx.db.scalars(select(ReleaseDecision).where(ReleaseDecision.comparison_id == c.id).order_by(ReleaseDecision.created_at.desc()))]
 
 
+@router.get("/projects/{slug}/decisions", tags=["decisions"])
+def list_project_decisions(limit: int = 100, ctx: Ctx = Depends(project_access(Role.viewer))):
+    """프로젝트의 최근 release 결정 목록(읽기 전용, 최신순). 대시보드가 비교마다 결정을 따로 불러오지 않게 한다(#15).
+    프로젝트 경계는 비교(Comparison.project_id)로 건다. 응답에 비교 결과 본문은 싣지 않는다."""
+    q = (select(ReleaseDecision).join(Comparison, Comparison.id == ReleaseDecision.comparison_id)
+         .where(Comparison.project_id == ctx.project.id).order_by(ReleaseDecision.created_at.desc()).limit(max(1, min(limit, 500))))
+    return [decision_out(d) for d in ctx.db.scalars(q)]
+
+
 def _overridable(d: ReleaseDecision) -> bool:
     """승인 부재(not_ready)·비교 불가·형식 오류·필수 지표 누락은 override 할 수 없다. 승인된 threshold 위반(fail/warn)만 가능하다."""
     if d.decision not in (Decision.fail, Decision.warn):

@@ -58,6 +58,7 @@ export const api = {
   comparisons: (s: string) => call<ComparisonRow[]>('GET', `${p(s)}/comparisons`),
   comparison: (s: string, id: string) => call<{ id: string; result: Comparison }>('GET', `${p(s)}/comparisons/${id}`),
   decisions: (s: string, cid: string) => call<DecisionRow[]>('GET', `${p(s)}/comparisons/${cid}/decisions`),
+  projectDecisions: (s: string, limit = 100) => call<DecisionRow[]>('GET', `${p(s)}/decisions?limit=${limit}`),
   decide: (s: string, cid: string, policyId: string) => call<DecisionCreated>('POST', `${p(s)}/comparisons/${cid}/decision`, { policy_id: policyId }),
   override: (s: string, did: string, reason: string) => call<DecisionRow>('POST', `${p(s)}/decisions/${did}/override`, { reason }),
   reviewQueue: (s: string, runId: string) => call<ReviewQueue>('GET', `${p(s)}/runs/${runId}/review-queue`),

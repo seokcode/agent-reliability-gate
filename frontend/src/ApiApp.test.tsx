@@ -133,7 +133,56 @@ describe('빈 상태 안내(#20)', () => {
 
   it('데이터가 있으면 빈 상태 안내를 내지 않는다', async () => {
     render(<ApiApp />)                           // 기본 mock: 비교 1건, 데이터셋 1건 — 비교 탭은 데이터가 있어 안내가 없다
-    await waitFor(() => expect(screen.getByText('비교와 release 결정')).toBeInTheDocument())
+    await screen.findByLabelText('비교 선택')                                   // 비교 목록이 실제로 로드된 뒤에 확인한다
     expect(screen.queryByText(/비교 기록이 없습니다/)).not.toBeInTheDocument()
+  })
+})
+
+describe('대시보드(#15)', () => {
+  const decision = (id: string, d: string, extra: object = {}) => ({ id, comparison_id: 'c', decision: d, effective_decision: d, reasons: [], overridden_by: null, override_reason: null, created_at: '', ...extra })
+  const stub = (decisions: unknown[], runs: unknown[]) => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const path = new URL(url, 'http://api.test').pathname
+    const body = path === '/v1/projects' ? [{ id: 'p', slug: 'p1', name: '프로젝트 1' }]
+      : path === '/v1/projects/p1' ? { id: 'p', slug: 'p1', name: '프로젝트 1', my_role: 'viewer' }
+      : path === '/v1/projects/p1/decisions' ? decisions : path === '/v1/projects/p1/runs' ? runs : []
+    return { ok: true, status: 200, json: async () => body }
+  }))
+
+  it('결정·실행을 요약해 통과율·예외 승인·위반 규칙을 보여 준다', async () => {
+    stub([
+      decision('1', 'fail', { reasons: [{ rule: 'metric.correctness', enforced: true, message: 'x' }] }),
+      decision('2', 'pass', { decision: 'fail', overridden_by: 'carol' }),
+      decision('3', 'warn'),
+      decision('4', 'not_ready', { reasons: [{ rule: 'approval.dataset', enforced: true }] }),
+    ], [{ id: 'r1', ref: 'head', model: 'm', prompt_id: 'p', status: 'succeeded', error: null, started_at: null, finished_at: null }])
+    render(<ApiApp />)
+    await userEvent.click(await screen.findByRole('tab', { name: '대시보드' }))
+    await waitFor(() => expect(screen.getByTestId('pass-rate')).toHaveTextContent('50%'))       // (pass 1 + warn 1) / 4
+    expect(screen.getByTestId('overridden')).toHaveTextContent('1건')
+    expect(screen.getByText('metric.correctness')).toBeInTheDocument()
+    expect(screen.getByText('approval.dataset')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /최근 결정 4건/ })).toBeInTheDocument()
+    expect(screen.getByText(/서버 지표\(CPU·지연 등\)는 여기서 보여 주지 않습니다/)).toBeInTheDocument()   // 범위 밖임을 화면에 밝힌다
+  })
+
+  it('결정이 없으면 0% 가 아니라 — 와 안내를 보여 준다', async () => {
+    stub([], [])
+    render(<ApiApp />)
+    await userEvent.click(await screen.findByRole('tab', { name: '대시보드' }))
+    await waitFor(() => expect(screen.getByTestId('pass-rate')).toHaveTextContent('—'))
+    expect(screen.getByText('아직 결정이 없습니다', { selector: 'p' })).toBeInTheDocument()
+    expect(screen.getByText(/강제된 위반이 없습니다/)).toBeInTheDocument()
+  })
+
+  it('API 오류를 알려 준다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url, 'http://api.test').pathname
+      if (path === '/v1/projects') return { ok: true, status: 200, json: async () => [{ id: 'p', slug: 'p1', name: 'P' }] }
+      if (path === '/v1/projects/p1/decisions') return { ok: false, status: 500, json: async () => ({ detail: '서버 오류' }) }
+      return { ok: true, status: 200, json: async () => (path === '/v1/projects/p1' ? { id: 'p', slug: 'p1', name: 'P', my_role: 'viewer' } : []) }
+    }))
+    render(<ApiApp />)
+    await userEvent.click(await screen.findByRole('tab', { name: '대시보드' }))
+    await waitFor(() => expect(screen.getAllByRole('alert').some((e) => /서버 오류/.test(e.textContent ?? ''))).toBe(true))
   })
 })

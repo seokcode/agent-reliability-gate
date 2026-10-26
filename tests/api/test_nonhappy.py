@@ -37,6 +37,7 @@ ENDPOINTS = [
     ("POST", "/v1/projects/p1/comparisons", "evaluator"),
     ("POST", f"/v1/projects/p1/comparisons/{ID}/decision", "evaluator"),
     ("POST", f"/v1/projects/p1/decisions/{ID}/override", "approver"),
+    ("GET", "/v1/projects/p1/decisions", "viewer"),
     ("GET", "/v1/projects/p1/members", "admin"),
     ("POST", "/v1/projects/p1/members", "admin"),
 ]
