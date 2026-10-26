@@ -50,6 +50,8 @@ def project_access(min_role: Role) -> Callable[..., Ctx]:
         else:
             member = db.scalar(select(Member).where(Member.project_id == project.id, Member.subject == principal.subject))
             role = member.role if member else None
+        if role is None:     # 비멤버: 없는 프로젝트와 같은 메시지(존재 여부를 응답 문구로도 흘리지 않는다)
+            raise HTTPException(403, "프로젝트를 찾을 수 없거나 접근 권한이 없다")
         if not has_role(role, min_role):
             raise HTTPException(403, f"이 작업에는 {min_role.value} 이상 권한이 필요하다")
         return Ctx(project, principal, role, db)

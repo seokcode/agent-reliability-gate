@@ -17,15 +17,18 @@ DIGESTS = ["--set", "image.api.digest=sha256:" + "a" * 64, "--set", "image.web.d
            "--set", "image.eval.digest=sha256:" + "c" * 64]
 
 
+PROD = ROOT / "tests" / "fixtures" / "values-prod-contract.yaml"     # 운영 계약 상태(DB 비생성·netpol 켬·digest 고정). 실제 배포 값 파일과 분리했다
+
+
 def render(*extra, values=None):
     cmd = [HELM, "template", "arg", str(CHART), "-n", "arg-app", *extra]
     if values:
-        cmd += ["-f", str(CHART / values)]
+        cmd += ["-f", str(values if isinstance(values, pathlib.Path) else CHART / values)]
     out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     return out
 
 
-def docs(*extra, values="values-zadara.yaml"):
+def docs(*extra, values=PROD):
     out = render(*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "backup.restoreRehearsal.enabled=true", *extra, values=values)
     assert out.returncode == 0, out.stderr
     return [d for d in yaml.safe_load_all(out.stdout) if d]
@@ -78,7 +81,7 @@ def test_app_images_are_pinned_by_digest():
 
 
 def test_no_secret_values_are_rendered():
-    out = render(*DIGESTS, values="values-zadara.yaml")
+    out = render(*DIGESTS, values=PROD)
     text = out.stdout
     for forbidden in ("postgresql://", "postgresql+psycopg://", "password:", "Bearer ", "sk-"):
         assert forbidden not in text
@@ -127,15 +130,15 @@ def test_local_values_render_with_tags_and_without_netpol():
 
 
 def test_install_fails_when_kube_api_cidr_missing_with_k8s_executor():
-    # zadara 값은 netpol on + executor k8s 이고 kubeApiCidr 가 비어 있다.
+    # 운영 계약 값은 netpol on + executor k8s 이고 kubeApiCidr 가 비어 있다.
     # 가드가 없으면 Job 생성용 egress 가 조용히 누락된 채 설치된다(#8).
-    out = render(*DIGESTS, values="values-zadara.yaml")
+    out = render(*DIGESTS, values=PROD)
     assert out.returncode != 0 and "kubeApiCidr" in out.stderr
 
 
 def test_install_fails_when_db_pod_labels_empty():
     out = render(*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32",
-                 "--set", "networkPolicy.dbPodLabels=null", values="values-zadara.yaml")
+                 "--set", "networkPolicy.dbPodLabels=null", values=PROD)
     assert out.returncode != 0 and "dbPodLabels" in out.stderr
 
 
@@ -179,3 +182,15 @@ def test_migrate_job_waits_for_db_only_in_local_mode():
     # zadara(외부 DB)에는 wait-for-db 가 없다
     mig_z = next(d for d in docs() if d["kind"] == "Job" and d["metadata"]["name"] == "arg-migrate")
     assert not mig_z["spec"]["template"]["spec"].get("initContainers")
+
+
+def test_zadara_values_render_and_document_their_experimental_deviations():
+    """values-zadara.yaml 은 단일 노드 실험 배포용이다(PR #44). 렌더링이 되는지와, 운영 계약에서 벗어난 점을 시험이 명시적으로 기록한다.
+    (이 시험이 실패하면 값 파일이 바뀐 것이므로 docs/ 의 설명과 함께 의도한 변경인지 확인한다.)"""
+    out = render(values="values-zadara.yaml")
+    assert out.returncode == 0, out.stderr
+    ds = [d for d in yaml.safe_load_all(out.stdout) if d]
+    assert any(d["kind"] == "Deployment" and d["metadata"]["name"] == "arg-postgres" for d in ds)      # 편차 1: 차트가 로컬 PostgreSQL 을 만든다
+    assert not any(d["kind"] == "NetworkPolicy" for d in ds)                                           # 편차 2: 1단계에서는 netpol 꺼짐
+    api = next(s for n, s in pod_specs(ds) if n == "arg-api")["containers"][0]
+    assert "@sha256:" not in api["image"]                                                              # 편차 3: digest 가 아니라 태그(레지스트리 없는 import)
