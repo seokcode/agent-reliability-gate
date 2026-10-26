@@ -13,7 +13,7 @@ from ..adapters import model_gateway as mg
 from ..adapters import trace_store as ts
 from ..db import session as dbs
 from ..executor import Executor, NoopExecutor
-from .auth import AuthBackend, TokenFileBackend
+from .auth import AuthBackend, ChainAuthBackend, DbTokenBackend, TokenFileBackend
 from .routes import router
 from .settings import Settings
 from .telemetry import Telemetry, TelemetryMiddleware, setup_logging, tracer_provider_from_env
@@ -32,7 +32,11 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
     app = FastAPI(title="ARG API", version="0.1.0", docs_url="/docs", openapi_url="/openapi.json")
     app.state.settings = settings
     app.state.session_factory = session_factory or dbs.make_session_factory(dbs.make_engine())
-    app.state.auth = auth or TokenFileBackend(settings.tokens_file, settings.dev_token, settings.allow_dev_token)
+    # 인증: 파일 토큰(기존 흐름)을 먼저 보고, 없으면 DB 발급 키(#60, CI/머신 인증)를 본다. 둘 다 AuthBackend 인터페이스.
+    app.state.auth = auth or ChainAuthBackend([
+        TokenFileBackend(settings.tokens_file, settings.dev_token, settings.allow_dev_token),
+        DbTokenBackend(app.state.session_factory),
+    ])
     app.state.executor = executor or _executor(settings.executor)
     app.state.model_gateway = model_gateway if model_gateway is not None else mg.LiteLLMGateway()
     app.state.trace_store = trace_store if trace_store is not None else ts.from_env()

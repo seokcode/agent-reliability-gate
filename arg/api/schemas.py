@@ -30,6 +30,14 @@ class ApprovalIn(BaseModel):
     evidence: str = Field(min_length=3, max_length=2000, description="승인·보정 근거(링크나 문서). 비워 둘 수 없다")
 
 
+class ApiKeyIn(BaseModel):
+    """API 키 발급 요청(#60). subject 는 선택 — 비관리자는 생략(자기 자신)만 허용된다."""
+    name: str = Field(min_length=1, max_length=80, description="키 식별용 메모(비밀 아님)")
+    subject: str | None = Field(default=None, max_length=200, description="관리자만 지정 가능. 생략 시 호출자 자신")
+    scope: Literal["project"] = "project"
+    expires_in_days: int | None = Field(default=None, ge=1, le=3650, description="만료일수. 생략 시 무기한")
+
+
 class PolicyIn(BaseModel):
     spec: dict[str, Any]
     git_ref: str | None = None

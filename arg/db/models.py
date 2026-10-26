@@ -1,4 +1,4 @@
-"""ARG 소유 PostgreSQL 스키마(SQLAlchemy 2). LiteLLM·Langfuse 저장소와 논리적으로 분리되어 있다.
+"""ARG 소유 PostgreSQL 스키마(SQLAlchemy 2). 외부 게이트웨이·관측 도구의 저장소와 논리적으로 분리되어 있다.
 
 저장 원칙
 - 기본 키는 UUID, 모든 행에 created_at/updated_at(UTC).
@@ -112,7 +112,7 @@ class User(Stamped, Base):
     - 비밀번호는 저장하지 않는다. 자체 로그인은 보안 표면이 커서 OIDC 위임을 기본으로 두고,
       SSO 로 들어온 주체는 `Account` 로 바인딩한다(password 자체구현은 보류).
     - 기존 토큰/`Member` 흐름을 깨지 않는다. 이 테이블은 추가일 뿐 기존 조회 경로를 바꾸지 않는다.
-    벤치마킹(스키마만, 런타임 의존 없음): Langfuse `User`, LiteLLM `LiteLLM_UserTable`.
+    설계 참고: 관측·게이트웨이 계열 도구의 사용자 스키마를 벤치마킹했다(스키마만, 런타임 의존 없음 — ARG 자체 구현).
     """
     __tablename__ = "users"
     subject: Mapped[str] = mapped_column(String(200), unique=True, index=True)
@@ -128,7 +128,7 @@ class Session(Stamped, Base):
     """로그인 세션. 토큰 자체가 아니라 sha256 해시만 둔다(auth.py 의 토큰 저장 원칙과 동일).
 
     토큰 기반 인증을 유지하는 동안에는 비어 있을 수 있으나, OIDC/세션 쿠키 도입 시 이 테이블이 필요하다.
-    벤치마킹: Langfuse `Session`(session_token/expires)."""
+    설계 참고: 관측 도구의 세션 스키마(session_token/expires)를 벤치마킹(스키마만, ARG 자체 구현)."""
     __tablename__ = "sessions"
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)   # sha256 hex, 평문 저장 금지
@@ -139,14 +139,35 @@ class Session(Stamped, Base):
 class Account(Stamped, Base):
     """외부 identity provider(OIDC/SSO) 계정 ↔ ARG User 바인딩. 같은 provider 안에서 외부 계정 id 는 유일하다.
 
-    upstream 비밀값(client secret 등)은 여기 저장하지 않는다 — provider 설정은 환경변수/Secret 에만 둔다.
-    벤치마킹: Langfuse `Account`, LiteLLM `LiteLLM_VerifiedSubject`(issuer/tenant/oid → user)."""
+    provider 의 client secret 등 비밀값은 여기 저장하지 않는다 — provider 설정은 환경변수/Secret 에만 둔다.
+    설계 참고: 관측 도구의 외부 계정 연동 스키마, 게이트웨이 도구의 verified-subject(issuer/tenant/oid → user) 개념을 벤치마킹(ARG 자체 구현)."""
     __tablename__ = "accounts"
     __table_args__ = (UniqueConstraint("provider", "provider_account_id"),)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     provider: Mapped[str] = mapped_column(String(80))
     provider_account_id: Mapped[str] = mapped_column(String(255))
     user: Mapped[User] = relationship(back_populates="accounts")
+
+
+class ApiKey(Stamped, Base):
+    """발급·만료·폐기·사용추적이 가능한 API 키(#60). 토큰 자체가 아니라 sha256(또는 pepper HMAC) 해시만 저장한다.
+
+    기존 파일 기반 토큰(TokenFileBackend)과 **공존**한다(ChainAuthBackend). 보안 원칙(opus 리뷰 반영):
+    - 전체 토큰은 생성 응답에서 1회만 노출, 저장은 해시만. token_hash 는 응답·로그에 절대 싣지 않는다.
+    - DB 키는 `platform_admin` 을 부여하지 않는다(관리자 승격은 파일/명시 scope 로만).
+    - 조회는 revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now) 를 한 쿼리로 — not found/revoked/expired 를
+      구분해 흘리지 않는다.
+    설계 참고: 관측·게이트웨이 도구의 API 키/가상키 스키마를 벤치마킹(스키마만, 런타임 의존 없음 — ARG 자체 구현).
+    """
+    __tablename__ = "api_keys"
+    subject: Mapped[str] = mapped_column(String(200), index=True)        # 이 키가 인증하는 주체(= Principal.subject)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)   # sha256 hex(또는 pepper HMAC-sha256)
+    display_suffix: Mapped[str] = mapped_column(String(8))               # 마스킹 표시용 끝 4자(비밀 아님)
+    scope: Mapped[str] = mapped_column(String(40), default="project")    # 허용목록으로 검증
+    created_by: Mapped[str] = mapped_column(String(200))
+    last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ScoreConfig(Stamped, Base):
@@ -255,6 +276,6 @@ class AuditLog(Stamped, Base):
     detail: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
 
 
-EXPECTED_TABLES = {"projects", "workspaces", "members", "users", "sessions", "accounts",
+EXPECTED_TABLES = {"projects", "workspaces", "members", "users", "sessions", "accounts", "api_keys",
                    "score_configs", "datasets", "policies", "evaluation_runs",
                    "comparisons", "release_decisions", "audit_log"}
