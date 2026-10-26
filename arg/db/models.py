@@ -117,6 +117,8 @@ class User(Stamped, Base):
     __tablename__ = "users"
     subject: Mapped[str] = mapped_column(String(200), unique=True, index=True)
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    email_normalized: Mapped[str | None] = mapped_column(String(320), unique=True, index=True, nullable=True)  # 소문자/trim, 로그인 조회·중복방지
+    password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)   # scrypt 자기기술 문자열. 평문 저장 금지. 미설정=비번로그인 불가
     display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     platform_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     last_login_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

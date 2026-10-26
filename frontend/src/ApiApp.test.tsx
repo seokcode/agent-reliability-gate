@@ -43,6 +43,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const u = new URL(url, 'http://api.test')
     calls.push({ method: init.method ?? 'GET', url: u.pathname, auth: (init.headers as Record<string, string>)?.Authorization ?? null })
+    // 세션 엔드포인트(/auth/*): 토큰이 있으면 ApiApp 이 호출하지 않지만, 토큰이 없는 테스트에선 authMe 가 호출된다.
+    if (u.pathname === '/auth/me') return { ok: false, status: 401, json: async () => ({ detail: '인증 필요' }) }
+    if (u.pathname === '/auth/logout') return { ok: true, status: 200, json: async () => ({ ok: true }) }
     try {
       return { ok: true, status: 200, json: async () => route(init.method ?? 'GET', u.pathname) }
     } catch {
@@ -55,9 +58,13 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); setToken('') })
 
 describe('ApiApp', () => {
-  it('asks for a token first and keeps it only in sessionStorage', async () => {
+  it('세션이 없으면 로그인 화면을 보여 주고, API 토큰(CI용) 보조 경로로 연결할 수 있다', async () => {
     setToken('')
     render(<ApiApp />)
+    // authMe 가 401 → 로그인 화면. 이메일/비밀번호 폼이 먼저 보인다.
+    expect(await screen.findByRole('button', { name: '로그인' })).toBeInTheDocument()
+    // 보조 경로: 'API 토큰으로 로그인' 을 펼쳐 토큰으로 연결(기존 Bearer 경로 유지).
+    await userEvent.click(screen.getByText('API 토큰으로 로그인 (CI·자동화용)'))
     await userEvent.type(screen.getByLabelText('API 토큰'), 'tok-abc')
     await userEvent.click(screen.getByRole('button', { name: '연결' }))
     expect(sessionStorage.getItem('arg:token')).toBe('tok-abc')
@@ -96,10 +103,10 @@ describe('ApiApp', () => {
 })
 
 describe('빈 상태 안내(#20)', () => {
-  it('토큰 입력 화면이 토큰을 얻는 방법을 알려 준다', async () => {
+  it('로그인 화면의 토큰 보조 경로가 토큰을 얻는 방법을 알려 준다', async () => {
     setToken('')
     render(<ApiApp />)
-    expect(screen.getByRole('heading', { name: '토큰이 없나요?' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '토큰이 없나요?' })).toBeInTheDocument()
     expect(screen.getByText(/make_dev_tokens\.py/)).toBeInTheDocument()
     expect(screen.getByText(/try_it\.py/)).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/arg-[A-Za-z0-9_-]{20,}/)          // 토큰 값은 어디에도 쓰지 않는다

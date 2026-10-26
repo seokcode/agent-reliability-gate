@@ -33,7 +33,8 @@ export const API_URL: string = (import.meta.env.VITE_ARG_API_URL ?? '').replace(
 async function call<T>(method: string, path: string, body?: unknown, token = getToken(), base = API_URL): Promise<T> {
   const r = await fetch(`${base}/v1${path}`, {
     method, cache: 'no-store',
-    headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    credentials: 'include',   // 세션 쿠키 포함. 토큰이 있으면 Bearer 도 함께, 없으면 쿠키만으로 인증한다.
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
   if (!r.ok) {
@@ -42,6 +43,34 @@ async function call<T>(method: string, path: string, body?: unknown, token = get
     throw new ApiError(r.status, msg)
   }
   return (await r.json()) as T
+}
+
+// 세션 로그인(/auth/*)은 /v1 밖이고 Authorization 을 보내지 않는다 — HttpOnly 쿠키를 쓴다.
+export interface Me { subject: string; email: string | null; platform_admin: boolean }
+
+async function authCall(method: string, path: string, body?: unknown): Promise<Response> {
+  return fetch(`${API_URL}${path}`, {
+    method, cache: 'no-store', credentials: 'include',
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+}
+
+export async function authLogin(email: string, password: string): Promise<Me> {
+  const r = await authCall('POST', '/auth/login', { email, password })
+  if (!r.ok) {
+    let msg = r.status === 401 ? '이메일 또는 비밀번호가 올바르지 않습니다.' : `HTTP ${r.status}`
+    try { const j = await r.json(); if (typeof j.detail === 'string') msg = j.detail } catch { /* 기본 문구 */ }
+    throw new ApiError(r.status, msg)
+  }
+  return (await r.json()) as Me
+}
+
+export async function authLogout(): Promise<void> { await authCall('POST', '/auth/logout') }
+
+export async function authMe(): Promise<Me | null> {
+  const r = await authCall('GET', '/auth/me')
+  return r.ok ? ((await r.json()) as Me) : null
 }
 
 const p = (slug: string) => `/projects/${encodeURIComponent(slug)}`

@@ -14,6 +14,7 @@ from ..adapters import trace_store as ts
 from ..db import session as dbs
 from ..executor import Executor, NoopExecutor
 from .auth import AuthBackend, ChainAuthBackend, DbTokenBackend, TokenFileBackend
+from .auth_routes import router as auth_router
 from .routes import router
 from .settings import Settings
 from .telemetry import Telemetry, TelemetryMiddleware, setup_logging, tracer_provider_from_env
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
     app.state.telemetry = telemetry or Telemetry(tracer_provider=tracer_provider_from_env())
     app.add_middleware(TelemetryMiddleware, telemetry=app.state.telemetry)     # 마지막에 추가 = 가장 바깥(CORS 거절 응답도 센다)
     app.include_router(router)
+    app.include_router(auth_router)
 
     @app.get("/metrics", tags=["meta"], include_in_schema=False)
     def metrics(request: Request):
