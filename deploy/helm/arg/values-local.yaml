@@ -11,6 +11,10 @@ image:
   eval: { repository: arg-eval, tag: dev }
 api:
   executor: k8s
+  # 로컬에서 web(:8080)과 api(:8000)를 port-forward 로 띄우면 서로 다른 origin 이라
+  # CORS 프리플라이트가 막힌다(#18). 로컬 기본으로 8080 origin 을 허용한다.
+  # (운영/Zadara 는 Ingress 로 web·api 가 같은 host → corsOrigins 비움 유지)
+  corsOrigins: "http://127.0.0.1:8080,http://localhost:8080"
 networkPolicy:
   enabled: false        # 로컬 CNI 가 NetworkPolicy 를 지원하지 않을 수 있다
 backup:
