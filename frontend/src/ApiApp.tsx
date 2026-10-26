@@ -1,8 +1,9 @@
 // API 모드 화면: 프로젝트 선택 → 비교 목록·결정(release decision) 배지 → 데이터셋·정책 승인 → 실행 상태 → 사람 검토 큐.
 // 지표 표와 케이스 표는 정적 데모 화면(App.tsx)의 컴포넌트를 그대로 쓴다.
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, getToken, setToken, type ComparisonRow, type DatasetRow, type Decision, type DecisionRow, type PolicyRow, type Project, type ReviewQueue, type RunRow } from './api'
+import { ApiError, api, getToken, setToken, authMe, authLogout, type ComparisonRow, type DatasetRow, type Decision, type DecisionRow, type PolicyRow, type Project, type ReviewQueue, type RunRow } from './api'
 import { CasesTable, MetricsTable } from './App'
+import LoginScreen from './LoginScreen'
 import { DECISIONS, RUN_STATUSES, decisionCounts, decisionTrend, passRate, runStatusCounts, topViolations } from './dashboard'
 import type { Comparison } from './types'
 import './index.css'
@@ -335,9 +336,16 @@ type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review'
 const TABS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토']]
 
 export default function ApiApp() {
-  const [token, setTok] = useState(getToken())
-  const [draft, setDraft] = useState('')
-  const projects = useAsync<Project[]>(() => (token ? api.projects() : Promise.resolve([])), [token])
+  // 인증 상태: 토큰(CI용)이 있으면 즉시 'in', 없으면 세션 쿠키를 확인한다.
+  const [auth, setAuth] = useState<'checking' | 'in' | 'out'>(getToken() ? 'in' : 'checking')
+  useEffect(() => {
+    if (auth !== 'checking') return
+    let live = true
+    authMe().then((me) => { if (live) setAuth(me ? 'in' : 'out') })
+    return () => { live = false }
+  }, [auth])
+  const authed = auth === 'in'
+  const projects = useAsync<Project[]>(() => (authed ? api.projects() : Promise.resolve([])), [auth])
   const [slug, setSlug] = useState('')
   const [tab, setTab] = useState<Tab>('comparisons')   // 기본 탭은 기존 동작 유지(비교·결정)
   const [cmpId, setCmpId] = useState('')
@@ -347,18 +355,9 @@ export default function ApiApp() {
 
   useEffect(() => { if (!slug && projects.data?.[0]) setSlug(projects.data[0].slug) }, [projects.data, slug])
 
-  if (!token) {
-    return (
-      <div className="app">
-        <header><div><h1>ARG · Agent Reliability Gate</h1><p className="muted">API 토큰을 입력하세요. 토큰은 이 탭의 sessionStorage 에만 저장되며 탭을 닫으면 사라집니다(개발용; 운영은 OIDC 예정).</p></div></header>
-        <form onSubmit={(e) => { e.preventDefault(); setToken(draft); setTok(draft) }}>
-          <label>API 토큰 <input type="password" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} /></label>{' '}
-          <button type="submit" disabled={!draft}>연결</button>
-        </form>
-        <TokenHelp />
-      </div>
-    )
-  }
+  if (auth === 'checking') return <p role="status" className="muted">세션 확인 중…</p>
+  if (auth === 'out') return <LoginScreen onAuthed={() => setAuth('in')} />
+  const logout = async () => { setToken(''); try { await authLogout() } catch { /* 쿠키 없더라도 로그아웃 처리 */ } setSlug(''); setAuth('out') }
   const selected = cmps.data?.find((c) => c.id === cmpId) ?? cmps.data?.[0]
   return (
     <div className="app">
@@ -371,7 +370,7 @@ export default function ApiApp() {
               {projects.data!.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
             </select></label>
           )}{' '}
-          <button onClick={() => { setToken(''); setTok(''); setSlug('') }}>연결 해제</button>
+          <button onClick={logout}>로그아웃</button>
         </div>
       </header>
       <main id="main" tabIndex={-1}>
