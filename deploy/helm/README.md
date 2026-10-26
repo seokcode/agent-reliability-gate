@@ -14,3 +14,20 @@ helm upgrade --install arg deploy/helm/arg -n arg-app -f deploy/helm/arg/values-
 - 환경변수 이름은 코드와 같다: `arg/api/settings.py`, `arg/executors.py`, `arg/api/telemetry.py`.
 - 백업 CronJob 과 복구 리허설 Job 은 `backup.enabled` / `backup.restoreRehearsal.enabled` 로 켠다(스크립트는 PostgreSQL 17 컨테이너에서 실행해 확인).
 - 단일 노드 비HA 전제. Ingress 는 기본 꺼짐이며 `/metrics` 는 노출하지 않는다.
+
+## 로컬 개발 설치 (opt-in PostgreSQL, #14)
+
+운영과 달리 로컬에서는 차트가 **ephemeral PostgreSQL 과 `arg-db` Secret 을 함께 만들어** 외부 DB 없이 원클릭으로 설치된다. `values-local.yaml` 이 `localPostgres.enabled: true` 를 켠다. 운영/Zadara 는 이 값을 쓰지 않으며 `localPostgres` 는 기본 꺼짐이다('infra owns the DB' 불변식).
+
+```bash
+# 로컬 클러스터(k3d/kind/OrbStack)에 이미지 빌드·import 후:
+kubectl create ns arg-app; kubectl create ns arg-eval
+kubectl -n arg-app create secret generic arg-api-tokens --from-file=tokens.json=scripts/secrets/tokens.json
+kubectl -n arg-eval create secret generic arg-eval-job-token --from-literal=token=<평가 Job 토큰>
+helm install arg deploy/helm/arg -n arg-app -f deploy/helm/arg/values-local.yaml \
+  --set networkPolicy.enabled=false
+# arg-db 와 PostgreSQL 은 차트가 자동으로 만든다(수동 생성 불필요).
+```
+- `arg-db` 를 손으로 만들지 않는다 — localPostgres hook 이 pre-install 로 먼저 만들고, migrate-job 의 `wait-for-db` initContainer 가 DB 준비를 기다린다.
+- 데이터는 emptyDir(ephemeral)이라 재설치하면 사라진다. 영속성·백업은 로컬 범위 밖.
+- 모델 평가까지 돌리려면 `arg-eval/arg-eval-model-key` Secret 도 만든다(없으면 평가 Job 이 모델 호출 401).
