@@ -30,6 +30,23 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end -}}
 {{- end -}}
 
+{{/* DB 출처 상호배타(#16). localPostgres.enabled=true 면 차트가 arg-db Secret 을 만들어 API 가 그것을 읽어야 한다.
+     api.secrets.databaseUrl 이 다른 Secret(외부 DB 용)을 가리키면 '로컬 DB 를 띄웠는데 API 는 다른 DB 로 접속'하는 조용한 불일치가 생기므로 설치를 막는다. */}}
+{{- define "arg.validateDatabaseSource" -}}
+{{- if .Values.localPostgres.enabled -}}
+{{- if or (ne .Values.api.secrets.databaseUrl.name .Values.localPostgres.dbSecret.name) (ne .Values.api.secrets.databaseUrl.key .Values.localPostgres.dbSecret.key) -}}
+{{- fail (printf "localPostgres.enabled=true 인데 api.secrets.databaseUrl(%s/%s)이 로컬 DB Secret(%s/%s)과 다르다. 외부 PostgreSQL 을 쓰려면 localPostgres.enabled=false 로 하고 api.secrets.databaseUrl 이 가리키는 Secret 을 직접 만들어라(docs/external-db.md)." .Values.api.secrets.databaseUrl.name .Values.api.secrets.databaseUrl.key .Values.localPostgres.dbSecret.name .Values.localPostgres.dbSecret.key) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* OTLP 헤더 Secret 은 엔드포인트가 있을 때만 의미가 있다. 헤더만 주고 엔드포인트를 비우면 조용히 무시되므로 막는다. */}}
+{{- define "arg.validateOtlp" -}}
+{{- if and .Values.api.secrets.otlpHeaders.name (not .Values.api.otlpEndpoint) -}}
+{{- fail "api.secrets.otlpHeaders 가 있는데 api.otlpEndpoint 가 비었다. OTLP 를 켜려면 엔드포인트를 함께 주어라(docs/monitoring.md)." -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "arg.podSecurity" -}}
 runAsNonRoot: true
 runAsUser: 10001

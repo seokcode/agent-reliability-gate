@@ -1,3 +1,5 @@
+{{- include "arg.validateDatabaseSource" . }}
+{{- include "arg.validateOtlp" . }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -74,6 +76,13 @@ spec:
               value: {{ . | quote }}
             - name: OTEL_SERVICE_NAME
               value: arg-api
+            {{- if $.Values.api.secrets.otlpHeaders.name }}
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.api.secrets.otlpHeaders.name }}
+                  key: {{ $.Values.api.secrets.otlpHeaders.key }}
+            {{- end }}
             {{- end }}
             {{- if .Values.api.secrets.metricsToken.name }}
             - name: ARG_METRICS_TOKEN

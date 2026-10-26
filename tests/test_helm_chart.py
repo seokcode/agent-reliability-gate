@@ -194,3 +194,38 @@ def test_zadara_values_render_and_document_their_experimental_deviations():
     assert not any(d["kind"] == "NetworkPolicy" for d in ds)                                           # 편차 2: 1단계에서는 netpol 꺼짐
     api = next(s for n, s in pod_specs(ds) if n == "arg-api")["containers"][0]
     assert "@sha256:" not in api["image"]                                                              # 편차 3: digest 가 아니라 태그(레지스트리 없는 import)
+
+
+# ---- #16: 외부 DB 상호배타, OTLP 헤더 Secret ------------------------------------------------------------------
+
+def test_local_postgres_and_external_db_secret_are_mutually_exclusive():
+    # 로컬 번들을 켠 채 API 가 다른 DB Secret 을 읽게 하면 조용한 불일치가 생기므로 설치를 막는다.
+    out = render("--set", "image.allowTag=true", "--set", "localPostgres.enabled=true", "--set", "api.secrets.databaseUrl.name=my-external-db",
+                 values="values-local.yaml")
+    assert out.returncode != 0 and "localPostgres.enabled=true" in out.stderr and "external-db.md" in out.stderr
+    # 외부 DB: 로컬 번들 끄고 Secret 이름만 바꾸면 정상 렌더, 로컬 postgres/Secret 은 만들어지지 않는다.
+    ok = docs("--set", "api.secrets.databaseUrl.name=my-external-db")
+    api = next(s for n, s in pod_specs(ok) if n == "arg-api")["containers"][0]
+    db = next(e for e in api["env"] if e["name"] == "ARG_DATABASE_URL")
+    assert db["valueFrom"]["secretKeyRef"]["name"] == "my-external-db"
+    assert not any(d["metadata"].get("name") == "arg-postgres" for d in ok)
+
+
+def test_otlp_is_off_by_default_and_headers_come_only_from_a_secret():
+    api = next(s for n, s in pod_specs(docs()) if n == "arg-api")["containers"][0]
+    names = {e["name"] for e in api["env"]}
+    assert not any(n.startswith("OTEL_") for n in names)                                  # 기본: 꺼짐
+    ds = docs("--set", "api.otlpEndpoint=https://otlp.example.test", "--set", "api.secrets.otlpHeaders.name=arg-otlp-headers")
+    api = next(s for n, s in pod_specs(ds) if n == "arg-api")["containers"][0]
+    env = {e["name"]: e for e in api["env"]}
+    assert env["OTEL_EXPORTER_OTLP_ENDPOINT"]["value"] == "https://otlp.example.test"
+    h = env["OTEL_EXPORTER_OTLP_HEADERS"]
+    assert "value" not in h and h["valueFrom"]["secretKeyRef"] == {"name": "arg-otlp-headers", "key": "headers"}      # 값이 아니라 Secret 참조뿐
+    only_endpoint = docs("--set", "api.otlpEndpoint=https://otlp.example.test")
+    api = next(s for n, s in pod_specs(only_endpoint) if n == "arg-api")["containers"][0]
+    assert "OTEL_EXPORTER_OTLP_HEADERS" not in {e["name"] for e in api["env"]}
+
+
+def test_otlp_headers_without_endpoint_fail_instead_of_being_silently_ignored():
+    out = render(*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "api.secrets.otlpHeaders.name=arg-otlp-headers", values=PROD)
+    assert out.returncode != 0 and "otlpEndpoint" in out.stderr
