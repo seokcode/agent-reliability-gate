@@ -38,7 +38,7 @@ helm upgrade --install arg deploy/helm/arg -n <ns> \
   --set api.secrets.databaseUrl.name=arg-db --set api.secrets.databaseUrl.key=url \
   ... (이미지 digest, networkPolicy 값 등 기존 설치 값)
 ```
-- `networkPolicy.enabled=true` 인 경우 기본 정책은 **같은 클러스터의 `networkPolicy.dbNamespace` 파드로만** DB egress 를 허용합니다. 클러스터 밖 외부 DB 로 나가려면 이 정책에 외부 CIDR 허용이 필요한데, 차트는 아직 그 값을 제공하지 않습니다(**미지원** — 필요하면 이슈로 요청하거나 `networkPolicy.enabled=false` 로 두고 클러스터 수준 정책을 인프라가 관리).
+- `networkPolicy.enabled=true` 인 경우 기본 정책은 **같은 클러스터의 `networkPolicy.dbNamespace` 파드로만** DB egress 를 허용합니다. 클러스터 밖 외부 DB 로 나가려면 `--set networkPolicy.externalDb.cidr=<DB 주소>/32 --set networkPolicy.externalDb.port=5432` 를 주세요(API·마이그레이션·백업 파드에만 그 CIDR 하나와 포트가 열립니다, 이슈 #72; k3d 에서 허용·차단을 실측). 비워 두면 외부 DB 규칙은 생기지 않습니다. 호스트 이름(DNS) 대신 **IP/CIDR** 로 지정해야 합니다(NetworkPolicy 는 이름으로 지정할 수 없음).
 - 설치 후 확인: `kubectl -n <ns> port-forward svc/arg-api 8000:8000` 한 뒤 `/readyz` 가 `"database": true`.
 
 ## 5. 문제 해결
