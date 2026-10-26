@@ -1,8 +1,8 @@
-# Helm 차트 `arg` (Planned)
+# Helm 차트 `arg` (Preview — 로컬 검증)
 
 `deploy/helm/arg` 는 ARG Web·API·마이그레이션 hook·평가 Job RBAC·NetworkPolicy·선택 백업을 배포하는 차트다. **PostgreSQL 은 설치하지 않는다**(인프라가 `arg-data` 에 배포한 것을 쓴다). 설계 배경과 한계는 [docs/infra-design.md](../../docs/infra-design.md).
 
-지원 상태 **Planned**: `helm lint`, `helm template`, `tests/test_helm_chart.py` 로 렌더링 계약만 검증했고 실제 클러스터에 설치한 증거는 없다.
+지원 상태 **Preview**: 로컬 k3d 단일 노드에서 `helm install` → 마이그레이션 → API/Web Running → `/readyz` database:true → `scripts/e2e.py` 20/20 을 확인했다. **로컬 한정**이며 Zadara 등 대상 환경 설치는 아직 미검증이다.
 
 ```bash
 helm upgrade --install arg deploy/helm/arg -n arg-app -f deploy/helm/arg/values-zadara.yaml \
