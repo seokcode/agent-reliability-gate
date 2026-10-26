@@ -139,6 +139,37 @@ spec:
         - port: 5432
           protocol: TCP
 {{- end }}
+{{- if .Values.localPostgres.enabled }}
+---
+# localPostgres.enabled 일 때만: 로컬 번들 PostgreSQL 파드는 같은 네임스페이스라 default-deny 의 대상이 된다.
+# 이 허용 규칙이 없으면 API·마이그레이션·백업이 DB 에 접속하지 못해 arg-api 가 Ready 가 되지 않는다(k3d 실측으로 확인).
+# 운영/Zadara 의 외부 DB(arg-data 네임스페이스)는 이 차트의 정책 대상이 아니므로 이 블록은 렌더되지 않는다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: arg-postgres-local
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: arg-postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: arg-api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: arg-migrate
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: arg-db-backup
+      ports:
+        - port: 5432
+          protocol: TCP
+{{- end }}
 ---
 # 평가 Job 네임스페이스: 기본 거부, API(결과 업로드)·DNS·선택 upstream 으로만 나간다. DB 로는 나가지 않는다.
 apiVersion: networking.k8s.io/v1
