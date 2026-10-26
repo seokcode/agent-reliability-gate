@@ -223,6 +223,14 @@ def reconcile(db: Session, run: EvaluationRun, executor, timeout_seconds: int) -
         if st in ("failed", "succeeded"):
             run.status, run.finished_at = RunStatus.failed, _now()
             run.error = f"실행기가 결과를 올리지 않고 종료했다(상태: {st})"
+            why = getattr(executor, "problem", None)           # 실행기가 시작 실패 사유를 알면 함께 보여 준다(예: 모델 키 Secret 없음, #73)
+            if st == "failed" and callable(why):
+                try:
+                    detail = why(run.job_name)
+                except Exception:
+                    detail = None
+                if detail:
+                    run.error = f"평가 Job 이 시작하지 못했다: {detail}"
             audit.record(db, "system", "run.reconcile_failed", "run", run.id, run.project_id, {"executor_status": st})
             return True
     started = _aware(run.started_at) or _aware(run.created_at)
