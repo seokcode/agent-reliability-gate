@@ -50,3 +50,6 @@ scripts/gsheet_*.py
 
 # 내부 개발 계획서 (오픈소스에 불필요 — 추적 중단은 git rm --cached 로 처리)
 arg-product-impl-plan-1025.md
+
+# deepeval 이 실행 중 만드는 로컬 상태
+.deepeval/

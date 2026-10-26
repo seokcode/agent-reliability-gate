@@ -2,7 +2,7 @@
 
 ARG 는 모델을 **alias 문자열**로 부르고, 모델 호출은 **OpenAI 호환 chat completions 를 말하는 게이트웨이**(현재 구현은 LiteLLM 프록시)를 거칩니다. provider 전용 코드는 없습니다. 이 문서는 현행 동작, 다른 provider 를 붙이는 방법, 자격증명 흐름, 알려진 한계를 정리합니다(이슈 #23).
 
-> 검증 범위: 호출 계약(alias 그대로 전달, LiteLLM 전용 헤더가 없는 서버에서도 동작, 비용은 0 이 아니라 '모름', 일시 오류 재시도)은 **가짜 로컬 HTTP 서버로 자동 시험**했습니다(`tests/test_gateway_neutrality.py`). **실제 다른 provider 의 모델을 호출해 본 적은 없습니다**(키·비용 필요). judge(채점) 모델 교체 시 채점 호환 smoke 도 하지 않았습니다(아래 5절).
+> 검증 범위: 호출 계약(alias 그대로 전달, LiteLLM 전용 헤더가 없는 서버에서도 동작, 비용은 0 이 아니라 '모름', 일시 오류 재시도)은 **가짜 로컬 HTTP 서버로 자동 시험**했습니다(`tests/test_gateway_neutrality.py`). 또 **실제 호출 smoke 1회**(아래 6절)로 Upstage 의 OpenAI 호환 엔드포인트에 LiteLLM 없이 직접 호출하고 judge 를 바꿔 보았습니다. 이 키로는 **GPT·Claude 등 다른 회사 모델을 쓸 수 없어**(모델 목록에 Solar 계열만 있음) 다른 회사 모델 호출은 **확인하지 못했습니다**.
 
 ## 1. 현행 동작 (레퍼런스: solar)
 | 항목 | 기본값 | 바꾸는 법 |
@@ -52,8 +52,27 @@ ARG 쪽 변경은 없습니다. 게이트웨이에서:
 3. **확인** — `arg run --model <alias> --repeats 1 --limit 2 ...` 로 호출이 되는지, 결과 JSON 의 `cost_status` 가 `measured` 인지(`unknown_price` 면 가격 미등록).
 
 ## 5. 알려진 한계·위험 (미확인 포함)
-- **judge 교체**: judge alias 도 chat completions 로 호출되지만, 채점 라이브러리(GEval)가 judge 의 응답 형식·품질에 의존하므로 모델을 바꾸면 Evidence 점수 분포가 달라질 수 있습니다. 교체 후 호환 smoke 는 **하지 않았습니다**(이슈 #27 남은 항목). 비교는 judge 모델이 같은 실행끼리만 '비교 가능'으로 표시됩니다.
+- **judge 교체**: judge alias 도 chat completions 로 호출되지만, 채점 라이브러리(GEval)가 judge 의 응답 형식·품질에 의존하므로 모델을 바꾸면 Evidence 점수 분포가 달라질 수 있습니다. 호환 smoke 는 Solar 계열 안에서 1회 했습니다(6절). 비교는 judge 모델이 같은 실행끼리만 '비교 가능'으로 표시됩니다.
 - **클러스터 네트워크 정책**: 차트의 평가 Job 네임스페이스 정책은 API·DNS·**공인 IP 로 나가는 443** 만 허용합니다. 클러스터 안(사설 IP)에 있는 게이트웨이로는 나갈 수 없으므로, 게이트웨이를 클러스터 안에 두면 정책에 그 경로를 추가해야 합니다 — 차트가 아직 그 값을 제공하지 않습니다(**미지원**, 필요하면 이슈로).
 - **Job 의 모델 키 Secret 이름 고정**(`arg-eval-model-key`)과 `optional: true` 는 #10 의 알려진 한계 그대로입니다.
 - 네이티브 provider SDK 경로는 두지 않습니다(게이트웨이로 충분하다는 이슈 방침).
 - 가격표 자체의 정확성(provider 가 단가를 바꿨을 때)은 게이트웨이 설정 소유자의 책임입니다.
+
+## 6. judge 교체 호환 smoke 기록 (2026-10-26)
+**무엇을 했나**: Upstage 키로 `GET /v1/models` 를 조회해 쓸 수 있는 모델을 확인한 뒤(Solar 계열: solar-pro4/pro3/pro2, solar-mini4, solar-mini 등 — GPT·Claude 없음), **LiteLLM 없이 Upstage 엔드포인트에 직접**(`LITELLM_BASE_URL=https://api.upstage.ai`) 같은 실행을 judge 만 바꿔 3번 돌렸습니다. 에이전트 `solar-mini4`, 프롬프트 `ci_full`, 합성 케이스 4건 × 1회, judge = `solar-pro4` / `solar-pro3` / `solar-mini`. 재현: `scripts/judge_smoke.py`(키는 환경변수 `LITELLM_API_KEY` 로만).
+
+| judge | 종료 | judge 호출 | correctness | evidence | 비용 |
+|---|---|---|---|---|---|
+| solar-pro4 | 정상 | 8 | 1.0 | 1.0 (4건) | 모름(`unknown_price`) |
+| solar-pro3 | 정상 | 8 | 1.0 | 1.0 (4건) | 모름 |
+| solar-mini | 정상 | 8 | 1.0 | 1.0 (4건) | 모름 |
+
+**확인된 것**
+- 세 judge 모두 채점이 끝까지 완료되고(오류·재시도 실패 없음) 케이스마다 evidence 점수가 산출됨 → **judge 교체 시 채점 라이브러리와 호환됨**(이 범위에서).
+- LiteLLM 이 없는 **직접 provider 호출**에서도 동작하고, 가격·헤더가 없어 에이전트 비용과 judge 비용이 모두 `null`/`unknown_price` 로 표시됨(0 으로 표시되지 않음) → 2절의 설명이 실제 호출에서도 맞음.
+- 사용량: 에이전트 약 1,900 토큰 + judge 약 3,500~3,700 토큰 / 실행 × 3 ≈ 1.6만 토큰(비용은 소액).
+
+**확인하지 못한 것(한계)**
+- 점수가 같다는 보증이 **아닙니다**: 합성 케이스 4건이 쉬워 세 judge 모두 만점이라 judge 간 변별력·편향은 드러나지 않았습니다. 실제 데이터셋(승인 전)에서의 분포 차이는 미확인.
+- 다른 회사 모델(GPT·Claude 등) 호출은 이 키로 불가해 하지 못했습니다. 다른 provider 키가 생기면 같은 스크립트로 `--base-url` 과 모델만 바꿔 돌리면 됩니다.
+- LiteLLM 프록시를 거친 경로·Langfuse 연결(`--no-langfuse`)은 이 smoke 범위 밖입니다.
