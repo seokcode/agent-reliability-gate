@@ -28,3 +28,12 @@ networkPolicy:
 backup:
   enabled: true
   persistence: { enabled: true, size: 5Gi, storageClass: local-path }
+# L7 진입점: K3s 내장 Traefik Ingress (ALB/API Gateway 불필요).
+# 웹(/)·API(/v1,/docs)가 단일 host 로 same-origin 서빙되어 CORS 가 필요 없다.
+# host 는 설치 시 주입한다(실 DNS 없으면 <EIP>.nip.io). web 이미지의 VITE_ARG_API_URL 은
+# 이 host 와 같아야 한다(빈 값=데모 모드라 API 호출 안 함).
+#   --set ingress.enabled=true --set ingress.className=traefik --set ingress.host=<EIP>.nip.io
+# 보안: 노드 SG 의 80/443 인바운드는 0.0.0.0/0 이 아니라 운영자 IP/32 로만 연다(#40).
+ingress:
+  enabled: false   # 설치 시 --set 으로 켠다(위 참고)
+  className: traefik

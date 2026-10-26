@@ -181,6 +181,31 @@ set -a; . scripts/secrets/tokens.env; set +a
 python3 scripts/e2e.py --api http://127.0.0.1:18000   # 20/20 통과 기대
 ```
 
+## 8. 웹 UI 공개 (Traefik Ingress + nip.io)
+
+ARG 웹을 브라우저로 쓰려면 Ingress를 켠다. 웹(`/`)과 API(`/v1`,`/docs`)가 **단일 host로 same-origin** 서빙되어 CORS가 필요 없다.
+
+- **web 이미지의 `VITE_ARG_API_URL`을 접속 host와 같게** 빌드한다. 빈 값이면 데모 모드라 API를 호출하지 않는다.
+  ```sh
+  docker buildx build --platform linux/amd64 -f deploy/docker/Dockerfile.web \
+    --build-arg VITE_ARG_API_URL=http://<EIP>.nip.io -t arg-web:zadara --load .
+  # → save/import (5절과 동일)
+  ```
+- 실 DNS가 없으면 **`<EIP>.nip.io`**(공개 와일드카드 DNS, EIP를 그대로 해석)를 host로 쓴다.
+  ```sh
+  helm upgrade arg deploy/helm/arg -f deploy/helm/arg/values-zadara.yaml -n arg-data \
+    --set ingress.enabled=true --set ingress.className=traefik \
+    --set ingress.host=<EIP>.nip.io --reuse-values
+  ```
+- **SG 80/443은 0.0.0.0/0이 아니라 운영자 IP/32로만** 연다(#40):
+  ```
+  AuthorizeSecurityGroupIngress GroupId=<k3s SG> IpProtocol=tcp FromPort=80 ToPort=80 CidrIp=<내 IP>/32
+  ```
+- 접속: `http://<EIP>.nip.io`. 웹의 "API 토큰" 입력창에 admin 토큰(platform_admin)을 넣어 로그인(OIDC 미구현). 토큰은 `.env`나 운영자 로컬에만 둔다.
+- 검증: `python3 scripts/e2e.py --api http://<EIP>.nip.io` → 20/20.
+
+> ⚠️ `nip.io`는 외부 공개 DNS다. 민감 환경은 실 DNS/사내 DNS를 쓰고, IP 변경 시 SG와 host를 갱신한다.
+
 ## PostgreSQL 접속 (개발용)
 
 ClusterIP 전용, 외부 5432 비공개. 로컬에서 port-forward로만 접근한다.
