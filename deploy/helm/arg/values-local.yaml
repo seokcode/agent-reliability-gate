@@ -1,4 +1,8 @@
 # 개발자 소유 로컬 Kubernetes(OrbStack, kind, k3d, minikube 등) 값. 로컬에서 직접 빌드한 이미지는 태그로 쓸 수 있다.
+# 로컬 opt-in PostgreSQL 을 켠다: 차트가 ephemeral PostgreSQL 과 arg-db Secret 을 함께 만들어 원클릭으로 설치된다(#14).
+# 운영/Zadara 는 이 값을 쓰지 않으며 localPostgres 는 기본 꺼짐이다('infra owns the DB').
+localPostgres:
+  enabled: true
 image:
   allowTag: true
   pullPolicy: IfNotPresent

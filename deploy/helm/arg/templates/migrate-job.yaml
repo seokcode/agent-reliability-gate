@@ -24,6 +24,25 @@ spec:
       {{- include "arg.pullSecrets" . | nindent 6 }}
       securityContext:
         {{- include "arg.podSecurity" . | nindent 8 }}
+      {{- if .Values.localPostgres.enabled }}
+      # 로컬 opt-in PostgreSQL 은 이 hook 과 같은 weight(-10)로 먼저 만들어지지만 파드 readiness 는 비동기다.
+      # DB 가 연결을 받을 준비가 될 때까지 기다린 뒤에 alembic 을 돌린다(#14).
+      initContainers:
+        - name: wait-for-db
+          image: "{{ .Values.localPostgres.image.repository }}:{{ .Values.localPostgres.image.tag }}"
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              until pg_isready -h arg-postgres.{{ .Release.Namespace }}.svc -p 5432 -U {{ .Values.localPostgres.user | quote }}; do
+                echo "waiting for arg-postgres..."; sleep 2;
+              done
+          securityContext:
+            {{- include "arg.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+      {{- end }}
       containers:
         - name: migrate
           image: {{ include "arg.image" (dict "img" .Values.image.api "root" .) | quote }}

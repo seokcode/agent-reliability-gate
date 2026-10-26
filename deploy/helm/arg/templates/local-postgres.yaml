@@ -1,0 +1,95 @@
+{{- if .Values.localPostgres.enabled }}
+# ── 로컬 개발 전용 PostgreSQL ────────────────────────────────────────────────
+# 운영/Zadara 에서는 켜지 않는다(localPostgres.enabled=false 기본). 'infra owns the DB' 불변식을 지키기 위해
+# 이 블록 전체가 localPostgres.enabled 로 가드된다. ephemeral(emptyDir)이라 재설치 시 데이터는 사라진다.
+#
+# 순서: Secret 과 PostgreSQL 은 pre-install/pre-upgrade hook(weight -10)으로 migrate-job(weight 0)보다 먼저 만든다.
+# migrate-job 에는 pg_isready 를 폴링하는 initContainer 가 있어 DB 가 받을 준비가 될 때까지 기다린다(migrate-job.yaml).
+{{- $pg := .Values.localPostgres }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $pg.dbSecret.name }}
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation
+type: Opaque
+stringData:
+  # 로컬 전용 연결 문자열. 운영에서는 운영자가 만든 Secret 을 쓴다(이 hook 은 렌더되지 않음).
+  {{ $pg.dbSecret.key }}: "postgresql+psycopg://{{ $pg.user }}:{{ $pg.password }}@arg-postgres.{{ .Release.Namespace }}.svc:5432/{{ $pg.database }}"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: arg-postgres
+  labels:
+    app.kubernetes.io/name: arg-postgres
+    {{- include "arg.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: arg-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: arg-postgres
+        {{- include "arg.labels" . | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999          # postgres 이미지의 postgres 유저
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: "{{ $pg.image.repository }}:{{ $pg.image.tag }}"
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: POSTGRES_USER, value: {{ $pg.user | quote }} }
+            - { name: POSTGRES_PASSWORD, value: {{ $pg.password | quote }} }
+            - { name: POSTGRES_DB, value: {{ $pg.database | quote }} }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports:
+            - { name: pg, containerPort: 5432 }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", {{ $pg.user | quote }}, "-d", {{ $pg.database | quote }}] }
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 20
+          resources:
+            {{- toYaml $pg.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+      volumes:
+        - name: data
+          emptyDir: {}         # 로컬 ephemeral. 영속성/백업은 로컬 개발 범위 밖.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: arg-postgres
+  labels:
+    app.kubernetes.io/name: arg-postgres
+    {{- include "arg.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: arg-postgres
+  ports:
+    - { name: pg, port: 5432, targetPort: pg }
+{{- end }}

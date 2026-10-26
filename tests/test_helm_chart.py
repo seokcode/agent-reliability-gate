@@ -143,3 +143,39 @@ def test_guards_do_not_affect_local_without_netpol():
     # 로컬은 netpol off 라 kubeApiCidr/dbPodLabels 가 비어도 설치가 막히지 않는다.
     out = render(values="values-local.yaml")
     assert out.returncode == 0, out.stderr
+
+
+def test_local_postgres_renders_only_when_enabled():
+    # 로컬 opt-in: enabled=true 면 ephemeral PostgreSQL(Deployment/Service)과 arg-db Secret 을 만든다(#14).
+    out = render("--set", "image.allowTag=true", "--set", "localPostgres.enabled=true", values="values-local.yaml")
+    assert out.returncode == 0, out.stderr
+    ds = [d for d in yaml.safe_load_all(out.stdout) if d]
+    pg = [d for d in ds if d["metadata"].get("name") == "arg-postgres"]
+    kinds = {d["kind"] for d in pg}
+    assert {"Deployment", "Service"} <= kinds
+    secret = next(d for d in ds if d["kind"] == "Secret" and d["metadata"]["name"] == "arg-db")
+    assert "postgresql+psycopg://" in secret["stringData"]["url"]
+    # hook 순서: postgres/secret 은 migrate-job(weight 0)보다 먼저(weight -10) 만들어진다
+    for d in pg + [secret]:
+        ann = d["metadata"]["annotations"]
+        assert ann["helm.sh/hook-weight"] == "-10" and "pre-install" in ann["helm.sh/hook"]
+
+
+def test_local_postgres_off_for_prod_contract():
+    # 운영/zadara: 차트가 DB 를 만들거나 arg-db 를 자동 생성하지 않는다('infra owns the DB').
+    ds = docs()
+    pg_resources = [d for d in ds if d["metadata"].get("name") == "arg-postgres"
+                    and d["kind"] in ("Deployment", "Service", "Secret", "StatefulSet")]
+    assert pg_resources == []
+    assert not any(d["kind"] == "Secret" and d["metadata"].get("name") == "arg-db" for d in ds)
+
+
+def test_migrate_job_waits_for_db_only_in_local_mode():
+    local = render("--set", "image.allowTag=true", "--set", "localPostgres.enabled=true", values="values-local.yaml")
+    ld = [d for d in yaml.safe_load_all(local.stdout) if d]
+    mig = next(d for d in ld if d["kind"] == "Job" and d["metadata"]["name"] == "arg-migrate")
+    inits = mig["spec"]["template"]["spec"].get("initContainers", [])
+    assert any(c["name"] == "wait-for-db" for c in inits)
+    # zadara(외부 DB)에는 wait-for-db 가 없다
+    mig_z = next(d for d in docs() if d["kind"] == "Job" and d["metadata"]["name"] == "arg-migrate")
+    assert not mig_z["spec"]["template"]["spec"].get("initContainers")
