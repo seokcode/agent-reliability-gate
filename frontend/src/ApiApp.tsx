@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api, getToken, setToken, type ComparisonRow, type DatasetRow, type Decision, type DecisionRow, type PolicyRow, type Project, type ReviewQueue, type RunRow } from './api'
 import { CasesTable, MetricsTable } from './App'
+import { DECISIONS, RUN_STATUSES, decisionCounts, decisionTrend, passRate, runStatusCounts, topViolations } from './dashboard'
 import type { Comparison } from './types'
 import './index.css'
 
@@ -239,15 +240,73 @@ function Review({ slug }: { slug: string }) {
   )
 }
 
-type Tab = 'comparisons' | 'runs' | 'approvals' | 'review'
-const TABS: [Tab, string][] = [['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토']]
+// 앱 도메인 지표 요약(#15): 최근 실행 상태, release 결정 추이, 자주 위반된 규칙. 인프라 시계열(CPU·지연 등)은 다루지 않는다.
+// 데이터는 기존 실행 목록과 읽기 전용 결정 목록 API 에서만 읽는다(최근 100건 기준).
+export function Dashboard({ slug }: { slug: string }) {
+  const runs = useAsync<RunRow[]>(() => api.runs(slug), [slug])
+  const decisions = useAsync<DecisionRow[]>(() => api.projectDecisions(slug, 100), [slug])
+  const rs = runs.data ?? []
+  const ds = decisions.data ?? []
+  const rc = runStatusCounts(rs)
+  const dc = decisionCounts(ds)
+  const rate = passRate(ds)
+  const trend = decisionTrend(ds, 20)
+  const top = topViolations(ds, 5)
+  const loading = !runs.data && !decisions.data && !runs.error && !decisions.error
+  return (
+    <section aria-labelledby="dash-h">
+      <h2 id="dash-h">대시보드</h2>
+      <p className="note">이 프로젝트의 <strong>최근 실행 {rs.length}건</strong>과 <strong>최근 release 결정 {ds.length}건</strong>(각각 최대 50·100건)을 요약합니다. 서버 지표(CPU·지연 등)는 여기서 보여 주지 않습니다.</p>
+      <Err msg={runs.error || decisions.error} />
+      {loading && <p className="muted">불러오는 중…</p>}
+      <div className="runs" aria-label="요약">
+        <div className="run">
+          <h3>release 통과율</h3>
+          <p className="big" data-testid="pass-rate">{rate === null ? '—' : `${Math.round(rate * 100)}%`}</p>
+          <p className="muted">{rate === null ? '아직 결정이 없습니다' : `통과·경고 ${dc.byDecision.pass + dc.byDecision.warn} / 전체 ${dc.total} (경고는 차단하지 않아 통과로 셈)`}</p>
+        </div>
+        <div className="run">
+          <h3>예외 승인</h3>
+          <p className="big" data-testid="overridden">{dc.overridden}건</p>
+          <p className="muted">승인된 실패를 사유와 함께 통과시킨 결정(통과율에 포함됨)</p>
+        </div>
+      </div>
+      <h3>결정 분포</h3>
+      <ul className="plain" aria-label="결정 분포">
+        {DECISIONS.map((d) => (
+          <li key={d}>
+            <DecisionBadge d={d} /> {dc.byDecision[d]}건
+            <span className="bar" aria-hidden="true"><span className={`bar-fill tone-${TONE[d]}`} style={{ width: `${dc.total ? (dc.byDecision[d] / dc.total) * 100 : 0}%` }} /></span>
+          </li>
+        ))}
+      </ul>
+      <h3>최근 결정 추이 <span className="muted">(왼쪽이 오래된 것, 최대 20건)</span></h3>
+      {trend.length === 0 ? <p className="muted">아직 결정이 없습니다. 비교 탭에서 결정을 계산하면 여기에 쌓입니다.</p> : (
+        <div className="trend" role="img" aria-label={`최근 결정 ${trend.length}건: ${trend.map((d) => DECISION_LABEL[d]).join(', ')}`}>
+          {trend.map((d, i) => <span key={i} className={`dot tone-${TONE[d]}`} title={DECISION_LABEL[d]} />)}
+        </div>
+      )}
+      <h3>자주 위반된 규칙 (상위 5)</h3>
+      {top.length === 0 ? <p className="muted">강제된 위반이 없습니다(승인 전 참고용 위반은 세지 않습니다).</p> : (
+        <ul className="plain">{top.map((v) => <li key={v.rule}><code>{v.rule}</code> · {v.count}건</li>)}</ul>
+      )}
+      <h3>실행 상태</h3>
+      <ul className="plain" aria-label="실행 상태">
+        {RUN_STATUSES.map((st) => <li key={st}><span className={`pill tone-${st === 'succeeded' ? 'good' : st === 'running' || st === 'queued' ? 'warn' : 'bad'}`}>{st}</span> {rc[st]}건</li>)}
+      </ul>
+    </section>
+  )
+}
+
+type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review'
+const TABS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토']]
 
 export default function ApiApp() {
   const [token, setTok] = useState(getToken())
   const [draft, setDraft] = useState('')
   const projects = useAsync<Project[]>(() => (token ? api.projects() : Promise.resolve([])), [token])
   const [slug, setSlug] = useState('')
-  const [tab, setTab] = useState<Tab>('comparisons')
+  const [tab, setTab] = useState<Tab>('comparisons')   // 기본 탭은 기존 동작 유지(비교·결정)
   const [cmpId, setCmpId] = useState('')
   const proj = useAsync<Project | null>(() => (slug ? api.project(slug) : Promise.resolve(null)), [slug])
   const cmps = useAsync<ComparisonRow[]>(() => (slug ? api.comparisons(slug) : Promise.resolve([])), [slug])
@@ -289,6 +348,7 @@ export default function ApiApp() {
             {TABS.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{label}</button>)}
           </nav>
           <main>
+            {tab === 'dashboard' && <Dashboard slug={slug} />}
             {tab === 'comparisons' && (
               <section aria-labelledby="cmp-h">
                 <h2 id="cmp-h">비교와 release 결정</h2>
