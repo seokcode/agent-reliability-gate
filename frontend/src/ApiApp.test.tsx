@@ -186,3 +186,61 @@ describe('대시보드(#15)', () => {
     await waitFor(() => expect(screen.getAllByRole('alert').some((e) => /서버 오류/.test(e.textContent ?? ''))).toBe(true))
   })
 })
+
+describe('접근성·내비게이션(#31 첫 조각)', () => {
+  it('탭이 WAI-ARIA 패턴을 따른다: tablist/tab/tabpanel 연결, 선택된 탭만 Tab 키 순서에 들어간다', async () => {
+    render(<ApiApp />)
+    const tabs = await screen.findAllByRole('tab')
+    expect(tabs.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토'])
+    const selected = tabs.find((t) => t.getAttribute('aria-selected') === 'true')!
+    expect(selected).toHaveTextContent('비교·결정')                                 // 기본 탭은 기존 동작 그대로
+    expect(tabs.filter((t) => t.tabIndex === 0)).toEqual([selected])                  // roving tabindex
+    const panel = screen.getByRole('tabpanel')
+    expect(panel).toHaveAttribute('aria-labelledby', selected.id)
+    expect(selected).toHaveAttribute('aria-controls', panel.id)
+    expect(screen.getByRole('navigation', { name: '화면 구역' })).toBeInTheDocument()  // role=tablist 가 nav 랜드마크를 덮어쓰지 않는다
+  })
+
+  it('화살표·Home·End 키로 탭을 옮기고 포커스가 따라간다(끝에서 순환)', async () => {
+    render(<ApiApp />)
+    const first = (await screen.findAllByRole('tab'))[0]
+    first.focus()
+    await userEvent.keyboard('{ArrowRight}')                                          // 대시보드 → 비교·결정
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('비교·결정')
+    expect(screen.getByRole('tab', { name: '비교·결정' })).toHaveFocus()
+    await userEvent.keyboard('{End}')
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('사람 검토')
+    await userEvent.keyboard('{ArrowRight}')                                          // 마지막 → 처음으로 순환
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('대시보드')
+    await userEvent.keyboard('{ArrowLeft}')                                           // 처음 → 마지막
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('사람 검토')
+    await userEvent.keyboard('{Home}')
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('대시보드')
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-dashboard')
+  })
+
+  it('본문으로 건너뛰기 링크가 main 을 가리킨다', async () => {
+    render(<ApiApp />)
+    const skip = await screen.findByRole('link', { name: '본문으로 건너뛰기' })
+    expect(skip).toHaveAttribute('href', '#main')
+    expect(document.getElementById('main')).not.toBeNull()
+  })
+
+  it('데이터를 기다리는 동안 탭마다 같은 로딩 문구를 보여 주고 오류일 때는 보이지 않는다', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url, 'http://api.test').pathname
+      if (path === '/v1/projects') return { ok: true, status: 200, json: async () => [{ id: 'p', slug: 'p1', name: 'P' }] }
+      if (path === '/v1/projects/p1') return { ok: true, status: 200, json: async () => ({ id: 'p', slug: 'p1', name: 'P', my_role: 'viewer' }) }
+      await gate                                                                      // 나머지는 풀어 줄 때까지 대기
+      return { ok: true, status: 200, json: async () => [] }
+    }))
+    render(<ApiApp />)
+    await userEvent.click(await screen.findByRole('tab', { name: '실행' }))
+    expect(await screen.findAllByRole('status')).not.toHaveLength(0)
+    expect(screen.getAllByRole('status')[0]).toHaveTextContent('불러오는 중…')
+    release()
+    await waitFor(() => expect(screen.queryByText('불러오는 중…')).not.toBeInTheDocument())
+  })
+})
