@@ -229,3 +229,28 @@ def test_otlp_is_off_by_default_and_headers_come_only_from_a_secret():
 def test_otlp_headers_without_endpoint_fail_instead_of_being_silently_ignored():
     out = render(*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "api.secrets.otlpHeaders.name=arg-otlp-headers", values=PROD)
     assert out.returncode != 0 and "otlpEndpoint" in out.stderr
+
+
+# ---- 로컬 번들 PostgreSQL + NetworkPolicy 조합(k3d 실측에서 발견한 결함) -----------------------------------------
+
+def test_local_postgres_with_netpol_allows_only_app_pods_to_reach_the_db():
+    """localPostgres.enabled + networkPolicy.enabled 일 때 default-deny 가 로컬 DB 파드에도 적용되어 API 가 DB 에 접속하지 못했다
+    (k3d 에서 arg-api 가 Ready 가 되지 않음). 로컬 DB 파드로 향하는 5432 ingress 를 API·마이그레이션·백업 파드에만 허용해야 한다."""
+    out = render("--set", "image.allowTag=true", "--set", "networkPolicy.enabled=true", "--set", "networkPolicy.dbNamespace=arg-app",
+                 "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "backup.enabled=true", values="values-local.yaml")
+    assert out.returncode == 0, out.stderr
+    ds = [d for d in yaml.safe_load_all(out.stdout) if d]
+    np = next(d for d in ds if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "arg-postgres-local")
+    assert np["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "arg-postgres"} and np["spec"]["policyTypes"] == ["Ingress"]
+    rule = np["spec"]["ingress"][0]
+    assert rule["ports"] == [{"port": 5432, "protocol": "TCP"}]
+    sources = {r["podSelector"]["matchLabels"]["app.kubernetes.io/name"] for r in rule["from"]}
+    assert sources == {"arg-api", "arg-migrate", "arg-db-backup"}                      # 웹·평가 Job 은 DB 에 접속할 수 없다
+    assert not any("namespaceSelector" in r for r in rule["from"])                      # 다른 네임스페이스에서는 열지 않는다
+
+
+def test_local_postgres_policy_is_absent_without_local_postgres_or_without_netpol():
+    prod = docs()                                                                        # localPostgres 꺼짐 + netpol 켜짐(운영 계약)
+    assert not any(d["metadata"].get("name") == "arg-postgres-local" for d in prod)
+    local = render(values="values-local.yaml")                                          # localPostgres 켜짐 + netpol 꺼짐
+    assert "arg-postgres-local" not in local.stdout
