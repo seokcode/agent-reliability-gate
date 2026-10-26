@@ -105,6 +105,8 @@ sudo k3s crictl images | grep arg-
 
 helm values에서 `image.allowTag=true` + `tag=zadara` + `pullPolicy=IfNotPresent`로 import된 이미지를 쓴다(레지스트리 pull 없음).
 
+> 위 빌드→save→전송→import 과정은 [`deploy/registryless/`](../../deploy/registryless/README.md) 스크립트로 자동화돼 있다(#38). 앱 업데이트 재배포는 `redeploy.sh`가 import + `helm upgrade`까지 한 번에 한다(#41).
+
 ### 레지스트리(GHCR)를 쓰는 정식 경로
 
 레지스트리 push 권한이 있으면(현재는 `write:packages` 부재, #39), Zadara 배포의 이미지 레지스트리로 GitHub Container Registry(GHCR)를 쓴다. AWS는 ECR, GCP는 Artifact Registry를 쓰듯 — 레지스트리는 provider 선택 사항이다.

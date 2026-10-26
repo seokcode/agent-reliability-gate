@@ -1,6 +1,6 @@
 # 개발 기록 (2026-10-25, 브랜치 feat/product-impl)
 
-각 단계가 무엇을 했고 왜 했는지, 무엇을 확인했고 무엇을 확인하지 못했는지 적는다. 계획서: [arg-product-impl-plan-1025.md](../arg-product-impl-plan-1025.md).
+각 단계가 무엇을 했고 왜 했는지, 무엇을 확인했고 무엇을 확인하지 못했는지 적는다. 계획서: [arg-product-impl-plan-1025.md](../../arg-product-impl-plan-1025.md).
 모든 모델 호출이 필요한 평가 결과(라벨·점수)는 Claude 가 만든 **임시** 값이며 사람 확인 전이다. 이 기록의 시험 결과는 한 대의 Windows PC(Docker Desktop, Python 3.12.4)에서 얻은 것이다.
 
 | 단계 | 한 일 | 이유 | 확인한 것 | 확인하지 못한 것 |
@@ -35,7 +35,7 @@
 - 개발자 로컬 Kubernetes 에서의 설치·E2E 는 chart 가 없어 하지 못했다(**미확인**).
 
 ## 인프라 설계 이어서 진행(2026-10-25 밤)
-팀이 알려준 Drive 폴더(인프라 현황 시트·그림·접속 문서)를 기준으로 인프라 설계를 구현했다. 상세는 [infra-design.md](infra-design.md).
+팀이 알려준 Drive 폴더(인프라 현황 시트·그림·접속 문서)를 기준으로 인프라 설계를 구현했다. 상세는 [infra-design.md](../infra-design.md).
 - **원인 분석 — PR 에 올라온 "비교" 코멘트**: 이 PR 은 첫 코드라 비교 대상이 없는데도 Actions 가 base/head 표를 달았다. 원인은 `arg-report` 워크플로가 PR 의 base·head 브랜치를 비교하지 않고, 저장소에 커밋된 고정 파일 `ci/fixtures/base.json`·`head.json`(2026-10-19 시제품 실행 결과)을 비교하기 때문이다. 내가 워크플로 트리거에 `arg/**` 를 포함시켰고(코드 변경만으로도 실행) 코멘트가 PR 분석처럼 보였다. 수정: fixture 가 바뀔 때만 실행하고, 코멘트 맨 위에 "고정 fixture 비교이며 이 PR 의 변경 평가가 아님"과 fixture run id 를 붙이고, 결정 블록과 구분선을 넣었다.
 - **버그 수정 — DB URL**: 인프라 Secret 의 `postgresql://` 형식 URL 을 그대로 쓰면 psycopg2 를 찾다 실패했다 → `normalize_url`(+ 시험 6개).
 - **Helm 차트** `deploy/helm/arg`: 값 계약 문서를 실제 차트로 대체. 렌더링 계약 시험 9개(digest 필수, 비루트·읽기 전용·권한 drop, Secret 값 미포함, 최소 RBAC, DB 접근 차단 정책, 마이그레이션 hook, Ingress 기본 꺼짐).
@@ -45,7 +45,7 @@
 
 ## Zadara 실제 배포·검증 완료 (2026-10-26)
 
-이전까지 **미확인**이던 "Zadara 접속과 실제 `helm install`"을 완료했다. 단일 노드 K3s에 ARG를 배포하고 E2E 20/20을 확인했다. 상세 절차와 함정은 [providers/zadara.md](providers/zadara.md).
+이전까지 **미확인**이던 "Zadara 접속과 실제 `helm install`"을 완료했다. 단일 노드 K3s에 ARG를 배포하고 E2E 20/20을 확인했다. 상세 절차와 함정은 [../cloud/zadara.md](../cloud/zadara.md).
 
 ### 한 일
 - 새 SSH keypair 생성 → zCompute `ImportKeyPair` → `RunInstances`로 새 K3s 노드(amd64, z2.large, EIP) 생성. 20 GiB 추가 볼륨을 `/var/lib/rancher`에 마운트.

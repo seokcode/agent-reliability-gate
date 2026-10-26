@@ -19,13 +19,13 @@ ARG 배포는 특정 관리형 서비스에 의존하지 않는다. 다음 재�
 
 | 대상 | 문서 | 상태 |
 |---|---|---|
-| **로컬 Kubernetes** (k3d/kind/OrbStack) | [local.md](local.md) | ✅ 검증 완료 — **기본 배포 대상** |
+| **로컬 Kubernetes** (k3d/kind/OrbStack) | [local.md](../local.md) | ✅ 검증 완료 — **기본 배포 대상** |
 | Zadara zCompute | [zadara.md](zadara.md) | ✅ 실제 배포·E2E 검증 완료 (첫 클라우드) |
 | AWS | [aws.md](aws.md) | 📝 템플릿 (미검증) |
 | GCP | [gcp.md](gcp.md) | 📝 템플릿 (미검증) |
 | 그 외 | [_template.md](_template.md) | 신규 대상 추가용 빈 템플릿 |
 
-> 코드를 몰라도 되는 **체험**(단일 컨테이너 데모, 배포 아님)은 [try-it.md](../try-it.md)를 보라.
+> 코드를 몰라도 되는 **체험**(단일 컨테이너 데모, 배포 아님)은 [try-it.md](../demo.md)를 보라.
 
 ## 새 대상(provider) 추가
 
