@@ -12,7 +12,7 @@ import datetime as dt
 import enum
 import uuid
 
-from sqlalchemy import JSON, Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -57,6 +57,12 @@ class Decision(str, enum.Enum):
     warn = "warn"
     fail = "fail"
     not_ready = "not_ready"
+
+
+class ScoreDataType(str, enum.Enum):
+    numeric = "numeric"
+    categorical = "categorical"
+    boolean = "boolean"
 
 
 def _uuid() -> uuid.UUID:
@@ -143,6 +149,31 @@ class Account(Stamped, Base):
     user: Mapped[User] = relationship(back_populates="accounts")
 
 
+class ScoreConfig(Stamped, Base):
+    """점수 스키마 정의(#55). 사람 검토·judge 점수가 숫자/범주/불리언 중 무엇이고 어떤 범위·허용값인지 규정한다.
+
+    현재 review 점수는 프론트에서 0/1 로 하드코딩돼 있어 의미·범위를 서버가 검증하지 못했다. 이 테이블로 프로젝트마다
+    척도를 정의하고 `validate_score()` 가 입력을 강제한다. 벤치마킹(스키마만, 런타임 의존 없음): Langfuse `ScoreConfig`.
+    - numeric: min_value/max_value 범위(둘 다 선택). categories 는 쓰지 않는다.
+    - categorical: categories = [{"label": str, "value": ...}] 허용값 목록.
+    - boolean: 0/1 또는 true/false.
+    """
+    __tablename__ = "score_configs"
+    __table_args__ = (
+        UniqueConstraint("project_id", "name"),
+        CheckConstraint("min_value IS NULL OR max_value IS NULL OR min_value <= max_value",
+                        name="ck_score_configs_min_le_max"),
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    data_type: Mapped[ScoreDataType] = mapped_column(Enum(ScoreDataType, name="score_data_type"))
+    min_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    categories: Mapped[list | None] = mapped_column(JsonType, nullable=True)   # [{"label","value"}]
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class Dataset(Stamped, Base):
     """평가 데이터셋 메타데이터. 케이스 본문은 source_uri 쪽(Git/파일/object storage)에 있고 행에는 지문만 둔다."""
     __tablename__ = "datasets"
@@ -225,5 +256,5 @@ class AuditLog(Stamped, Base):
 
 
 EXPECTED_TABLES = {"projects", "workspaces", "members", "users", "sessions", "accounts",
-                   "datasets", "policies", "evaluation_runs",
+                   "score_configs", "datasets", "policies", "evaluation_runs",
                    "comparisons", "release_decisions", "audit_log"}
