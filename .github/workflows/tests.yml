@@ -1,0 +1,52 @@
+# PR 마다 시험을 실제로 돌린다(#9). 이전에는 PR 에서 pytest 를 돌리는 워크플로가 없어, 차트 시험 7개가 main 에서 깨진 채 병합됐다.
+# 환경: GitHub 호스트 ubuntu-latest, PostgreSQL 17 서비스 컨테이너(Zadara 와 같은 주 버전), helm 설치. 클러스터는 없다.
+# PostgreSQL 시험이 건너뛰어지면(UNVERIFIED) 실패로 처리한다: ARG_REQUIRE_DB_TESTS=1.
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arg
+          POSTGRES_PASSWORD: ci-only-throwaway
+          POSTGRES_DB: arg
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U arg -d arg" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      ARG_REQUIRE_DB_TESTS: "1"
+      ARG_TEST_DATABASE_URL: postgresql+psycopg://arg:ci-only-throwaway@127.0.0.1:5432/arg
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: azure/setup-helm@v4
+      - name: 의존성 설치(requirements.lock)
+        run: |
+          pip install -r requirements.lock
+          pip install --no-deps -e .
+      - name: pytest (SQLite + PostgreSQL 17 + Helm 차트 렌더링)
+        run: python -m pytest -q -p no:cacheprovider
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: vitest 와 빌드
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
