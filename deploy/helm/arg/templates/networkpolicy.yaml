@@ -1,4 +1,5 @@
 {{- if .Values.networkPolicy.enabled }}
+{{- include "arg.validateNetworkPolicy" . }}
 # 기본 거부 + 필요한 경로만 허용. CNI 가 NetworkPolicy 를 지원해야 효과가 있다(K3s 기본 구성은 netpol 컨트롤러를 포함하지만 이 차트로 실제 확인한 적은 없다).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
