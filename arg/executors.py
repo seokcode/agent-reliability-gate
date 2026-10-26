@@ -88,6 +88,10 @@ def build_job_manifest(req: RunRequest, *, image: str, namespace: str = "arg-eva
     env = [{"name": k, "value": v} for k, v in _job_env(req, api_url, None, {"ARG_OUT_DIR": "/work/out", "ARG_DATA_DIR": "/work/data"}).items()]
     env.append({"name": "ARG_API_TOKEN", "valueFrom": {"secretKeyRef": {"name": token_secret[0], "key": token_secret[1]}}})
     if model_secret:
+        # 모델 게이트웨이(LiteLLM) 호출 키. optional=True 라 Secret 이 없어도 Job 은 뜨고 모델 호출 시점에 401 로 실패한다.
+        # 운영자는 eval 네임스페이스에 이 Secret(기본 이름 arg-eval-model-key)을 만들어야 한다(NOTES.txt·deploy/helm/README.md 체크리스트).
+        # KNOWN LIMITATION(#10): optional→False(없으면 Job 즉시 실패)로 바꾸는 fail-fast 와 submit() 에서 이름 설정화는
+        # 런타임 동작 변경이라 클러스터 E2E 가 필요해 #4/#8 후속으로 이연한다.
         env.append({"name": "LITELLM_API_KEY", "valueFrom": {"secretKeyRef": {"name": model_secret[0], "key": model_secret[1], "optional": True}}})
     pod_spec = {
         "restartPolicy": "Never",

@@ -44,6 +44,36 @@ def test_job_has_no_database_access_and_no_secret_values():
     assert next(e for e in env if e["name"] == "ARG_DATASET_DIGEST")["value"] == REQ.dataset_digest
 
 
+def test_job_injects_model_key_as_secret_ref_with_documented_name():
+    # 평가 Job 이 모델 게이트웨이(LiteLLM) 를 호출할 키. 운영자 체크리스트(NOTES.txt/README)의
+    # Secret 이름과 반드시 일치해야 한다. 값이 아니라 Secret 참조로만 들어간다(#10).
+    env = manifest()["spec"]["template"]["spec"]["containers"][0]["env"]
+    key = next(e for e in env if e["name"] == "LITELLM_API_KEY")
+    assert "value" not in key
+    ref = key["valueFrom"]["secretKeyRef"]
+    assert ref["name"] == "arg-eval-model-key" and ref["key"] == "key"
+    # KNOWN LIMITATION(#10): optional=True 라 Secret 이 없어도 Job 은 뜨고 모델 호출 시 401.
+    # fail-fast(optional=False) 전환은 클러스터 E2E 가 필요해 #4/#8 후속으로 이연한다.
+    assert ref["optional"] is True
+
+
+def test_job_omits_model_key_when_model_secret_disabled():
+    env = manifest(model_secret=None)["spec"]["template"]["spec"]["containers"][0]["env"]
+    assert not any(e["name"] == "LITELLM_API_KEY" for e in env)
+
+
+def test_kubernetes_executor_uses_default_model_secret_name():
+    # submit() 은 현재 model_secret 을 전달하지 않아 기본 이름이 쓰인다(#10 문서화 대상).
+    # 이 기본 이름이 바뀌면 운영자 문서도 함께 바뀌어야 하므로 고정한다.
+    http = FakeK8s({"POST": (201, {})})
+    ex = executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=http)
+    ex.submit(REQ)
+    _, _, body = http.calls[0]
+    env = body["spec"]["template"]["spec"]["containers"][0]["env"]
+    ref = next(e for e in env if e["name"] == "LITELLM_API_KEY")["valueFrom"]["secretKeyRef"]
+    assert ref["name"] == "arg-eval-model-key"
+
+
 def test_job_manifest_custom_namespace_service_account_and_timeout():
     m = manifest(namespace="eval-x", service_account="arg-eval-sa", timeout_seconds=120)
     assert m["metadata"]["namespace"] == "eval-x" and m["spec"]["activeDeadlineSeconds"] == 120
