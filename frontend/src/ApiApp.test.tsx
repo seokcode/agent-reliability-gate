@@ -94,3 +94,46 @@ describe('ApiApp', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('인증이 필요하다'))
   })
 })
+
+describe('빈 상태 안내(#20)', () => {
+  it('토큰 입력 화면이 토큰을 얻는 방법을 알려 준다', async () => {
+    setToken('')
+    render(<ApiApp />)
+    expect(screen.getByRole('heading', { name: '토큰이 없나요?' })).toBeInTheDocument()
+    expect(screen.getByText(/make_dev_tokens\.py/)).toBeInTheDocument()
+    expect(screen.getByText(/try_it\.py/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/arg-[A-Za-z0-9_-]{20,}/)          // 토큰 값은 어디에도 쓰지 않는다
+  })
+
+  it('프로젝트가 하나도 없으면 만드는 방법을 알려 주고 이 화면이 콘솔임을 밝힌다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (url.endsWith('/v1/projects') ? [] : {}) })))
+    render(<ApiApp />)
+    await waitFor(() => expect(screen.getByRole('heading', { name: '접근할 수 있는 프로젝트가 없습니다' })).toBeInTheDocument())
+    expect(screen.getByText(/리뷰·승인 콘솔/)).toBeInTheDocument()
+    expect(screen.getAllByText(/POST \/v1\/projects/).length).toBeGreaterThan(0)
+  })
+
+  it('API 오류일 때는 빈 상태 안내 대신 오류를 보여 준다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ detail: '인증이 필요하다' }) })))
+    render(<ApiApp />)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('인증이 필요하다'))
+    expect(screen.queryByRole('heading', { name: '접근할 수 있는 프로젝트가 없습니다' })).not.toBeInTheDocument()
+  })
+
+  it('프로젝트는 있고 비교가 없으면 비교 탭이 만드는 방법을 알려 준다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url, 'http://api.test').pathname
+      const body = path === '/v1/projects' ? [{ id: 'p', slug: 'p1', name: '프로젝트 1' }] : path === '/v1/projects/p1' ? { id: 'p', slug: 'p1', name: '프로젝트 1', my_role: 'viewer' } : []
+      return { ok: true, status: 200, json: async () => body }
+    }))
+    render(<ApiApp />)
+    await waitFor(() => expect(screen.getByText(/비교 기록이 없습니다/)).toBeInTheDocument())
+    expect(screen.getByText(/POST \/v1\/projects\/\{slug\}\/comparisons/)).toBeInTheDocument()
+  })
+
+  it('데이터가 있으면 빈 상태 안내를 내지 않는다', async () => {
+    render(<ApiApp />)                           // 기본 mock: 비교 1건, 데이터셋 1건 — 비교 탭은 데이터가 있어 안내가 없다
+    await waitFor(() => expect(screen.getByText('비교와 release 결정')).toBeInTheDocument())
+    expect(screen.queryByText(/비교 기록이 없습니다/)).not.toBeInTheDocument()
+  })
+})

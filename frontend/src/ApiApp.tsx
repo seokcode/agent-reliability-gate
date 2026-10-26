@@ -40,6 +40,37 @@ function Err({ msg }: { msg: string }) {
   return msg ? <p className="error" role="alert">{msg}</p> : null
 }
 
+// 토큰을 어디서 얻는지 화면에서 알려 준다(#20). 값은 어디에도 쓰지 않고 위치와 명령만 안내한다.
+export function TokenHelp() {
+  return (
+    <section className="help" aria-labelledby="token-help-h">
+      <h2 id="token-help-h">토큰이 없나요?</h2>
+      <ul className="plain">
+        <li><strong>개발·로컬 설치</strong>: 저장소에서 <code>python scripts/make_dev_tokens.py</code> 를 실행하면 <code>scripts/secrets/tokens.env</code> 에 역할별 토큰이 만들어집니다(<code>ARG_E2E_TOKEN_ADMIN=</code> 뒤의 문자열을 붙여 넣으세요).</li>
+        <li><strong>체험(배포 아님)</strong>: <code>python scripts/try_it.py</code> 가 임시 토큰을 만들고 <code>.try_it/tokens.env</code> 에 저장합니다.</li>
+        <li><strong>클러스터 설치</strong>: 운영자가 만든 토큰 Secret 의 해시에 대응하는 토큰을 운영자에게 받으세요. 이 화면은 토큰을 발급하지 않습니다.</li>
+      </ul>
+      <p className="note">자세한 순서는 저장소의 <code>docs/getting-started.md</code> 를 보세요. 토큰은 이 브라우저 탭의 sessionStorage 에만 저장됩니다.</p>
+    </section>
+  )
+}
+
+// 프로젝트가 하나도 없을 때의 안내(#20). 이 화면은 리뷰·승인 콘솔이라 프로젝트를 만들지 않는다는 점과 만드는 방법을 알려 준다.
+export function NoProjectsHelp({ role }: { role?: string }) {
+  return (
+    <section className="help" aria-labelledby="no-projects-h">
+      <h2 id="no-projects-h">접근할 수 있는 프로젝트가 없습니다</h2>
+      <p>이 화면은 <strong>리뷰·승인 콘솔</strong>이며 프로젝트·데이터셋·정책·실행은 여기서 만들지 않습니다(생성 화면은 아직 없습니다). 처음 설치한 직후에는 비어 있는 것이 정상입니다.</p>
+      <ul className="plain">
+        <li><strong>프로젝트 만들기</strong>: 플랫폼 관리자 토큰으로 <code>POST /v1/projects</code> (본문 <code>{'{'}"slug": "my-project", "name": "내 프로젝트"{'}'}</code>). API 문서는 서버의 <code>/docs</code>.</li>
+        <li><strong>멤버 추가</strong>: <code>POST /v1/projects/&#123;slug&#125;/members</code> 로 이 토큰의 사용자(subject)를 역할과 함께 등록해야 목록에 나타납니다.</li>
+        <li>그다음 데이터셋 → 정책 → 실행 순서입니다. 전체 순서와 예시는 <code>docs/getting-started.md</code>.</li>
+      </ul>
+      {role === 'viewer' && <p className="note">현재 토큰은 읽기 전용(viewer)입니다.</p>}
+    </section>
+  )
+}
+
 function Approvals({ slug, role }: { slug: string; role: string }) {
   const ds = useAsync<DatasetRow[]>(() => api.datasets(slug), [slug])
   const po = useAsync<PolicyRow[]>(() => api.policies(slug), [slug])
@@ -69,7 +100,7 @@ function Approvals({ slug, role }: { slug: string; role: string }) {
             {!d.approved && canApprove && <button onClick={() => approve('ds', d.id)}>승인</button>}
           </li>
         ))}
-        {ds.data?.length === 0 && <li className="muted">등록된 데이터셋이 없습니다.</li>}
+        {ds.data?.length === 0 && <li className="muted">등록된 데이터셋이 없습니다. <code>POST /v1/projects/&#123;slug&#125;/datasets</code> 로 이름·버전·digest·건수를 등록하세요. 등록 뒤 승인자가 승인해야 결정이 <code>not_ready</code> 를 벗어납니다.</li>}
       </ul>
       <h3>정책 기준값</h3>
       <ul className="plain">
@@ -80,7 +111,7 @@ function Approvals({ slug, role }: { slug: string; role: string }) {
             {!x.thresholds_approved && canApprove && <button onClick={() => approve('po', x.id)}>승인</button>}
           </li>
         ))}
-        {po.data?.length === 0 && <li className="muted">등록된 정책이 없습니다.</li>}
+        {po.data?.length === 0 && <li className="muted">등록된 정책이 없습니다. <code>POST /v1/projects/&#123;slug&#125;/policies</code> 로 정책(예: 저장소의 <code>policies/default.yaml</code>)을 등록하세요. 기준값은 승인자가 승인해야 적용됩니다.</li>}
       </ul>
     </section>
   )
@@ -109,7 +140,7 @@ function Runs({ slug, role, onChange }: { slug: string; role: string; onChange: 
               </td>
             </tr>
           ))}
-          {runs.data?.length === 0 && <tr><td colSpan={4} className="muted">실행 기록이 없습니다.</td></tr>}
+          {runs.data?.length === 0 && <tr><td colSpan={4} className="muted">실행 기록이 없습니다. 평가 실행은 <code>POST /v1/projects/&#123;slug&#125;/runs</code> 로 요청하고, 데이터셋이 먼저 등록되어 있어야 합니다.</td></tr>}
         </tbody>
       </table>
       <button onClick={runs.reload}>새로고침</button>
@@ -201,7 +232,7 @@ function Review({ slug }: { slug: string }) {
               )}
             </li>
           ))}
-          {q.items.length === 0 && <li className="muted">검토 대상이 없습니다.</li>}
+          {q.items.length === 0 && <li className="muted">검토 대상이 없습니다(이 실행에는 사람이 먼저 봐야 할 후보가 없습니다).</li>}
         </ul>
       )}
     </section>
@@ -232,6 +263,7 @@ export default function ApiApp() {
           <label>API 토큰 <input type="password" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} /></label>{' '}
           <button type="submit" disabled={!draft}>연결</button>
         </form>
+        <TokenHelp />
       </div>
     )
   }
@@ -250,7 +282,7 @@ export default function ApiApp() {
         </div>
       </header>
       <Err msg={projects.error || proj.error} />
-      {projects.data?.length === 0 && <p className="muted">접근 가능한 프로젝트가 없습니다. 관리자에게 멤버 등록을 요청하세요.</p>}
+      {projects.data?.length === 0 && !projects.error && <NoProjectsHelp />}
       {slug && (
         <>
           <nav role="tablist" className="filters">
@@ -261,7 +293,7 @@ export default function ApiApp() {
               <section aria-labelledby="cmp-h">
                 <h2 id="cmp-h">비교와 release 결정</h2>
                 <Err msg={cmps.error} />
-                {cmps.data?.length === 0 && <p className="muted">비교 기록이 없습니다.</p>}
+                {cmps.data?.length === 0 && <p className="muted">비교 기록이 없습니다. 같은 데이터셋으로 base·head 실행이 모두 <strong>성공</strong>한 뒤 <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 만듭니다(실행 상태는 '실행' 탭).</p>}
                 {(cmps.data?.length ?? 0) > 0 && (
                   <label>비교 선택 <select aria-label="비교 선택" value={selected?.id} onChange={(e) => setCmpId(e.target.value)}>
                     {cmps.data!.map((c) => <option key={c.id} value={c.id}>{new Date(c.created_at).toLocaleString('ko-KR')} · {c.id.slice(0, 8)}</option>)}

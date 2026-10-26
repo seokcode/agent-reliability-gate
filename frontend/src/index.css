@@ -95,3 +95,7 @@ ul.plain li { padding: 6px 0; border-bottom: 1px solid var(--border); }
 [role='tab'][aria-selected='true'] { background: var(--brand); color: #fff; }
 button { cursor: pointer; }
 .pill.tone-warn { background: var(--warn-bg); }
+
+.help { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin: 16px 0; max-width: 760px; }
+.help h2 { margin-top: 0; font-size: 1.05rem; }
+.help code { overflow-wrap: anywhere; }
