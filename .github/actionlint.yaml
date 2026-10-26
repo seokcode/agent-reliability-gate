@@ -1,0 +1,4 @@
+# self-hosted runner 커스텀 라벨 등록. deploy 잡(#33)이 이 라벨의 러너에서만 돈다.
+self-hosted-runner:
+  labels:
+    - arg-deploy

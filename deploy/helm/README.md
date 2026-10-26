@@ -31,3 +31,33 @@ helm install arg deploy/helm/arg -n arg-app -f deploy/helm/arg/values-local.yaml
 - `arg-db` 를 손으로 만들지 않는다 — localPostgres hook 이 pre-install 로 먼저 만들고, migrate-job 의 `wait-for-db` initContainer 가 DB 준비를 기다린다.
 - 데이터는 emptyDir(ephemeral)이라 재설치하면 사라진다. 영속성·백업은 로컬 범위 밖.
 - 모델 평가까지 돌리려면 `arg-eval/arg-eval-model-key` Secret 도 만든다(없으면 평가 Job 이 모델 호출 401).
+
+## 클라우드 자동 배포 (CD, self-hosted runner, #33)
+
+클라우드 클러스터(첫 지원 provider: Zadara K3s)는 **GitHub Actions self-hosted runner** 로 자동 배포한다. `publish-images.yml` 의 `deploy` 잡이 담당한다: 빌드·서명(GitHub-hosted)과 분리되어, self-hosted runner 는 **서명 검증 + `helm upgrade` 만** 한다.
+
+```
+git tag v* → publish(GitHub-hosted: 빌드·Trivy·cosign·SBOM → GHCR)
+          → deploy(self-hosted: cosign verify → helm upgrade --atomic)
+```
+
+### 오픈소스가 제공하는 것
+- `deploy` 워크플로 잡 + self-hosted 라벨 규약 `arg-deploy`
+- digest 고정 배포(태그 아님) + 배포 전 서명 검증
+- 이 셋업 가이드
+
+### 클러스터 소유자가 해야 하는 것 (provider 무관)
+1. **self-hosted runner 등록** — 클러스터 API 에 닿는 네트워크 위치에 둔다(예: bastion VM). 라벨 `arg-deploy`. 전용 OS 사용자(root/sudo·docker 없이), helm·kubectl·cosign 만 설치. `--ephemeral` 권장.
+2. **kubeconfig** — runner 로컬 `~/.kube/config`(mode 600)에만 둔다. **GitHub Secret 에 클러스터 자격증명을 올리지 않는다.** namespace 한정 ServiceAccount 토큰 권장(cluster-admin 금지).
+3. **운영자 Secret** — 설치 전 체크리스트(위 "로컬 개발 설치"의 arg-api-tokens, arg-eval-job-token, 모델 평가 시 arg-eval-model-key) 를 대상 네임스페이스에 만든다. DB 는 provider 가 운영하는 PostgreSQL 의 arg-db Secret.
+4. **저장소 변수(Settings → Variables)로 활성화** — 기본은 꺼져 있다:
+   - `ARG_DEPLOY_ENABLED=true`
+   - `ARG_DEPLOY_ENVIRONMENT=<환경 이름>` (GitHub Environment 승인 게이트)
+   - `ARG_DEPLOY_VALUES=deploy/helm/arg/values-<provider>.yaml`
+   - `ARG_DEPLOY_NAMESPACE=<네임스페이스>`
+5. **GitHub Environment 승인자 지정** — 배포 전 수동 승인 게이트.
+
+### 보안 계약
+- `deploy` 잡은 tag/수동 실행에서만 트리거된다. 포크 PR 은 self-hosted runner 에서 실행되지 않는다.
+- 배포 전 `cosign verify` 로 **이 저장소의 publish 워크플로가 서명한 digest** 만 통과시킨다.
+- 실제 클러스터 주소·IP·자격증명은 저장소/이슈/가이드에 넣지 않는다(placeholder·runner 로컬·Secret).

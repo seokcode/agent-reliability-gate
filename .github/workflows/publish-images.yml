@@ -2,6 +2,7 @@
 # 게시는 외부에 공개되는 동작이므로 push 마다 돌지 않고 태그(v*) 또는 수동 실행에서만 돈다.
 # 게시 전에 release-gate(`make release-gate`: 시험·프론트 빌드·차트 검사·fixture gate 보고)가 통과해야 한다.
 # 게시 후 digest 를 Trivy 로 스캔(HIGH/CRITICAL 차단)하고, cosign keyless 로 서명하고, syft SBOM 을 attestation 으로 첨부한다.
+# 마지막으로 deploy 잡이 self-hosted runner(라벨 arg-deploy)에서 서명 검증 후 helm 으로 배포한다(#33). deploy 는 기본 꺼짐(vars.ARG_DEPLOY_ENABLED).
 # 아직 실행해 본 적 없음(UNVERIFIED): 이 저장소에서 처음 쓰이는 워크플로이며 GHCR 쓰기 권한(packages: write)과 서명용 id-token: write 가 필요하다.
 name: publish-images
 on:
@@ -115,3 +116,73 @@ jobs:
           IMAGE: ghcr.io/seokcode/${{ matrix.image }}
         run: |
           echo "${IMAGE}@${DIGEST}" | tee -a "$GITHUB_STEP_SUMMARY"
+      # digest 를 deploy 잡으로 넘긴다(matrix 잡 output 은 인스턴스별로 덮어써지므로 artifact 로 집계).
+      - name: digest 를 artifact 로 저장
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p digests
+          echo -n "${DIGEST}" > "digests/${{ matrix.image }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.image }}
+          path: digests/${{ matrix.image }}
+          retention-days: 1
+
+  # ---------------------------------------------------------------------------
+  # 배포(CD): self-hosted runner 에서만 돈다. 빌드/서명과 분리해 러너는 helm 배포만 한다(#33).
+  # - 포크 PR 가드: 이 워크플로는 tag/dispatch 로만 트리거되므로 포크 PR 이 self-hosted 에서 실행되지 않는다.
+  # - digest 는 publish 잡이 올린 artifact 에서 모은다. 배포 전 cosign 으로 서명을 검증한다.
+  # - kubeconfig 는 러너 로컬(~/.kube/config)에만 둔다. GitHub Secret 에 클러스터 자격증명을 올리지 않는다.
+  # 활성화 조건: self-hosted runner(라벨 arg-deploy)가 등록되어 있어야 한다. 없으면 이 잡은 대기만 한다.
+  deploy:
+    needs: publish
+    if: ${{ vars.ARG_DEPLOY_ENABLED == 'true' }}   # 러너·환경이 준비된 저장소에서만 켠다(기본 꺼짐)
+    runs-on: [self-hosted, arg-deploy]
+    environment: ${{ vars.ARG_DEPLOY_ENVIRONMENT || 'zadara' }}   # 배포 승인 게이트
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: digest 로드
+        id: dg
+        run: |
+          {
+            echo "api=$(cat digests/arg-api)"
+            echo "eval=$(cat digests/arg-eval-runner)"
+            echo "web=$(cat digests/arg-web)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@v3.7.0
+      - name: 서명 검증(배포 전 필수)
+        env:
+          API: ${{ steps.dg.outputs.api }}
+          EVAL: ${{ steps.dg.outputs.eval }}
+          WEB: ${{ steps.dg.outputs.web }}
+        run: |
+          # 이 저장소의 publish 워크플로가 서명한 digest 만 통과시킨다(keyless OIDC 신원 제한).
+          ident="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/publish-images.yml@${GITHUB_REF}"
+          for ref in "ghcr.io/seokcode/arg-api@${API}" "ghcr.io/seokcode/arg-eval-runner@${EVAL}" "ghcr.io/seokcode/arg-web@${WEB}"; do
+            cosign verify "$ref" \
+              --certificate-identity "$ident" \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" >/dev/null
+          done
+      - uses: azure/setup-helm@v4
+      - name: helm 배포(digest 고정, atomic)
+        env:
+          API: ${{ steps.dg.outputs.api }}
+          EVAL: ${{ steps.dg.outputs.eval }}
+          WEB: ${{ steps.dg.outputs.web }}
+          VALUES: ${{ vars.ARG_DEPLOY_VALUES || 'deploy/helm/arg/values-zadara.yaml' }}
+          NS: ${{ vars.ARG_DEPLOY_NAMESPACE || 'arg-app' }}
+        run: |
+          # kubeconfig 는 러너 로컬(~/.kube/config)에 있어야 한다(GitHub Secret 에 올리지 않음).
+          helm upgrade --install arg deploy/helm/arg -n "$NS" -f "$VALUES" \
+            --set image.api.digest="${API}" \
+            --set image.web.digest="${WEB}" \
+            --set image.eval.digest="${EVAL}" \
+            --atomic --timeout 5m
