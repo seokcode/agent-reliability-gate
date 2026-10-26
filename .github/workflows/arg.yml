@@ -17,6 +17,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  statuses: write          # commit status(arg/gate) 게시(#26). fork PR 은 읽기 전용 토큰이라 게시를 건너뛴다
 jobs:
   report:
     runs-on: ubuntu-latest
@@ -35,17 +36,22 @@ jobs:
         run: |
           arg report out/cmp.json --format summary >> "$GITHUB_STEP_SUMMARY"
           cat out/gate.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-      - name: PR comment (같은 코멘트를 갱신)
+      - name: PR 코멘트 본문 만들기
         if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           arg report out/cmp.json --format github --out out/comment.md > /dev/null
           BASE_ID=$(python -c "import json;print(json.load(open('ci/fixtures/base.json',encoding='utf-8'))['run']['run_id'])")
           HEAD_ID=$(python -c "import json;print(json.load(open('ci/fixtures/head.json',encoding='utf-8'))['run']['run_id'])")
           { echo "> **고정 fixture 비교입니다 — 이 PR 의 코드 변경을 평가한 결과가 아닙니다.** \`ci/fixtures/base.json\`(${BASE_ID})과 \`head.json\`(${HEAD_ID})을 비교했습니다."; echo; cat out/comment.md; echo; echo "---"; echo; [ -f out/gate.md ] && cat out/gate.md; } > out/comment_full.md
           mv out/comment_full.md out/comment.md
-          gh pr comment "${{ github.event.pull_request.number }}" --body-file out/comment.md --edit-last --create-if-none
+      - name: GitHub 에 결과 게시(commit status arg/gate + 단일 upsert 코멘트)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
+        run: |
+          FORK_FLAG=""; [ "$IS_FORK" = "true" ] && FORK_FLAG="--fork"
+          python scripts/gate_status.py --gate out/gate.json --repo "${{ github.repository }}" --sha "${{ github.event.pull_request.head.sha }}"             --pr "${{ github.event.pull_request.number }}" --comment-file out/comment.md --context "arg/gate"             --target-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" $FORK_FLAG
       - name: 결과 보관 (artifact) — base 결과 저장 위치 안건의 v0.1 방식(local/CI artifact)
         if: always()
         uses: actions/upload-artifact@v4
