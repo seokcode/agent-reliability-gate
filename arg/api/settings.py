@@ -11,6 +11,9 @@ class Settings:
     allow_dev_token: bool = False           # ARG_ALLOW_DEV_TOKEN=1 일 때만 ARG_DEV_TOKEN 을 받는다(로컬 개발 전용)
     dev_token: str | None = None            # ARG_DEV_TOKEN
     cors_origins: tuple[str, ...] = ()      # ARG_CORS_ORIGINS(쉼표 구분). 같은 출처 배포면 비워 둔다
+    public_origin: str = ""                 # ARG_PUBLIC_ORIGIN: 쿠키 CSRF Origin 검사 기준(예: https://arg.example.com)
+    session_ttl_seconds: int = 43200        # ARG_SESSION_TTL_SECONDS: 세션 절대 만료(기본 12h)
+    insecure_cookies: bool = False          # ARG_INSECURE_COOKIES=1: localhost HTTP 개발용. 운영 금지(Secure 해제)
     executor: str = "noop"                  # ARG_EXECUTOR: noop | local | k8s
     run_timeout_seconds: int = 3600         # ARG_RUN_TIMEOUT_SECONDS: running 이 이 시간을 넘으면 timed_out
 
@@ -22,6 +25,9 @@ class Settings:
             allow_dev_token=os.environ.get("ARG_ALLOW_DEV_TOKEN") == "1",
             dev_token=os.environ.get("ARG_DEV_TOKEN") or None,
             cors_origins=origins,
+            public_origin=os.environ.get("ARG_PUBLIC_ORIGIN", "").rstrip("/"),
+            session_ttl_seconds=int(os.environ.get("ARG_SESSION_TTL_SECONDS", "43200")),
+            insecure_cookies=os.environ.get("ARG_INSECURE_COOKIES") == "1",
             executor=os.environ.get("ARG_EXECUTOR", "noop"),
             run_timeout_seconds=int(os.environ.get("ARG_RUN_TIMEOUT_SECONDS", "3600")),
         )

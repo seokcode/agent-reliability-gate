@@ -248,6 +248,45 @@ def cmd_publish(a):
     print(f"published {name} -> {dest}")
 
 
+def cmd_user_create_admin(a):
+    """플랫폼 관리자 계정 생성(#83). 비번은 --random(1회 출력) 또는 getpass 로 입력. 환경변수·인자로 받지 않는다."""
+    import getpass
+    import secrets as _secrets
+
+    from .api import passwords as pw
+    from .db import models as m
+    from .db.session import make_engine, make_session_factory
+
+    email = a.email.strip().lower()
+    subject = a.subject or email
+    if a.random:
+        password = _secrets.token_urlsafe(18)
+        shown = password
+    else:
+        password = getpass.getpass("새 관리자 비밀번호: ")
+        if password != getpass.getpass("비밀번호 확인: "):
+            print("비밀번호가 일치하지 않습니다", file=sys.stderr)
+            return 1
+        shown = None
+    if len(password) < pw.MIN_PASSWORD_CHARS:
+        print(f"비밀번호는 최소 {pw.MIN_PASSWORD_CHARS}자 이상이어야 합니다", file=sys.stderr)
+        return 1
+
+    sf = make_session_factory(make_engine())
+    with sf() as db:
+        existing = db.query(m.User).filter(m.User.email_normalized == email).one_or_none()
+        if existing:
+            print(f"이미 존재하는 이메일입니다: {email}", file=sys.stderr)
+            return 1
+        db.add(m.User(subject=subject, email=a.email.strip(), email_normalized=email,
+                      password_hash=pw.hash_password(password), platform_admin=True))
+        db.commit()
+    print(f"관리자 생성됨: subject={subject}, email={email}")
+    if shown is not None:
+        print(f"임시 비밀번호(1회 표시, 지금 저장하세요): {shown}")
+    return 0
+
+
 def main(argv=None):
     _stdout()
     ap = argparse.ArgumentParser(prog="arg", description="ARG: 모델·프롬프트 변경 전후(base/head) 비교 (v0.1 report-only)")
@@ -288,6 +327,14 @@ def main(argv=None):
 
     u = sub.add_parser("publish"); u.add_argument("cmp"); u.add_argument("--to", required=True); u.add_argument("--title")
     u.set_defaults(fn=cmd_publish)
+
+    usr = sub.add_parser("user", help="사용자 관리")
+    usr_sub = usr.add_subparsers(dest="user_cmd", required=True)
+    ca = usr_sub.add_parser("create-admin", help="플랫폼 관리자 계정 생성(#83)")
+    ca.add_argument("--email", required=True)
+    ca.add_argument("--subject", help="생략 시 이메일을 subject 로 사용")
+    ca.add_argument("--random", action="store_true", help="무작위 비밀번호를 생성해 1회 출력(getpass 대신)")
+    ca.set_defaults(fn=cmd_user_create_admin)
 
     a = ap.parse_args(argv)
     return a.fn(a) or 0
