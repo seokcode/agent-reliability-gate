@@ -267,3 +267,70 @@ def test_model_key_secret_name_is_configurable_and_reaches_the_api_environment()
     assert env["ARG_EVAL_MODEL_SECRET"] == "my-key" and env["ARG_EVAL_MODEL_SECRET_KEY"] == "token"
     none = next(sp for n, sp in pod_specs(docs("--set", "evalJob.modelKeySecret.name=")) if n == "arg-api")["containers"][0]
     assert {e["name"]: e.get("value") for e in none["env"]}["ARG_EVAL_MODEL_SECRET"] == ""                       # 빈 이름 = 키 없이 실행
+
+
+# ---- #72: 게이트웨이·외부 DB egress, 백업 파드 egress ---------------------------------------------------------
+
+def policies(*extra, values="values-local.yaml", backup=True):
+    out = render("--set", "image.allowTag=true", "--set", "networkPolicy.enabled=true", "--set", "networkPolicy.dbNamespace=arg-app",
+                 "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", f"backup.enabled={'true' if backup else 'false'}", *extra, values=values)
+    assert out.returncode == 0, out.stderr
+    return {d["metadata"]["name"] + ("@eval" if d["metadata"].get("namespace") == "arg-eval" else ""): d
+            for d in yaml.safe_load_all(out.stdout) if d and d["kind"] == "NetworkPolicy"}
+
+
+def egress_targets(policy):
+    out = []
+    for r in policy["spec"].get("egress", []):
+        for t in r.get("to", []):
+            out.append((t.get("ipBlock") or {}).get("cidr") or (t.get("namespaceSelector") or {}).get("matchLabels", {}).get("kubernetes.io/metadata.name"))
+    return out
+
+
+def test_every_network_policy_rule_has_the_right_shape():
+    """실제 API 서버가 거부한 구조 결함(egress 규칙이 ingress 정책 안으로 들어감)을 렌더링 단계에서 잡는다: ingress 는 from/ports, egress 는 to/ports 만."""
+    for name, p in policies("--set", "networkPolicy.gateway.namespace=gw", "--set", "networkPolicy.externalDb.cidr=10.8.8.8/32").items():
+        types = set(p["spec"].get("policyTypes", []))
+        for r in p["spec"].get("ingress", []):
+            assert set(r) <= {"from", "ports"} and "Ingress" in types, name
+        for r in p["spec"].get("egress", []):
+            assert set(r) <= {"to", "ports"} and "Egress" in types, name
+
+
+def test_defaults_add_no_gateway_or_external_db_rules():
+    ps = policies()
+    assert egress_targets(ps["arg-eval-job@eval"]) == ["kube-system", "arg-app", "0.0.0.0/0"]     # DNS, API, 공인 443 — 기존과 동일
+    assert "10.8.8.8/32" not in str(ps) and "gw" not in egress_targets(ps["arg-api"])
+
+
+def test_gateway_setting_opens_only_that_namespace_and_port_for_api_and_eval_jobs():
+    ps = policies("--set", "networkPolicy.gateway.namespace=gw", "--set", "networkPolicy.gateway.podLabels.app=litellm", "--set", "networkPolicy.gateway.port=4000")
+    for name in ("arg-api", "arg-eval-job@eval"):
+        rule = next(r for r in ps[name]["spec"]["egress"] if any((t.get("namespaceSelector") or {}).get("matchLabels", {}).get("kubernetes.io/metadata.name") == "gw" for t in r["to"]))
+        assert rule["to"][0]["podSelector"]["matchLabels"] == {"app": "litellm"} and rule["ports"] == [{"port": 4000, "protocol": "TCP"}], name
+        assert egress_targets(ps[name]).count("0.0.0.0/0") == 1, name                              # 새로 0.0.0.0/0 을 열지 않는다
+    assert "gw" not in egress_targets(ps["arg-migrate"]) and "gw" not in egress_targets(ps["arg-db-backup"])    # DB 용 파드에는 게이트웨이 규칙 없음
+
+
+def test_external_db_setting_opens_one_cidr_and_port_for_api_migrate_and_backup_only():
+    ps = policies("--set", "networkPolicy.externalDb.cidr=10.8.8.8/32", "--set", "networkPolicy.externalDb.port=6432")
+    for name in ("arg-api", "arg-migrate", "arg-db-backup"):
+        rule = next(r for r in ps[name]["spec"]["egress"] if any((t.get("ipBlock") or {}).get("cidr") == "10.8.8.8/32" for t in r["to"]))
+        assert rule["ports"] == [{"port": 6432, "protocol": "TCP"}], name
+    assert "10.8.8.8/32" not in egress_targets(ps["arg-eval-job@eval"])                           # 평가 Job 은 DB 로 나가지 못한다(기존 계약)
+
+
+def test_backup_pods_get_their_own_egress_policy_only_when_backup_is_enabled():
+    """default-deny 가 백업 파드에도 적용되어 DNS·DB 접속이 막혔다(k3d 실측: pg_dump Connection refused)."""
+    ps = policies()
+    bp = ps["arg-db-backup"]
+    assert bp["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "arg-db-backup"} and bp["spec"]["policyTypes"] == ["Egress"]
+    assert egress_targets(bp) == ["kube-system", "arg-app"]                                        # DNS 와 DB 만
+    assert "arg-db-backup" not in policies(backup=False)
+
+
+def test_backup_scripts_wait_for_the_database_after_pod_start():
+    """파드가 막 시작한 직후 몇 초는 NetworkPolicy 가 아직 적용되지 않아 접속이 거부된다(k3d 실측). 스크립트가 DB 를 기다려야 한다."""
+    out = render("--set", "image.allowTag=true", "--set", "backup.enabled=true", values="values-local.yaml")
+    cm = next(d for d in yaml.safe_load_all(out.stdout) if d and d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arg-db-backup-scripts")
+    assert "pg_isready" in cm["data"]["backup.sh"] and "pg_isready" in cm["data"]["restore_check.sh"]

@@ -29,6 +29,10 @@ data:
     # pg_dump(custom 형식)를 /backup 에 저장하고 retentionDays 보다 오래된 파일을 지운다. 접속 문자열은 로그에 출력하지 않는다.
     set -euo pipefail
     URL="${ARG_DATABASE_URL/+psycopg/}"       # pg_dump 는 드라이버 접미사(+psycopg)가 없는 표준 URL 만 이해한다
+    # NetworkPolicy 를 쓰는 클러스터에서는 파드가 막 시작한 직후 몇 초 동안 정책이 아직 적용되지 않아 접속이 거부될 수 있다(k3d 실측).
+    # DB 가 받아 줄 때까지 최대 120초 기다린다.
+    for i in $(seq 1 60); do pg_isready -q -d "$URL" && break; sleep 2; done
+    pg_isready -q -d "$URL" || { echo "DB 에 접속할 수 없다(120초 대기 후)" >&2; exit 1; }
     OUT="/backup/arg-$(date -u +%Y%m%dT%H%M%SZ).dump"
     pg_dump "$URL" --format=custom --no-owner --file "$OUT"
     test -s "$OUT"
@@ -41,6 +45,7 @@ data:
     set -euo pipefail
     URL="${ARG_DATABASE_URL/+psycopg/}"
     ADMIN="${URL%/*}/postgres"; TMP="${URL%/*}/arg_restore_check"
+    for i in $(seq 1 60); do pg_isready -q -d "$ADMIN" && break; sleep 2; done       # 파드 시작 직후 NetworkPolicy 동기화 대기
     LATEST="$(ls -1t /backup/arg-*.dump | head -1)"
     psql "$ADMIN" -v ON_ERROR_STOP=1 -c "drop database if exists arg_restore_check" -c "create database arg_restore_check"
     trap 'psql "$ADMIN" -c "drop database if exists arg_restore_check" >/dev/null' EXIT
