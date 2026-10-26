@@ -36,3 +36,10 @@ In a cluster the Helm chart can run a backup CronJob and a one-off restore rehea
 
 ## Observability
 `/metrics` (Prometheus, internal only), JSON logs on stdout with `request_id` / `trace_id`, OTLP traces when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. See `deploy/monitoring/`.
+
+### Trace store 중립성·장애 격리 (#25)
+외부 trace store(Langfuse 등)는 **선택적·best-effort**다. 설계 보장:
+- **미설정/부분설정 시 no-op**: `LANGFUSE_HOST`+public/secret key 가 모두 있어야 활성화되고, 아니면 `NullTraceStore` 가 쓰여 trace/score 전송만 생략된다(핵심 gate 흐름 유지). `tests/test_trace_store.py` 로 고정.
+- **장애 비전파**: 활성 구현도 백엔드 호출 실패를 삼켜 `False`/`None` 을 돌려준다 — 관측 백엔드가 다운돼도 release decision 이 실패로 전파되지 않는다.
+- **데이터 경계**: trace store 를 켜면 평가 generation 의 메타데이터(모델·지연·score)가 외부 백엔드로 나간다. 응답 본문 원문은 저장하지 않는다(결과에 본문 미포함, E2E 로 확인). 프롬프트/비용이 외부로 나가는 범위를 운영 환경에서 확인하고, 민감 환경은 trace store 를 끄거나 자체 호스팅한다.
+- **교체 가능성**: `TraceStore` Protocol 뒤 구현이라 다른 백엔드로 교체 가능. 표준(OpenTelemetry) 기반 백엔드 연결은 #45/#46 에서 다룬다(벤치마킹→자체구현 방향).
