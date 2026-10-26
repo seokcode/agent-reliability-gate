@@ -37,6 +37,36 @@ function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   return { data, error, reload: () => setTick((t) => t + 1) }
 }
 
+// 데이터를 기다리는 동안의 공통 문구(탭마다 같은 모양). 오류가 있으면 보이지 않는다.
+export function Loading({ show }: { show: boolean }) {
+  return show ? <p className="muted" role="status">불러오는 중…</p> : null
+}
+
+// WAI-ARIA 탭 패턴: tablist/tab/tabpanel, 선택된 탭만 Tab 키 순서에 들어가고(roving tabindex) 화살표·Home·End 로 이동한다.
+export function Tabs<T extends string>({ tabs, value, onChange, children }: { tabs: [T, string][]; value: T; onChange: (v: T) => void; children: React.ReactNode }) {
+  const onKey = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const last = tabs.length - 1
+    const next = e.key === 'ArrowRight' ? (i === last ? 0 : i + 1) : e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1
+    if (next < 0) return
+    e.preventDefault()
+    onChange(tabs[next][0])
+    document.getElementById(`tab-${tabs[next][0]}`)?.focus()
+  }
+  return (
+    <>
+      <nav aria-label="화면 구역">
+        <div role="tablist" className="filters">
+          {tabs.map(([k, label], i) => (
+            <button key={k} id={`tab-${k}`} role="tab" aria-selected={value === k} aria-controls={`panel-${k}`} tabIndex={value === k ? 0 : -1}
+              onClick={() => onChange(k)} onKeyDown={(e) => onKey(e, i)}>{label}</button>
+          ))}
+        </div>
+      </nav>
+      <div role="tabpanel" id={`panel-${value}`} aria-labelledby={`tab-${value}`}>{children}</div>
+    </>
+  )
+}
+
 function Err({ msg }: { msg: string }) {
   return msg ? <p className="error" role="alert">{msg}</p> : null
 }
@@ -92,6 +122,7 @@ function Approvals({ slug, role }: { slug: string; role: string }) {
       <h2 id="appr-h">승인 상태</h2>
       <p className="note">데이터셋 지문과 정책 기준값이 모두 승인되기 전에는 결정이 <strong>판정 불가(not_ready)</strong>로 나오며 CI 를 막습니다.</p>
       <Err msg={ds.error || po.error || msg} />
+      <Loading show={(!ds.data && !ds.error) || (!po.data && !po.error)} />
       <h3>데이터셋</h3>
       <ul className="plain">
         {(ds.data ?? []).map((d) => (
@@ -127,6 +158,7 @@ function Runs({ slug, role, onChange }: { slug: string; role: string; onChange: 
     <section aria-labelledby="runs-h">
       <h2 id="runs-h">평가 실행</h2>
       <Err msg={runs.error || msg} />
+      <Loading show={!runs.data && !runs.error} />
       <table className="cases">
         <thead><tr><th>ref</th><th>모델 / 프롬프트</th><th>상태</th><th></th></tr></thead>
         <tbody>
@@ -169,6 +201,7 @@ function ComparisonView({ slug, row, role }: { slug: string; row: ComparisonRow;
   return (
     <div>
       <Err msg={cmp.error || dec.error || msg} />
+      <Loading show={!cmp.data && !cmp.error} />
       <p>
         Release 결정: {latest ? <DecisionBadge d={latest.effective_decision} /> : <span className="muted">아직 없음</span>}
         {latest?.overridden_by && <span className="muted"> · 예외 승인: {latest.overridden_by}</span>}{' '}
@@ -329,6 +362,7 @@ export default function ApiApp() {
   const selected = cmps.data?.find((c) => c.id === cmpId) ?? cmps.data?.[0]
   return (
     <div className="app">
+      <a className="skip" href="#main">본문으로 건너뛰기</a>
       <header>
         <div><h1>ARG · Agent Reliability Gate</h1><p className="muted">모델·프롬프트 변경의 품질·비용·지연 변화와 release 결정을 봅니다. 내 역할: <strong>{role}</strong></p></div>
         <div className="picker">
@@ -340,19 +374,18 @@ export default function ApiApp() {
           <button onClick={() => { setToken(''); setTok(''); setSlug('') }}>연결 해제</button>
         </div>
       </header>
+      <main id="main" tabIndex={-1}>
       <Err msg={projects.error || proj.error} />
       {projects.data?.length === 0 && !projects.error && <NoProjectsHelp />}
       {slug && (
         <>
-          <nav role="tablist" className="filters">
-            {TABS.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{label}</button>)}
-          </nav>
-          <main>
+          <Tabs tabs={TABS} value={tab} onChange={setTab}>
             {tab === 'dashboard' && <Dashboard slug={slug} />}
             {tab === 'comparisons' && (
               <section aria-labelledby="cmp-h">
                 <h2 id="cmp-h">비교와 release 결정</h2>
                 <Err msg={cmps.error} />
+                <Loading show={!cmps.data && !cmps.error} />
                 {cmps.data?.length === 0 && <p className="muted">비교 기록이 없습니다. 같은 데이터셋으로 base·head 실행이 모두 <strong>성공</strong>한 뒤 <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 만듭니다(실행 상태는 '실행' 탭).</p>}
                 {(cmps.data?.length ?? 0) > 0 && (
                   <label>비교 선택 <select aria-label="비교 선택" value={selected?.id} onChange={(e) => setCmpId(e.target.value)}>
@@ -365,9 +398,10 @@ export default function ApiApp() {
             {tab === 'runs' && <Runs slug={slug} role={role} onChange={cmps.reload} />}
             {tab === 'approvals' && <Approvals slug={slug} role={role} />}
             {tab === 'review' && <Review slug={slug} />}
-          </main>
+          </Tabs>
         </>
       )}
+      </main>
       <footer className="muted">모든 데이터는 ARG API 에서 읽습니다. 서비스 워커는 API 응답을 캐시하지 않습니다.</footer>
     </div>
   )

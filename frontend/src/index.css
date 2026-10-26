@@ -111,3 +111,9 @@ button { cursor: pointer; }
 .dot.tone-good { background: var(--good); }
 .dot.tone-bad { background: var(--bad); }
 .dot.tone-warn { background: #d19b00; }
+
+/* 접근성: 키보드 포커스가 보이도록, 본문으로 건너뛰기 링크는 포커스를 받을 때만 나타난다 */
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.skip { position: absolute; left: -9999px; top: 8px; background: var(--surface); color: var(--link); padding: 8px 12px; border-radius: 8px; z-index: 10; }
+.skip:focus { left: 8px; }
+[role='tabpanel']:focus-visible { outline-offset: 4px; }
