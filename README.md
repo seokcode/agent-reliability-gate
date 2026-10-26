@@ -42,12 +42,12 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 | ARG DB (PostgreSQL, Alembic, 테이블 9개) | Preview | 실제 PostgreSQL 18과 17.11(Zadara와 같은 버전)에서 up/down 왕복, 모델↔마이그레이션 차이 없음 확인 |
 | ARG API (RBAC, 승인, 실행, 비교, 결정, override, 감사, 사람 검토 큐) | Preview | pytest 116개(SQLite + PostgreSQL 17/18, Helm 차트 렌더링 시험 포함), `scripts/e2e.py` 20/20(컨테이너로 띄운 API + PostgreSQL 17.11) |
 | 정책 게이트 `arg gate` (pass/warn/fail/not_ready) | Preview | `tests/test_policy.py`. `policies/default.yaml`의 threshold는 **승인 전 기본값** |
-| 평가 실행: Kubernetes Job | **Planned** | manifest와 API 호출 형태만 단위 시험. 클러스터가 없어 실제 Job 실행은 **미확인** |
+| 평가 실행: Kubernetes Job | Preview | 로컬 k3d 단일 노드에서 API 가 RBAC(arg-api-eval-jobs Role)로 평가 Job 을 실제 생성·스케줄·실행함을 확인. Zadara 등 대상 환경은 미검증 |
 | 평가 실행: 로컬 프로세스 | 시험·개발 보조 | 계획서는 Kubernetes Job만 배포 경로로 둔다. LocalExecutor는 시험용이며 기본 실행기는 `noop` |
 | ARG Web (React + Vite PWA, API 모드) | Preview | vitest 15개, 실제 API에 연결해 브라우저에서 수동 확인. 설치 가능성은 재측정하지 않음 |
 | Monitoring (`/metrics`, JSON 로그, OTLP trace) | Preview | 라벨과 비밀값·본문 부재 시험. 실제 OTLP collector는 쓰지 않음 |
 | OCI 이미지(api/eval/web) | Preview | 빌드와 비루트 실행 확인. 취약점 스캔·서명·GHCR 게시는 하지 않음 |
-| Helm 차트 `deploy/helm/arg` (Web/API/마이그레이션 hook/Job RBAC/NetworkPolicy/백업 CronJob) | **Planned** | `helm lint`·렌더링 시험 9개만 통과. 클러스터에 설치한 적 없음(클러스터 없음). 자세한 한계는 [docs/infra-design.md](docs/infra-design.md) |
+| Helm 차트 `deploy/helm/arg` (Web/API/마이그레이션 hook/Job RBAC/NetworkPolicy/백업 CronJob/로컬 opt-in PostgreSQL) | Preview | 로컬 k3d 단일 노드에서 `helm install` → migrate-job(alembic) → API/Web Running → `/readyz` database:true → `scripts/e2e.py` 20/20 확인. **로컬 한정**이며 Zadara 등 대상 환경 설치는 여전히 미검증(아래 Zadara 행). 자세한 한계는 [docs/infra-design.md](docs/infra-design.md) |
 | 이미지 게시 워크플로 `publish-images.yml` | **Planned** | 태그·수동 실행에서만 동작, GitHub에서 실행해 본 적 없음 |
 | Zadara 배포, OIDC 로그인, Job 안의 LiteLLM·Langfuse 실제 호출 | **Planned** | 구현·검증 없음 |
 
@@ -64,7 +64,7 @@ ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니�
 | `frontend/` | ARG Web (React + Vite PWA). `VITE_ARG_API_URL`이 있으면 API 모드, 없으면 정적 JSON 데모 모드 |
 | `policies/` | release 정책(`default.yaml`은 승인 전 기본값) |
 | `deploy/docker/` | api / eval / web OCI 이미지 정의 (비루트) |
-| `deploy/helm/arg/` | Helm 차트 (Planned: 렌더링 시험만 통과, 클러스터 설치는 미확인) |
+| `deploy/helm/arg/` | Helm 차트 (Preview: 로컬 k3d 단일 노드에서 설치·E2E 확인, 대상 환경 미검증) |
 | `deploy/db/`, `deploy/monitoring/` | DB 백업·복구 확인 스크립트, scrape/OTLP 예시 |
 | `scripts/` | `try_it.py`(한 줄 체험), `e2e.py`(실행 중인 API에 대한 20단계 E2E), `make_dev_tokens.py`(개발용 토큰) |
 | `tests/` | pytest (`tests/api`, `tests/db`, Helm 차트, import 경계 등) |
