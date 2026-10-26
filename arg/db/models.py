@@ -99,6 +99,50 @@ class Member(Stamped, Base):
     project: Mapped[Project] = relationship(back_populates="members")
 
 
+class User(Stamped, Base):
+    """사람 1급 엔터티. 현재 인증은 토큰 subject 뿐이라, 그 subject 뒤의 '누구'를 담을 자리가 없었다(#54).
+
+    - `subject` 는 기존 토큰 인증(auth.py 의 Principal.subject)·`Member.subject` 와 호환되는 안정 식별자다.
+    - 비밀번호는 저장하지 않는다. 자체 로그인은 보안 표면이 커서 OIDC 위임을 기본으로 두고,
+      SSO 로 들어온 주체는 `Account` 로 바인딩한다(password 자체구현은 보류).
+    - 기존 토큰/`Member` 흐름을 깨지 않는다. 이 테이블은 추가일 뿐 기존 조회 경로를 바꾸지 않는다.
+    벤치마킹(스키마만, 런타임 의존 없음): Langfuse `User`, LiteLLM `LiteLLM_UserTable`.
+    """
+    __tablename__ = "users"
+    subject: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    platform_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_login_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sessions: Mapped[list["Session"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    accounts: Mapped[list["Account"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class Session(Stamped, Base):
+    """로그인 세션. 토큰 자체가 아니라 sha256 해시만 둔다(auth.py 의 토큰 저장 원칙과 동일).
+
+    토큰 기반 인증을 유지하는 동안에는 비어 있을 수 있으나, OIDC/세션 쿠키 도입 시 이 테이블이 필요하다.
+    벤치마킹: Langfuse `Session`(session_token/expires)."""
+    __tablename__ = "sessions"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)   # sha256 hex, 평문 저장 금지
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    user: Mapped[User] = relationship(back_populates="sessions")
+
+
+class Account(Stamped, Base):
+    """외부 identity provider(OIDC/SSO) 계정 ↔ ARG User 바인딩. 같은 provider 안에서 외부 계정 id 는 유일하다.
+
+    upstream 비밀값(client secret 등)은 여기 저장하지 않는다 — provider 설정은 환경변수/Secret 에만 둔다.
+    벤치마킹: Langfuse `Account`, LiteLLM `LiteLLM_VerifiedSubject`(issuer/tenant/oid → user)."""
+    __tablename__ = "accounts"
+    __table_args__ = (UniqueConstraint("provider", "provider_account_id"),)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(80))
+    provider_account_id: Mapped[str] = mapped_column(String(255))
+    user: Mapped[User] = relationship(back_populates="accounts")
+
+
 class Dataset(Stamped, Base):
     """평가 데이터셋 메타데이터. 케이스 본문은 source_uri 쪽(Git/파일/object storage)에 있고 행에는 지문만 둔다."""
     __tablename__ = "datasets"
@@ -180,5 +224,6 @@ class AuditLog(Stamped, Base):
     detail: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
 
 
-EXPECTED_TABLES = {"projects", "workspaces", "members", "datasets", "policies", "evaluation_runs",
+EXPECTED_TABLES = {"projects", "workspaces", "members", "users", "sessions", "accounts",
+                   "datasets", "policies", "evaluation_runs",
                    "comparisons", "release_decisions", "audit_log"}
