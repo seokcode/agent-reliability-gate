@@ -34,3 +34,7 @@ Open a private security advisory on this GitHub repository (Security tab). Do no
   (c) accept with this documented justification. The publish workflow's Trivy gate (`--ignore-unfixed`,
   HIGH/CRITICAL) covers the app images; the postgres backup image is third-party and tracked here. Issue #5.
 - Downloaded datasets are treated as untrusted input, but no sandbox beyond the evaluation Job settings exists.
+
+## 공유 시크릿 취급·로테이션
+
+운영에 쓰는 공유 시크릿(클라우드 키, OAuth, dev 토큰, SSH 키 등)의 보관 위치·열람 경계·노출 시 로테이션 절차는 [docs/secret-handling.md](docs/secret-handling.md)를 따른다. 모든 시크릿은 git-ignored이며 값은 Git·문서·채팅·shell history·CLI 인자에 넣지 않는다(#32).
