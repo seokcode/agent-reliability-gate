@@ -241,3 +241,15 @@ def test_pod_lookup_errors_never_break_status():
         return 200, {"status": {}}
     assert executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=broken).status("j") == "running"
     assert executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=lambda m, u, b: (403, {})).status("j") == "running"
+
+
+def test_job_reads_evaluation_inputs_from_the_image_not_from_an_empty_volume():
+    """#77: ARG_DATA_DIR 이 빈 emptyDir(/work/data)이면 labels.json·프롬프트를 찾지 못해 모든 클러스터 평가가 실패했다. 이미지의 /opt/arg-data 를 가리켜야 한다."""
+    c = manifest()["spec"]["template"]["spec"]["containers"][0]
+    env = {e["name"]: e.get("value") for e in c["env"]}
+    assert env["ARG_DATA_DIR"] == "/opt/arg-data"
+    mounts = {m["mountPath"] for m in c["volumeMounts"]}
+    assert "/opt/arg-data" not in mounts and not env["ARG_DATA_DIR"].startswith(tuple(mounts))      # 쓰기 가능한 볼륨이 입력 경로를 가리지 않는다
+    assert env["ARG_OUT_DIR"].startswith("/work/")                                                   # 출력만 쓰기 가능한 /work 로
+    custom = {e["name"]: e.get("value") for e in manifest(data_dir="/custom")["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert custom["ARG_DATA_DIR"] == "/custom"
