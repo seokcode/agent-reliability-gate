@@ -10,9 +10,9 @@ spec.loader.exec_module(js)
 
 
 def test_requires_key_in_environment_and_never_echoes_it(monkeypatch, capsys, tmp_path):
-    monkeypatch.delenv("LITELLM_API_KEY", raising=False)
+    monkeypatch.delenv("ARG_GATEWAY_KEY", raising=False)
     assert js.main(["--base-url", "http://x", "--agent", "m", "--judges", "j", "--out-dir", str(tmp_path)]) == 2
-    assert "LITELLM_API_KEY" in capsys.readouterr().err
+    assert "ARG_GATEWAY_KEY" in capsys.readouterr().err
 
 
 def test_summarize_reads_judge_and_metric_fields(tmp_path):

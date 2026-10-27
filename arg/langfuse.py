@@ -6,12 +6,12 @@ from . import common as c
 
 
 def host():
-    return c.cfg("LANGFUSE_HOST", "http://localhost:3000").rstrip("/")
+    return c.cfg("ARG_TRACE_HOST", "http://localhost:3000").rstrip("/")
 
 
 def _auth():
-    pk = c.cfg("LANGFUSE_PUBLIC_KEY", "pk-lf-t1-local")
-    sk = c.cfg("LANGFUSE_SECRET_KEY", "sk-lf-t1-local")
+    pk = c.cfg("ARG_TRACE_PUBLIC_KEY", "pk-lf-t1-local")
+    sk = c.cfg("ARG_TRACE_SECRET_KEY", "sk-lf-t1-local")
     return "Basic " + base64.b64encode(f"{pk}:{sk}".encode()).decode()
 
 
@@ -24,7 +24,7 @@ def api(path, body=None, method="GET", timeout=60):
 
 
 def project_id():
-    pid = c.cfg("LANGFUSE_PROJECT_ID")
+    pid = c.cfg("ARG_TRACE_PROJECT_ID")
     if pid:
         return pid
     try:

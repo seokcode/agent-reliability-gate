@@ -18,19 +18,19 @@ from arg.adapters.trace_store import (
 
 def test_from_env_without_config_selects_null(monkeypatch):
     """host/key 환경변수가 없으면 Null 구현이 쓰인다(기본 안전)."""
-    for var in ("LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+    for var in ("ARG_TRACE_HOST", "ARG_TRACE_PUBLIC_KEY", "ARG_TRACE_SECRET_KEY"):
         monkeypatch.delenv(var, raising=False)
     store = from_env()
     assert isinstance(store, NullTraceStore)
     assert store.configured is False
 
 
-@pytest.mark.parametrize("missing", ["LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"])
+@pytest.mark.parametrize("missing", ["ARG_TRACE_HOST", "ARG_TRACE_PUBLIC_KEY", "ARG_TRACE_SECRET_KEY"])
 def test_from_env_partial_config_selects_null(monkeypatch, missing):
     """일부 키만 있어도(부분 설정) 활성화하지 않는다 — 잘못된 활성화로 인한 런타임 실패 방지."""
-    monkeypatch.setenv("LANGFUSE_HOST", "http://localhost:3000")
-    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
-    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
+    monkeypatch.setenv("ARG_TRACE_HOST", "http://localhost:3000")
+    monkeypatch.setenv("ARG_TRACE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setenv("ARG_TRACE_SECRET_KEY", "sk-test")
     monkeypatch.delenv(missing, raising=False)
     assert isinstance(from_env(), NullTraceStore)
 

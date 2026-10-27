@@ -58,8 +58,8 @@ def gateway(monkeypatch):
     srv = HTTPServer(("127.0.0.1", 0), Handler)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
-    monkeypatch.setenv("LITELLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}")
-    monkeypatch.setenv("LITELLM_API_KEY", "gateway-key-for-test")
+    monkeypatch.setenv("ARG_GATEWAY_URL", f"http://127.0.0.1:{srv.server_port}")
+    monkeypatch.setenv("ARG_GATEWAY_KEY", "gateway-key-for-test")
     c._price_cache.clear()
     yield srv
     srv.shutdown()
@@ -108,7 +108,22 @@ def test_transient_gateway_errors_are_retried(gateway, monkeypatch):
 def test_gateway_adapter_reports_health_and_degrades_when_unconfigured(gateway, monkeypatch):
     g = HttpModelGateway()
     assert g.configured and g.healthy()
-    monkeypatch.setenv("LITELLM_BASE_URL", "")
+    monkeypatch.setenv("ARG_GATEWAY_URL", "")
     off = HttpModelGateway(base_url="")
     assert off.configured is False and off.healthy() is False and off.price_registered("x") is False
     assert NullModelGateway().configured is False
+
+
+def test_legacy_env_names_are_read_as_deprecated_aliases_and_new_names_win(monkeypatch):
+    """#81 Stage B: 새 이름(ARG_GATEWAY_*, ARG_TRACE_*)이 권장이고, 예전 이름(LITELLM_*, LANGFUSE_*)도 계속 읽힌다."""
+    for new, old in c.ENV_ALIASES.items():
+        monkeypatch.delenv(new, raising=False)
+        monkeypatch.setenv(old, "legacy-value")
+        assert c.cfg(new) == "legacy-value"                       # 예전 이름만 있어도 동작
+        monkeypatch.setenv(new, "new-value")
+        assert c.cfg(new) == "new-value"                          # 둘 다 있으면 새 이름이 이긴다
+        monkeypatch.delenv(new)
+        monkeypatch.setenv(old, "")
+        assert c.cfg(new, "dflt") == ""                           # 예전 이름의 빈 값도 '설정됨'(게이트웨이 끄기 용도)
+        monkeypatch.delenv(old)
+        assert c.cfg(new, "dflt") == "dflt"

@@ -19,6 +19,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import common
+
 MAX_DATASET_BYTES = 50 * 1024 * 1024
 
 
@@ -89,7 +91,7 @@ def upload(api_url: str, token: str, project: str, run_id: str, body: dict, time
 def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(description=__doc__).parse_args(argv)
     token = os.environ.get("ARG_API_TOKEN", "")
-    secrets = [token, os.environ.get("LITELLM_API_KEY", ""), os.environ.get("LANGFUSE_SECRET_KEY", "")]
+    secrets = [token, common.cfg("ARG_GATEWAY_KEY", ""), common.cfg("ARG_TRACE_SECRET_KEY", "")]
     try:
         run_id, project = _env("ARG_RUN_ID", required=True), _env("ARG_PROJECT", required=True)
         api_url = _env("ARG_API_URL", required=True)
