@@ -151,19 +151,27 @@ def test_guards_do_not_affect_local_without_netpol():
 
 
 def test_local_postgres_renders_only_when_enabled():
-    # 로컬 opt-in: enabled=true 면 ephemeral PostgreSQL(Deployment/Service)과 arg-db Secret 을 만든다(#14).
+    # 로컬 opt-in: enabled=true 면 영속 PostgreSQL(StatefulSet+PVC/Service)과 arg-db Secret 을 만든다(#14, PVC 전환).
     out = render("--set", "image.allowTag=true", "--set", "localPostgres.enabled=true", values="values-local.yaml")
     assert out.returncode == 0, out.stderr
     ds = [d for d in yaml.safe_load_all(out.stdout) if d]
     pg = [d for d in ds if d["metadata"].get("name") == "arg-postgres"]
     kinds = {d["kind"] for d in pg}
-    assert {"Deployment", "Service"} <= kinds
+    assert {"StatefulSet", "Service"} <= kinds       # Deployment+emptyDir → StatefulSet+PVC 로 전환
+    sts = next(d for d in pg if d["kind"] == "StatefulSet")
+    # 영속성: volumeClaimTemplate(PVC)으로 helm upgrade 를 넘어 데이터가 보존된다
+    vct = sts["spec"]["volumeClaimTemplates"]
+    assert vct and vct[0]["metadata"]["name"] == "data" and vct[0]["spec"]["accessModes"] == ["ReadWriteOnce"]
+    assert not any("emptyDir" in str(v) for v in sts["spec"]["template"]["spec"].get("volumes", []))
     secret = next(d for d in ds if d["kind"] == "Secret" and d["metadata"]["name"] == "arg-db")
     assert "postgresql+psycopg://" in secret["stringData"]["url"]
-    # hook 순서: postgres/secret 은 migrate-job(weight 0)보다 먼저(weight -10) 만들어진다
+    # PG/Secret/Service 는 일반 리소스여야 한다(hook 이면 upgrade 마다 삭제·재생성되어 데이터가 사라진다)
     for d in pg + [secret]:
-        ann = d["metadata"]["annotations"]
-        assert ann["helm.sh/hook-weight"] == "-10" and "pre-install" in ann["helm.sh/hook"]
+        ann = d["metadata"].get("annotations") or {}
+        assert "helm.sh/hook" not in ann, f"{d['kind']}/{d['metadata']['name']} 에 hook 이 남아 있다"
+    # migrate-job 은 로컬 PG 에서 post-install,pre-upgrade(최초 install 데드락 회피)
+    migrate = next(d for d in ds if d["metadata"].get("name") == "arg-migrate")
+    assert migrate["metadata"]["annotations"]["helm.sh/hook"] == "post-install,pre-upgrade"
 
 
 def test_local_postgres_off_for_prod_contract():
@@ -192,7 +200,7 @@ def test_zadara_values_render_and_document_their_experimental_deviations():
     out = render(values="values-zadara.yaml")
     assert out.returncode == 0, out.stderr
     ds = [d for d in yaml.safe_load_all(out.stdout) if d]
-    assert any(d["kind"] == "Deployment" and d["metadata"]["name"] == "arg-postgres" for d in ds)      # 편차 1: 차트가 로컬 PostgreSQL 을 만든다
+    assert any(d["kind"] == "StatefulSet" and d["metadata"]["name"] == "arg-postgres" for d in ds)     # 편차 1: 차트가 로컬 PostgreSQL(StatefulSet+PVC)을 만든다
     assert not any(d["kind"] == "NetworkPolicy" for d in ds)                                           # 편차 2: 1단계에서는 netpol 꺼짐
     api = next(s for n, s in pod_specs(ds) if n == "arg-api")["containers"][0]
     assert "@sha256:" not in api["image"]                                                              # 편차 3: digest 가 아니라 태그(레지스트리 없는 import)

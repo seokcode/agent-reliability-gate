@@ -6,8 +6,11 @@ metadata:
   labels:
     {{- include "arg.labels" . | nindent 4 }}
   annotations:
-    # 서버 시작과 분리한다: 설치·업그레이드 직전에 한 번만 alembic upgrade head 를 실행한다.
-    "helm.sh/hook": pre-install,pre-upgrade
+    # 서버 시작과 분리한다: 설치·업그레이드 직전(또는 로컬 PG 는 설치 직후)에 한 번만 alembic upgrade head 를 실행한다.
+    # 로컬 PG(StatefulSet, 일반 리소스)는 최초 install 때 hook 보다 늦게 뜨므로, install 은 post-install 로 둬야
+    # migrate 가 DB·Secret 이 준비된 뒤에 돈다(pre-install 이면 Secret 부재로 데드락). upgrade 는 PG 가 이미 떠 있어
+    # pre-upgrade 로 두어 새 API 코드보다 스키마를 먼저 올린다. 외부 DB 경로(localPostgres=false)는 기존대로 pre-install.
+    "helm.sh/hook": {{ if .Values.localPostgres.enabled }}post-install,pre-upgrade{{ else }}pre-install,pre-upgrade{{ end }}
     "helm.sh/hook-weight": "0"
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
 spec:
@@ -25,7 +28,7 @@ spec:
       securityContext:
         {{- include "arg.podSecurity" . | nindent 8 }}
       {{- if .Values.localPostgres.enabled }}
-      # 로컬 opt-in PostgreSQL 은 이 hook 과 같은 weight(-10)로 먼저 만들어지지만 파드 readiness 는 비동기다.
+      # 로컬 opt-in PostgreSQL(StatefulSet)은 일반 리소스라 hook 과 기동 순서가 비동기다.
       # DB 가 연결을 받을 준비가 될 때까지 기다린 뒤에 alembic 을 돌린다(#14).
       initContainers:
         - name: wait-for-db

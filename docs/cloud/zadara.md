@@ -172,13 +172,43 @@ helm install arg deploy/helm/arg -f deploy/helm/arg/values-zadara.yaml -n arg-da
 
 `values-zadara.yaml`은 이미지(중립 이름:zadara 태그)·localPostgres·networkPolicy 기본값을 담는다. 2단계로 networkPolicy를 켤 때 `--set networkPolicy.enabled=true --set networkPolicy.kubeApiCidr=<노드 private IP>/32`.
 
+### DB 영속성 — StatefulSet + PVC (재배포해도 데이터 보존)
+
+`localPostgres`는 **StatefulSet + PVC(`volumeClaimTemplate`, `local-path`)**로 뜬다. 일반 리소스라 `helm upgrade`를 해도 PG 파드·볼륨이 유지되고 데이터(사용자·프로젝트·감사로그)가 **보존**된다. 마이그레이션은 `migrate` hook(`post-install,pre-upgrade`)이 새 리비전만 `alembic upgrade head`로 적용한다. **따라서 재배포마다 수동 `pg_dump`를 뜰 필요가 없다.**
+
+> 이전 구조는 PG가 helm hook + `emptyDir`라 `helm upgrade`마다 삭제·재생성되어 데이터가 전멸했다. 아래 1회성 전환으로 PVC 기반으로 바꾼다.
+
+**⚠ 1회성 전환 (emptyDir → PVC, 최초 1번만)**
+
+기존 릴리스에 hook 으로 만들어진 PG 리소스는 Helm 소유 메타데이터가 없어 그대로 upgrade 하면 `invalid ownership metadata` 로 실패하거나 옛 파드가 고아로 남아 Service 가 트래픽을 나눠 보낸다. 다음 순서로 전환한다(기존 데이터는 버리는 전제 — 데모 데이터뿐일 때):
+
+```sh
+# 1) 기존 hook 리소스 제거(새 일반 리소스와 이름 충돌·고아 방지)
+kubectl -n arg-data delete deploy/arg-postgres svc/arg-postgres secret/arg-db job/arg-migrate --ignore-not-found
+# 2) hook 없이 PG StatefulSet+PVC 먼저 생성(migrate 는 아직 안 돎 → pre-upgrade 데드락 회피)
+helm -n arg-data upgrade arg deploy/helm/arg -f deploy/helm/arg/values-zadara.yaml <...--set 이미지/ingress...> --no-hooks --wait
+# 3) 정상 upgrade(이번엔 pre-upgrade migrate 가 준비된 DB 에 스키마 적용)
+helm -n arg-data upgrade arg deploy/helm/arg -f deploy/helm/arg/values-zadara.yaml <...--set...> --wait
+# 4) 확인: PVC 가 Bound, 데이터는 이후 upgrade 에서 보존된다
+kubectl -n arg-data get sts,pvc | grep postgres
+```
+
+보존을 로컬 k3d(`k3d-arg-local`)에서 실증함: 전환 후 프로젝트 1건을 넣고 `helm upgrade`를 재실행했을 때 PVC 볼륨 ID가 동일하게 유지되고 행이 그대로 남았다.
+
+**이후 재배포(정상 경로)** — 전환이 끝나면 `redeploy.sh`(또는 `helm upgrade`)만으로 충분하다. PG·PVC 는 유지되고 migrate 가 새 리비전만 적용한다.
+
+**주의**
+- `volumeClaimTemplate`의 `size`/`storageClass`는 생성 후 바꿀 수 없다(바꾸려면 `kubectl delete sts arg-postgres --cascade=orphan` 후 재배포).
+- `POSTGRES_PASSWORD`는 최초 initdb 때만 적용된다. 데이터가 보존되므로 이후 values 의 password 를 바꿔도 DB 비밀번호는 그대로다(바꾸려면 `ALTER USER` 직접 실행).
+- 전환 지점을 넘는 `helm rollback`은 금지(StatefulSet 이 사라지고 빈 DB 로 붙을 수 있다). 롤백은 전환 이후 리비전 사이에서만.
+
 ## 7. 검증
 
 ```sh
 kubectl -n arg-data port-forward svc/arg-api 18000:8000
 # /healthz → {"status":"ok"}, /readyz → {"database":true,...}
 set -a; . scripts/secrets/tokens.env; set +a
-python3 scripts/e2e.py --api http://127.0.0.1:18000   # 20/20 통과 기대
+python3 scripts/e2e.py --api http://127.0.0.1:18000   # 33/33 통과 기대(결정 흐름 + 검토 큐·점수 척도)
 ```
 
 ## 8. 웹 UI 공개 (Traefik Ingress + nip.io)
@@ -221,8 +251,8 @@ DB 비밀번호·연결 문자열은 `.arg/zadara/developer-db.env`(0600, git �
 
 ## 운영상 미완료 (Zadara 환경 기준)
 
-- 단일 PostgreSQL·단일 K3s 노드 → **비HA**. 노드 장애 시 복구 없음.
-- 외부 백업 target·retention·복구 rehearsal 미구성. 데이터 디스크만으로는 백업이 아니다.
+- 단일 PostgreSQL·단일 K3s 노드 → **비HA**. 노드 장애 시 복구 없음. (DB 데이터는 PVC 로 재배포에는 보존되나, 노드/디스크 장애는 별개다.)
+- `pg_dump` CronJob + PVC(`backup.enabled=true`)는 있으나 외부 백업 target·복구 rehearsal 상시화는 미구성. 데이터 디스크만으로는 백업이 아니다.
 - PostgreSQL TLS(`sslmode=disable`)·외부 Secret Manager 미연동.
 - k3s SG가 80/443을 `0.0.0.0/0`에 개방 → 공개 운영이 아니면 축소 권장(#40).
 - 멀티아키 이미지·레지스트리 push 경로·재배포 자동화는 #37/#38/#39/#41에서 다룬다.
