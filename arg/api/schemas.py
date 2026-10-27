@@ -80,6 +80,31 @@ class OverrideIn(BaseModel):
         return v
 
 
+class ScoreConfigIn(BaseModel):
+    """점수 척도 정의 생성(#55). data_type 에 맞는 필드만 의미가 있다 — 서버가 조합을 검증한다.
+
+    - numeric: min_value/max_value(선택). categories 는 무시.
+    - categorical: categories=[{"label","value"}] 1개 이상.
+    - boolean: 추가 필드 없음.
+    """
+    name: str = Field(min_length=1, max_length=120)
+    data_type: Literal["numeric", "categorical", "boolean"]
+    min_value: float | None = None
+    max_value: float | None = None
+    categories: list[dict[str, Any]] | None = None
+    description: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("categories")
+    @classmethod
+    def _categories_shape(cls, v):
+        if v is None:
+            return v
+        for c in v:
+            if not isinstance(c, dict) or "label" not in c or "value" not in c:
+                raise ValueError("categories 의 각 항목은 label 과 value 를 가져야 한다")
+        return v
+
+
 class ReviewIn(BaseModel):
     score: float = Field(ge=0.0, le=1.0)
     note: str | None = Field(default=None, max_length=1000)

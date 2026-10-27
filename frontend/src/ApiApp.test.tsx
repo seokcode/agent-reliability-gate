@@ -20,6 +20,8 @@ const RESULT = {
 let decisions: unknown[]
 let calls: { method: string; url: string; auth: string | null }[]
 let approved: boolean
+let queues: Array<{ id: string; name: string; description: string | null; score_config_ids: string[]; created_at: string; pending: number; completed: number }>
+let queueItems: Array<{ id: string; queue_id: string; run_id: string; case_id: string; status: string; priority: number | null; locked_by: string | null; locked_at: string | null; in_progress: boolean; completed_by: string | null; completed_at: string | null; score: number | null; note: string | null }>
 
 function route(method: string, path: string) {
   if (path === '/v1/projects') return [{ id: 'p', slug: 'p1', name: '프로젝트 1' }]
@@ -35,11 +37,35 @@ function route(method: string, path: string) {
     return { ...d, exit_code: 1, approved: {} }
   }
   if (path === '/v1/projects/p1/datasets/ds1/approve' && method === 'POST') { approved = true; return { id: 'ds1' } }
+  // 사람 검토 큐(#56) / 점수 척도(#55)
+  if (path === '/v1/projects/p1/score-configs' && method === 'GET') return []
+  if (path === '/v1/projects/p1/runs') return [{ id: 'run1', ref: 'head', model: 'm', prompt_id: 'p', status: 'succeeded', error: null, started_at: null, finished_at: null }]
+  if (path === '/v1/projects/p1/queues' && method === 'GET') return queues
+  if (path === '/v1/projects/p1/queues' && method === 'POST') {
+    const q = { id: 'q1', name: '회귀 검토', description: null, score_config_ids: [], created_at: '', pending: 0, completed: 0 }
+    queues = [q]; return q
+  }
+  if (path === '/v1/projects/p1/queues/q1/populate' && method === 'POST') {
+    queueItems = [{ id: 'i1', queue_id: 'q1', run_id: 'run1', case_id: 'case-A', status: 'pending', priority: 0.9,
+      locked_by: null, locked_at: null, in_progress: false, completed_by: null, completed_at: null, score: null, note: null }]
+    queues = [{ ...queues[0], pending: 1 }]
+    return { added: 1, skipped: 0 }
+  }
+  if (path === '/v1/projects/p1/queues/q1/items' && method === 'GET') return queueItems
+  if (path === '/v1/projects/p1/queues/q1/items/i1/claim' && method === 'POST') {
+    queueItems = [{ ...queueItems[0], locked_by: 'carol', in_progress: true }]
+    return queueItems[0]
+  }
+  if (path === '/v1/projects/p1/queues/q1/items/i1/complete' && method === 'POST') {
+    queueItems = [{ ...queueItems[0], status: 'completed', completed_by: 'carol', in_progress: false, locked_by: null, score: 1 }]
+    queues = [{ ...queues[0], pending: 0, completed: 1 }]
+    return queueItems[0]
+  }
   throw new Error(`unmocked ${method} ${path}`)
 }
 
 beforeEach(() => {
-  decisions = []; calls = []; approved = false
+  decisions = []; calls = []; approved = false; queues = []; queueItems = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const u = new URL(url, 'http://api.test')
     calls.push({ method: init.method ?? 'GET', url: u.pathname, auth: (init.headers as Record<string, string>)?.Authorization ?? null })
@@ -99,6 +125,25 @@ describe('ApiApp', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ detail: '인증이 필요하다' }) })))
     render(<ApiApp />)
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('인증이 필요하다'))
+  })
+
+  it('사람 검토 탭에서 큐를 만들고 실행 후보를 채운 뒤 케이스를 잡아 완료한다(#56)', async () => {
+    render(<ApiApp />)
+    await userEvent.click(await screen.findByRole('tab', { name: '사람 검토' }))
+    // 큐 생성
+    await userEvent.type(screen.getByLabelText('새 큐 이름'), '회귀 검토')
+    await userEvent.click(screen.getByRole('button', { name: '큐 만들기' }))
+    // 생성된 큐 선택
+    await waitFor(() => expect(screen.getByLabelText('검토 큐')).toHaveTextContent('회귀 검토'))
+    await userEvent.selectOptions(screen.getByLabelText('검토 큐'), 'q1')
+    // 실행 후보로 채우기
+    await userEvent.selectOptions(await screen.findByLabelText('후보를 가져올 실행'), 'run1')
+    await userEvent.click(screen.getByRole('button', { name: '채우기' }))
+    // 아이템이 보이고 claim → 완료
+    await userEvent.click(await screen.findByRole('button', { name: '잡기(claim)' }))
+    await userEvent.click(await screen.findByRole('button', { name: '맞음' }))
+    await waitFor(() => expect(screen.getByText('완료')).toBeInTheDocument())
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/queues/q1/items/i1/complete'))).toBe(true)
   })
 })
 

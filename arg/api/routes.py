@@ -16,7 +16,7 @@ from .. import policy as pol
 from .. import review as rv
 from ..db.models import (AnnotationQueue, AnnotationQueueItem, AnnotationStatus, AuditLog, Comparison, Dataset, Decision,
                          EvaluationRun, Executor, Member, Policy, Project, ReleaseDecision, Role, RunRef, RunStatus,
-                         ScoreConfig)
+                         ScoreConfig, ScoreDataType)
 from ..db.scores import validate_score
 from ..executor import RunRequest
 from . import audit
@@ -24,7 +24,7 @@ from .auth import _ensure_aware
 from .deps import Ctx, get_db, get_principal, project_access
 from .results import slim
 from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, ComparisonIn, DatasetIn, DecisionIn, MemberIn, OverrideIn,
-                      PolicyIn, ProjectIn, QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn, RunResultIn)
+                      PolicyIn, ProjectIn, QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn, RunResultIn, ScoreConfigIn)
 
 router = APIRouter(prefix="/v1")
 TERMINAL = {RunStatus.succeeded, RunStatus.failed, RunStatus.cancelled, RunStatus.timed_out}
@@ -497,6 +497,63 @@ def review_case(run_id: str, case_id: str, body: ReviewIn, ctx: Ctx = Depends(pr
     audit.record(ctx.db, ctx.principal.subject, "review.score", "review", f"{run.id}:{case_id}", ctx.project.id, {"score": body.score, "note": body.note})
     ctx.db.commit()
     return {"run_id": str(run.id), "case_id": case_id, "score": body.score, "reviewer": ctx.principal.subject}
+
+
+# ----------------------------------------------------------------------------- 점수 척도(ScoreConfig) (#55)
+def score_config_out(c: ScoreConfig) -> dict:
+    return {"id": str(c.id), "name": c.name, "data_type": c.data_type.value,
+            "min_value": c.min_value, "max_value": c.max_value, "categories": c.categories,
+            "description": c.description, "is_archived": c.is_archived, "created_at": _iso(c.created_at)}
+
+
+@router.get("/projects/{slug}/score-configs", tags=["scores"])
+def list_score_configs(include_archived: bool = False, ctx: Ctx = Depends(project_access(Role.viewer))):
+    stmt = select(ScoreConfig).where(ScoreConfig.project_id == ctx.project.id)
+    if not include_archived:
+        stmt = stmt.where(ScoreConfig.is_archived.is_(False))
+    return [score_config_out(c) for c in ctx.db.scalars(stmt.order_by(ScoreConfig.name))]
+
+
+@router.post("/projects/{slug}/score-configs", status_code=201, tags=["scores"])
+def create_score_config(body: ScoreConfigIn, ctx: Ctx = Depends(project_access(Role.approver))):
+    """점수 척도를 정의한다(검토·judge 점수 계약). 타입별 필드 조합을 서버가 검증한다."""
+    dtype = ScoreDataType(body.data_type)
+    if dtype is ScoreDataType.numeric:
+        if body.min_value is not None and body.max_value is not None and body.min_value > body.max_value:
+            raise HTTPException(422, "min_value 는 max_value 보다 클 수 없다")
+        categories = None
+    elif dtype is ScoreDataType.categorical:
+        values = [c.get("value") for c in (body.categories or [])]
+        if len(values) < 1:
+            raise HTTPException(422, "categorical 은 categories 가 1개 이상이어야 한다")
+        if len(values) != len({str(v) for v in values}):
+            raise HTTPException(422, "categories 의 value 는 중복될 수 없다")
+        categories = body.categories
+    else:   # boolean
+        categories = None
+
+    if ctx.db.scalar(select(ScoreConfig).where(ScoreConfig.project_id == ctx.project.id, ScoreConfig.name == body.name)):
+        raise HTTPException(409, "같은 이름의 점수 척도가 이미 있다")
+    c = ScoreConfig(project_id=ctx.project.id, name=body.name, data_type=dtype,
+                    min_value=body.min_value if dtype is ScoreDataType.numeric else None,
+                    max_value=body.max_value if dtype is ScoreDataType.numeric else None,
+                    categories=categories, description=body.description, is_archived=False)
+    ctx.db.add(c)
+    ctx.db.flush()
+    audit.record(ctx.db, ctx.principal.subject, "score_config.create", "score_config", c.id, ctx.project.id,
+                 {"name": c.name, "data_type": c.data_type.value})
+    ctx.db.commit()
+    return score_config_out(c)
+
+
+@router.post("/projects/{slug}/score-configs/{config_id}/archive", tags=["scores"])
+def archive_score_config(config_id: str, ctx: Ctx = Depends(project_access(Role.approver))):
+    """척도를 보관(soft delete)한다. 과거 점수는 남고 새 점수 입력만 막힌다(validate_score)."""
+    c = _get(ctx.db, ScoreConfig, _uuid(config_id, "config_id"), ctx.project, "점수 척도")
+    c.is_archived = True
+    audit.record(ctx.db, ctx.principal.subject, "score_config.archive", "score_config", c.id, ctx.project.id, {"name": c.name})
+    ctx.db.commit()
+    return score_config_out(c)
 
 
 # ----------------------------------------------------------------------------- 영속 검토 큐 (#56)
