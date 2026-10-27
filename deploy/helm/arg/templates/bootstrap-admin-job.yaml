@@ -1,0 +1,70 @@
+{{- if .Values.bootstrapAdmin.enabled }}
+{{- /*
+  부트스트랩 관리자 Job(#114). migrate(hook-weight 0) 다음(weight 5)에 돈다 — 스키마가 준비된 뒤 계정을 심는다.
+  멱등: CLI `create-admin --if-not-exists` 로 계정이 이미 있으면 비번을 바꾸지 않고 건너뛴다(인증 권위 = DB).
+  비번 전달: argv 노출 금지 → 환경변수(--password-env)로만 전달.
+    - revealPassword=secret : Secret <release>-admin-bootstrap 의 password 를 env 로 주입. 로그엔 안내만.
+    - revealPassword=console: --random 으로 Job 이 생성해 stdout 에 1회 출력(로컬/개발 전용).
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-bootstrap-admin
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": {{ if .Values.localPostgres.enabled }}post-install,post-upgrade{{ else }}post-install,post-upgrade{{ end }}
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.bootstrapAdmin.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.bootstrapAdmin.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: arg-bootstrap-admin
+        {{- include "arg.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- include "arg.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "arg.podSecurity" . | nindent 8 }}
+      containers:
+        - name: bootstrap-admin
+          image: {{ include "arg.image" (dict "img" .Values.image.api "root" .) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if eq .Values.bootstrapAdmin.revealPassword "console" }}
+          command: ["python", "-m", "arg.cli", "user", "create-admin",
+                    "--email", {{ .Values.bootstrapAdmin.identifier | quote }},
+                    "--if-not-exists", "--random"]
+          {{- else }}
+          command: ["python", "-m", "arg.cli", "user", "create-admin",
+                    "--email", {{ .Values.bootstrapAdmin.identifier | quote }},
+                    "--if-not-exists", "--password-env", "ARG_BOOTSTRAP_PASSWORD"]
+          {{- end }}
+          env:
+            - name: ARG_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secrets.databaseUrl.name }}
+                  key: {{ .Values.api.secrets.databaseUrl.key }}
+            {{- if eq .Values.bootstrapAdmin.revealPassword "secret" }}
+            - name: ARG_BOOTSTRAP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-admin-bootstrap
+                  key: password
+            {{- end }}
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            {{- include "arg.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

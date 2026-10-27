@@ -62,6 +62,18 @@ migration:
   backoffLimit: 1
   activeDeadlineSeconds: 300
 
+# 부트스트랩 관리자(#114): 설치하면 관리자 계정이 자동 생성된다. 비번은 아래 규칙으로 1회만 발급된다.
+bootstrapAdmin:
+  enabled: true
+  identifier: admin               # 로그인 식별자(이메일 형식 아니어도 됨). 사용자가 원하는 값으로 바꿀 수 있다
+  # 비번 노출 방식:
+  #   secret  (기본) — 랜덤 비번을 Secret <release>-admin-bootstrap(키 password)에 저장. 확인:
+  #            kubectl -n <ns> get secret <release>-admin-bootstrap -o jsonpath='{.data.password}' | base64 -d
+  #   console        — 생성 시 Job 로그(stdout)에 1회 출력. 로컬/개발 전용. 확인: kubectl logs job/<release>-bootstrap-admin
+  revealPassword: secret
+  backoffLimit: 1
+  activeDeadlineSeconds: 120
+
 evalJob:
   namespace: arg-eval             # 이 네임스페이스는 인프라가 먼저 만든다(차트는 만들지 않는다)
   serviceAccount: arg-eval-job    # Job 용 SA. 토큰 자동 마운트 꺼짐
