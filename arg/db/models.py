@@ -12,7 +12,7 @@ import datetime as dt
 import enum
 import uuid
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -109,6 +109,36 @@ class Member(Stamped, Base):
     subject: Mapped[str] = mapped_column(String(200))
     role: Mapped[Role] = mapped_column(Enum(Role, name="member_role"))
     project: Mapped[Project] = relationship(back_populates="members")
+
+
+class MembershipInvitation(Stamped, Base):
+    """이메일 기반 멤버 초대(#59). 관리자가 사람을 직접 DB insert 하지 않고, 초대 토큰을 발급 → 수락 시 `Member` 가 생긴다.
+
+    보안·동작 원칙(architect 리뷰 반영):
+    - 토큰은 평문을 생성 응답에서 1회만 노출하고 저장은 sha256 해시만 둔다(auth._hash, ApiKey 와 동일). 응답·로그에 해시·평문을 싣지 않는다.
+    - 상태는 컬럼이 아니라 (accepted_at, revoked_at, expires_at) 에서 파생한다 — 만료는 '읽는 시점'에 판단(상태 저장 금지, stale 방지).
+    - 활성 초대는 (project_id, email) 당 하나로 강제한다: accepted_at·revoked_at 둘 다 NULL 인 행에만 거는 부분 유니크 인덱스
+      (ux_active_invitation). 만료된 pending 은 생성 핸들러가 revoke 후 재발급으로 흡수한다(부분 인덱스 술어에 now() 를 못 쓰므로).
+    - 권한상승 차단: 초대로 부여하는 role 은 초대자 자신의 role 이하만 허용한다(approver 가 admin 을 초대하지 못한다).
+    설계 참고(스키마만, 런타임 의존 없음): 관측·게이트웨이 계열 도구의 멤버십 초대 스키마.
+    """
+    __tablename__ = "membership_invitations"
+    __table_args__ = (
+        # 활성(미수락·미취소) 초대는 (project_id, email) 당 하나. 만료 판단은 생성 핸들러가 담당(부분 술어에 now() 불가).
+        Index("ux_active_invitation", "project_id", "email", unique=True,
+              sqlite_where=text("accepted_at IS NULL AND revoked_at IS NULL"),
+              postgresql_where=text("accepted_at IS NULL AND revoked_at IS NULL")),
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(320))                      # RFC 상한. 정규화(소문자·trim)해서 저장한다.
+    role: Mapped[Role] = mapped_column(Enum(Role, name="member_role"))   # 부여할 권한(생성 시 초대자 role 상한 검증)
+    invited_by: Mapped[str] = mapped_column(String(200))                 # 초대한 principal.subject(이력)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)   # sha256 hex, 평문 저장 금지
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    accepted_by: Mapped[str | None] = mapped_column(String(200), nullable=True)    # 수락한 principal.subject(초대 대상과 다를 수 있어 둘 다 남김)
+    revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    project: Mapped[Project] = relationship()
 
 
 class User(Stamped, Base):
@@ -358,6 +388,6 @@ class AuditLog(Stamped, Base):
     detail: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
 
 
-EXPECTED_TABLES = {"projects", "workspaces", "members", "users", "sessions", "accounts", "api_keys",
+EXPECTED_TABLES = {"projects", "workspaces", "members", "membership_invitations", "users", "sessions", "accounts", "api_keys",
                    "score_configs", "annotation_queues", "annotation_queue_items", "prompts", "prompt_labels",
                    "datasets", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log"}

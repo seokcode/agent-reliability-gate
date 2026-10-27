@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import secrets
 import uuid
 
 import httpx
@@ -18,17 +19,17 @@ from .. import policy as pol
 from .. import review as rv
 from . import observability as obs
 from ..db.models import (AnnotationQueue, AnnotationQueueItem, AnnotationStatus, AuditLog, Comparison, Dataset, Decision,
-                         EvaluationRun, Executor, Member, Policy, Project, Prompt, PromptLabel, ReleaseDecision, Role,
-                         RunRef, RunStatus, ScoreConfig, ScoreDataType)
+                         EvaluationRun, Executor, Member, MembershipInvitation, Policy, Project, Prompt, PromptLabel,
+                         ReleaseDecision, Role, RunRef, RunStatus, ScoreConfig, ScoreDataType)
 from ..db.scores import validate_score
 from ..executor import RunRequest
 from . import audit
-from .auth import _ensure_aware, has_role
+from .auth import _ensure_aware, _hash, generate_token, has_role
 from .deps import Ctx, get_db, get_principal, project_access
 from .results import slim
-from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, ComparisonIn, DatasetIn, DecisionIn, MemberIn, OverrideIn,
-                      PolicyIn, ProjectIn, PromptIn, PromptLabelIn, QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn,
-                      RunResultIn, ScoreConfigIn)
+from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, ComparisonIn, DatasetIn, DecisionIn, InvitationAcceptIn,
+                      InvitationIn, MemberIn, OverrideIn, PolicyIn, ProjectIn, PromptIn, PromptLabelIn, QueueCompleteIn,
+                      QueuePopulateIn, ReviewIn, RunIn, RunResultIn, ScoreConfigIn)
 
 router = APIRouter(prefix="/v1")
 TERMINAL = {RunStatus.succeeded, RunStatus.failed, RunStatus.cancelled, RunStatus.timed_out}
@@ -642,6 +643,122 @@ def set_prompt_label(name: str, body: PromptLabelIn, ctx: Ctx = Depends(project_
                   "evidence": body.evidence})
     ctx.db.commit()
     return {"name": name, "label": body.label, "prompt_id": str(p.id), "version": p.version}
+
+
+# ----------------------------------------------------------------------------- 멤버 초대 (#59)
+def _invitation_out(inv: MembershipInvitation) -> dict:
+    """초대 메타. token_hash·평문은 절대 싣지 않는다. 상태는 컬럼이 아니라 시각에서 파생한다."""
+    now = _now()
+    if inv.accepted_at is not None:
+        status = "accepted"
+    elif inv.revoked_at is not None:
+        status = "revoked"
+    elif _ensure_aware(inv.expires_at) <= now:
+        status = "expired"
+    else:
+        status = "pending"
+    return {"id": str(inv.id), "email": inv.email, "role": inv.role.value, "status": status,
+            "invited_by": inv.invited_by, "expires_at": _iso(inv.expires_at),
+            "accepted_at": _iso(inv.accepted_at) if inv.accepted_at else None,
+            "accepted_by": inv.accepted_by, "created_at": _iso(inv.created_at)}
+
+
+@router.get("/projects/{slug}/invitations", tags=["projects"])
+def list_invitations(ctx: Ctx = Depends(project_access(Role.approver))):
+    rows = ctx.db.scalars(select(MembershipInvitation)
+                          .where(MembershipInvitation.project_id == ctx.project.id)
+                          .order_by(MembershipInvitation.created_at.desc()))
+    return [_invitation_out(i) for i in rows]
+
+
+@router.post("/projects/{slug}/invitations", status_code=201, tags=["projects"])
+def create_invitation(body: InvitationIn, ctx: Ctx = Depends(project_access(Role.approver))):
+    """초대 생성(approver+). 권한상승 차단: 자기 role 이하만 부여할 수 있다. 토큰 평문은 이 응답에서 1회만 노출된다.
+
+    같은 (project, email) 의 활성 초대가 이미 있으면: 만료된 것은 자동 revoke 후 재발급, 유효한 것은 409.
+    """
+    target_role = Role(body.role)
+    if not has_role(ctx.role, target_role):
+        raise HTTPException(403, "자신의 권한보다 높은 역할로는 초대할 수 없다")
+    email = body.email.strip().lower()
+    if "@" not in email or email.startswith("@") or email.endswith("@"):
+        raise HTTPException(422, "이메일 형식이 올바르지 않다")
+
+    active = ctx.db.scalar(select(MembershipInvitation).where(
+        MembershipInvitation.project_id == ctx.project.id, MembershipInvitation.email == email,
+        MembershipInvitation.accepted_at.is_(None), MembershipInvitation.revoked_at.is_(None)))
+    if active is not None:
+        if _ensure_aware(active.expires_at) > _now():
+            raise HTTPException(409, "이 이메일의 활성 초대가 이미 있다")
+        active.revoked_at = _now()   # 만료된 pending 은 자리를 비워 재발급을 허용한다
+
+    token = secrets.token_urlsafe(32)
+    inv = MembershipInvitation(
+        project_id=ctx.project.id, email=email, role=target_role, invited_by=ctx.principal.subject,
+        token_hash=_hash(token), expires_at=_now() + dt.timedelta(days=body.expires_in_days))
+    ctx.db.add(inv)
+    try:
+        ctx.db.flush()
+    except IntegrityError:
+        ctx.db.rollback()
+        raise HTTPException(409, "이 이메일의 활성 초대가 이미 있다")
+    audit.record(ctx.db, ctx.principal.subject, "invitation.create", "invitation", inv.id, ctx.project.id,
+                 {"email": email, "role": body.role})
+    ctx.db.commit()
+    # 평문 토큰은 여기서만 노출. 저장·로그엔 해시만 남는다.
+    return {**_invitation_out(inv), "token": token}
+
+
+@router.post("/projects/{slug}/invitations/{invitation_id}/revoke", tags=["projects"])
+def revoke_invitation(invitation_id: str, ctx: Ctx = Depends(project_access(Role.approver))):
+    inv = ctx.db.get(MembershipInvitation, _uuid(invitation_id, "invitation_id"))
+    if inv is None or inv.project_id != ctx.project.id:
+        raise HTTPException(404, "초대를 찾을 수 없다")
+    if inv.accepted_at is not None:
+        raise HTTPException(409, "이미 수락된 초대는 취소할 수 없다")
+    if inv.revoked_at is None:
+        inv.revoked_at = _now()
+        audit.record(ctx.db, ctx.principal.subject, "invitation.revoke", "invitation", inv.id, ctx.project.id, {"email": inv.email})
+        ctx.db.commit()
+    return _invitation_out(inv)
+
+
+@router.post("/projects/{slug}/invitations/accept", tags=["projects"])
+def accept_invitation(slug: str, body: InvitationAcceptIn, principal=Depends(get_principal), db: Session = Depends(get_db)):
+    """초대 수락: 토큰으로 조회 → 수락자의 현재 subject 로 Member 생성. 한 트랜잭션·행잠금으로 멱등 보장.
+
+    인증만 요구하고 프로젝트 멤버십은 요구하지 않는다 — 비멤버를 추가하는 게 초대의 목적이므로, 유효한 토큰 자체가 권한 근거다.
+    토큰불일치/취소/프로젝트 불일치=404, 만료=410, 다른 사람이 이미 수락=409. 같은 subject 재수락=멱등 200.
+    """
+    project = db.scalar(select(Project).where(Project.slug == slug))
+    inv = db.scalar(select(MembershipInvitation)
+                    .where(MembershipInvitation.token_hash == _hash(body.token))
+                    .with_for_update())
+    # 토큰이 이 프로젝트의 유효한 초대가 아니면 존재 여부를 흘리지 않고 일괄 404.
+    if project is None or inv is None or inv.project_id != project.id or inv.revoked_at is not None:
+        raise HTTPException(404, "유효한 초대를 찾을 수 없다")
+    subject = principal.subject
+    if inv.accepted_at is not None:
+        if inv.accepted_by == subject:
+            return {"subject": subject, "role": inv.role.value, "already": True}
+        raise HTTPException(409, "이미 다른 사용자가 수락한 초대다")
+    if _ensure_aware(inv.expires_at) <= _now():
+        raise HTTPException(410, "만료된 초대다")
+
+    member = db.scalar(select(Member).where(Member.project_id == inv.project_id, Member.subject == subject))
+    if member is None:
+        db.add(Member(project_id=inv.project_id, subject=subject, role=inv.role))
+    else:
+        member.role = inv.role   # 초대가 부여하는 역할로 갱신
+    inv.accepted_at, inv.accepted_by = _now(), subject
+    audit.record(db, subject, "invitation.accept", "member", subject, inv.project_id,
+                 {"invited_email": inv.email, "role": inv.role.value, "invitation_id": str(inv.id)})
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "멤버십 생성이 충돌했다")
+    return {"subject": subject, "role": inv.role.value, "already": False}
 
 
 # ----------------------------------------------------------------------------- 영속 검토 큐 (#56)
