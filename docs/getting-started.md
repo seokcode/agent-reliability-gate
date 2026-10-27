@@ -21,9 +21,27 @@ python scripts/make_dev_tokens.py
 
 역할 위계: `viewer < evaluator < approver < admin`. `platform_admin`은 모든 프로젝트의 admin.
 
-## 2. 웹 로그인
+## 2. 첫 로그인 (부트스트랩 관리자)
 
-<http://127.0.0.1:8080> 을 열고 TOKEN 입력창에 `ARG_E2E_TOKEN_ADMIN=` **뒤의 문자열**을 붙여 넣습니다.
+ARG 를 배포하면 **관리자 계정이 자동 생성**됩니다(기본 식별자 `admin`, 랜덤 비밀번호). 비밀번호는 환경에 따라 아래에서 1회 확인합니다.
+
+**클라우드/k8s (기본: `bootstrapAdmin.revealPassword=secret`)** — 비밀번호는 Secret 에 저장됩니다:
+
+```sh
+kubectl -n <namespace> get secret <release>-admin-bootstrap -o jsonpath='{.data.password}' | base64 -d; echo
+```
+
+**로컬/개발 (`bootstrapAdmin.revealPassword=console`)** — 부트스트랩 Job 로그(stdout)에 1회 출력됩니다:
+
+```sh
+kubectl -n <namespace> logs job/<release>-bootstrap-admin
+```
+
+그런 다음 웹을 열고 **아이디(`admin`)와 위 비밀번호**로 로그인합니다. 재배포(helm upgrade)해도 계정이 이미 있으면 비밀번호는 **바뀌지 않습니다**(멱등). 이후 추가 계정은 웹 안에서 초대로 만듭니다.
+
+- 식별자를 바꾸려면: `--set bootstrapAdmin.identifier=<원하는 값>`.
+- 자동 생성을 끄려면: `--set bootstrapAdmin.enabled=false` 후 `arg user create-admin` 으로 직접 생성.
+- CI·자동화용 **API 토큰**은 로그인 후 웹의 **API 키** 탭에서 발급합니다(로그인 화면에서 토큰을 입력하지 않습니다).
 
 로그인 직후에는 프로젝트 목록이 **비어 있어** 화면이 비어 보입니다. 정상 동작입니다(3단계에서 데이터를 넣으면 채워집니다).
 

@@ -252,17 +252,31 @@ def cmd_publish(a):
 
 
 def cmd_user_create_admin(a):
-    """플랫폼 관리자 계정 생성(#83). 비번은 --random(1회 출력) 또는 getpass 로 입력. 환경변수·인자로 받지 않는다."""
+    """플랫폼 관리자 계정 생성/부트스트랩(#83, #114). 식별자는 이메일 형식이 아니어도 된다.
+
+    비번 소스 우선순위: --password-env(환경변수, argv 미노출) > --random(1회 출력) > getpass 대화형.
+    --if-not-exists: 이미 있으면 비번을 바꾸지 않고 건너뛴다(멱등). IntegrityError 까지 멱등 처리(경쟁 방지).
+    """
     import getpass
+    import os
     import secrets as _secrets
+
+    from sqlalchemy.exc import IntegrityError
 
     from .api import passwords as pw
     from .db import models as m
     from .db.session import make_engine, make_session_factory
 
-    email = a.email.strip().lower()
-    subject = a.subject or email
-    if a.random:
+    ident = a.email.strip()
+    norm = ident.lower()
+    subject = a.subject or ident
+    shown = None
+    if getattr(a, "password_env", None):
+        password = os.environ.get(a.password_env, "")
+        if not password:
+            print(f"환경변수 {a.password_env} 에 비밀번호가 없습니다", file=sys.stderr)
+            return 1
+    elif a.random:
         password = _secrets.token_urlsafe(18)
         shown = password
     else:
@@ -270,21 +284,32 @@ def cmd_user_create_admin(a):
         if password != getpass.getpass("비밀번호 확인: "):
             print("비밀번호가 일치하지 않습니다", file=sys.stderr)
             return 1
-        shown = None
     if len(password) < pw.MIN_PASSWORD_CHARS:
         print(f"비밀번호는 최소 {pw.MIN_PASSWORD_CHARS}자 이상이어야 합니다", file=sys.stderr)
         return 1
 
     sf = make_session_factory(make_engine())
     with sf() as db:
-        existing = db.query(m.User).filter(m.User.email_normalized == email).one_or_none()
+        existing = db.query(m.User).filter(m.User.email_normalized == norm).one_or_none()
         if existing:
-            print(f"이미 존재하는 이메일입니다: {email}", file=sys.stderr)
+            if a.if_not_exists:
+                print(f"관리자가 이미 있습니다(건너뜀): {norm}")   # 멱등: 비번 미변경
+                return 0
+            print(f"이미 존재하는 식별자입니다: {norm}", file=sys.stderr)
             return 1
-        db.add(m.User(subject=subject, email=a.email.strip(), email_normalized=email,
+        db.add(m.User(subject=subject, email=ident, email_normalized=norm,
                       password_hash=pw.hash_password(password), platform_admin=True))
-        db.commit()
-    print(f"관리자 생성됨: subject={subject}, email={email}")
+        try:
+            db.commit()
+        except IntegrityError:
+            # 경쟁: 다른 프로세스가 먼저 만들었다. --if-not-exists 면 멱등 성공.
+            db.rollback()
+            if a.if_not_exists:
+                print(f"관리자가 이미 있습니다(경쟁, 건너뜀): {norm}")
+                return 0
+            print(f"이미 존재하는 식별자입니다: {norm}", file=sys.stderr)
+            return 1
+    print(f"관리자 생성됨: subject={subject}, 식별자={norm}")
     if shown is not None:
         print(f"임시 비밀번호(1회 표시, 지금 저장하세요): {shown}")
     return 0
@@ -424,10 +449,12 @@ def main(argv=None):
 
     usr = sub.add_parser("user", help="사용자 관리")
     usr_sub = usr.add_subparsers(dest="user_cmd", required=True)
-    ca = usr_sub.add_parser("create-admin", help="플랫폼 관리자 계정 생성(#83)")
-    ca.add_argument("--email", required=True)
-    ca.add_argument("--subject", help="생략 시 이메일을 subject 로 사용")
+    ca = usr_sub.add_parser("create-admin", help="플랫폼 관리자 계정 생성(#83). 식별자는 이메일 형식이 아니어도 된다")
+    ca.add_argument("--email", required=True, help="로그인 식별자. 이메일 형식이 아니어도 된다")
+    ca.add_argument("--subject", help="생략 시 식별자를 subject 로 사용")
     ca.add_argument("--random", action="store_true", help="무작위 비밀번호를 생성해 1회 출력(getpass 대신)")
+    ca.add_argument("--password-env", help="이 환경변수에서 비밀번호를 읽는다(argv 노출 금지용, bootstrap Job 에서 사용)")
+    ca.add_argument("--if-not-exists", action="store_true", help="이미 있으면 비번을 바꾸지 않고 건너뛴다(멱등, 부트스트랩용)")
     ca.set_defaults(fn=cmd_user_create_admin)
 
     a = ap.parse_args(argv)
