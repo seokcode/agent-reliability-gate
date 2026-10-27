@@ -113,7 +113,7 @@ describe('빈 상태 안내(#20)', () => {
   })
 
   it('프로젝트가 하나도 없으면 만드는 방법을 알려 주고 이 화면이 콘솔임을 밝힌다', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (url.endsWith('/v1/projects') ? [] : {}) })))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (url.endsWith('/v1/projects') ? [] : url.endsWith('/v1/keys') ? [] : {}) })))
     render(<ApiApp />)
     await waitFor(() => expect(screen.getByRole('heading', { name: '접근할 수 있는 프로젝트가 없습니다' })).toBeInTheDocument())
     expect(screen.getByText(/리뷰·승인 콘솔/)).toBeInTheDocument()
@@ -198,7 +198,7 @@ describe('접근성·내비게이션(#31 첫 조각)', () => {
   it('탭이 WAI-ARIA 패턴을 따른다: tablist/tab/tabpanel 연결, 선택된 탭만 Tab 키 순서에 들어간다', async () => {
     render(<ApiApp />)
     const tabs = await screen.findAllByRole('tab')
-    expect(tabs.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토'])
+    expect(tabs.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토', 'API 키'])
     const selected = tabs.find((t) => t.getAttribute('aria-selected') === 'true')!
     expect(selected).toHaveTextContent('비교·결정')                                 // 기본 탭은 기존 동작 그대로
     expect(tabs.filter((t) => t.tabIndex === 0)).toEqual([selected])                  // roving tabindex
@@ -216,11 +216,11 @@ describe('접근성·내비게이션(#31 첫 조각)', () => {
     expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('비교·결정')
     expect(screen.getByRole('tab', { name: '비교·결정' })).toHaveFocus()
     await userEvent.keyboard('{End}')
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('사람 검토')
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('API 키')
     await userEvent.keyboard('{ArrowRight}')                                          // 마지막 → 처음으로 순환
     expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('대시보드')
     await userEvent.keyboard('{ArrowLeft}')                                           // 처음 → 마지막
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('사람 검토')
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('API 키')
     await userEvent.keyboard('{Home}')
     expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('대시보드')
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-dashboard')
