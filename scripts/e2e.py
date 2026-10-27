@@ -117,6 +117,72 @@ def main() -> int:
     actions = {x["action"] for x in log} if isinstance(log, list) else set()
     check("감사 로그에 승인·결정·override 기록", {"dataset.approve", "decision.create", "decision.override"} <= actions, str(sorted(actions)))
 
+    # ── 검토 큐 + 점수 척도 (#56/#91) ──────────────────────────────────────────
+    # 앞 단계가 깨져 head run 이 없으면 조용히 건너뛰지 않고 실패로 남긴다(CI 가 통과로 오인하지 않도록).
+    head_run = run_ids.get("head")
+    if not head_run:
+        check("검토 큐 시나리오", False, "head run 이 없어 큐 흐름을 검증하지 못함")
+    else:
+        qp = f"/projects/{s}/queues"
+        cats = [{"label": "좋음", "value": "good"}, {"label": "나쁨", "value": "bad"}]
+        # (1) viewer 는 점수 척도를 만들 수 없다
+        st, _ = call(api, tok["viewer"], "POST", f"/projects/{s}/score-configs", {"name": "verdict", "data_type": "categorical", "categories": cats})
+        check("큐: viewer 는 점수 척도 생성 불가(403)", st == 403, str(st))
+        # approver 가 점수 척도 생성
+        st, cfg = call(api, tok["approver"], "POST", f"/projects/{s}/score-configs", {"name": "verdict", "data_type": "categorical", "categories": cats})
+        check("큐: 점수 척도 생성(approver)", st in (201, 409), str(st))
+        if st == 409:   # 재실행이면 목록에서 집어온다
+            _, lst = call(api, tok["viewer"], "GET", f"/projects/{s}/score-configs")
+            cfg = next((c for c in lst if c["name"] == "verdict"), {})
+        cfg_id = cfg.get("id", "")
+        # 큐 생성(이름에 run 접미사 — 재실행 시 이름 충돌 회피)
+        qname = f"회귀 검토 {head_run[:8]}"
+        st, q = call(api, tok["approver"], "POST", qp, {"name": qname, "score_config_ids": [cfg_id] if cfg_id else []})
+        check("큐: 생성(approver)", st in (201, 409), str(st))
+        if st == 409:
+            _, qlist = call(api, tok["viewer"], "GET", qp)
+            q = next((x for x in qlist if x["name"] == qname), {})
+        qid = q.get("id", "")
+        pending0 = q.get("pending", 0)
+
+        # (2) populate 멱등: 첫 호출 added>=1, 둘째 호출 added=0 이고 item 수 불변
+        st, p1 = call(api, tok["approver"], "POST", f"{qp}/{qid}/populate", {"run_id": head_run})
+        check("큐: 첫 populate 로 후보가 채워짐(added>=1)", st == 200 and p1.get("added", 0) >= 1, f"{st} {p1}")
+        _, items1 = call(api, tok["viewer"], "GET", f"{qp}/{qid}/items")
+        n_items = len(items1) if isinstance(items1, list) else 0
+        st, p2 = call(api, tok["approver"], "POST", f"{qp}/{qid}/populate", {"run_id": head_run})
+        _, items2 = call(api, tok["viewer"], "GET", f"{qp}/{qid}/items")
+        check("큐: populate 는 멱등(두번째 added=0, item 수 불변)",
+              st == 200 and p2.get("added", 0) == 0 and isinstance(items2, list) and len(items2) == n_items, f"{st} {p2}")
+
+        iid = items1[0]["id"] if n_items else ""
+        # (1-b) viewer 는 claim 불가
+        st, _ = call(api, tok["viewer"], "POST", f"{qp}/{qid}/items/{iid}/claim")
+        check("큐: viewer 는 claim 불가(403)", st == 403, str(st))
+        # eval 이 잡는다
+        st, _ = call(api, tok["eval"], "POST", f"{qp}/{qid}/items/{iid}/claim")
+        check("큐: evaluator 가 아이템을 잡는다(claim)", st == 200, str(st))
+        # (3) 다른 사람이 같은 아이템 claim → 409
+        st, _ = call(api, tok["approver"], "POST", f"{qp}/{qid}/items/{iid}/claim")
+        check("큐: 이미 잡힌 아이템은 다른 사람이 claim 불가(409)", st == 409, str(st))
+        # (4) 남이 잡은 아이템을 다른 사람이 complete → 409 (유효한 점수로 보내야 락 검사까지 도달)
+        st, _ = call(api, tok["approver"], "POST", f"{qp}/{qid}/items/{iid}/complete", {"config_id": cfg_id, "score_value": "good"})
+        check("큐: 남이 잡은 아이템은 complete 불가(409)", st == 409, str(st))
+        # (5) 허용값 밖 점수 → 422 (락은 유지됨)
+        st, _ = call(api, tok["eval"], "POST", f"{qp}/{qid}/items/{iid}/complete", {"config_id": cfg_id, "score_value": "모름"})
+        check("큐: 척도 허용값 밖 점수는 거부(422)", st == 422, str(st))
+        # 잡은 사람이 유효한 점수로 완료
+        st, done = call(api, tok["eval"], "POST", f"{qp}/{qid}/items/{iid}/complete", {"config_id": cfg_id, "score_value": "good"})
+        check("큐: 잡은 사람이 유효한 점수로 완료", st == 200 and done.get("status") == "completed", f"{st} {done.get('status')}")
+        # (6) 재완료 → 409
+        st, _ = call(api, tok["eval"], "POST", f"{qp}/{qid}/items/{iid}/complete", {"config_id": cfg_id, "score_value": "good"})
+        check("큐: 이미 완료된 아이템 재완료 불가(409)", st == 409, str(st))
+        # (7) 최종 상태·카운트(diff 로 확인)
+        _, qlist = call(api, tok["viewer"], "GET", qp)
+        qf = next((x for x in qlist if x["id"] == qid), {}) if isinstance(qlist, list) else {}
+        check("큐: 완료 후 pending 감소·completed 증가",
+              qf.get("completed", 0) >= 1 and qf.get("pending", 0) == max(0, pending0 + p1.get("added", 0) - 1), str(qf))
+
     failed = [n for n, ok, _ in STEPS if not ok]
     print(f"\n{len(STEPS) - len(failed)}/{len(STEPS)} 통과" + (f", 실패: {failed}" if failed else ""))
     return 1 if failed else 0
