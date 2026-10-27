@@ -131,3 +131,19 @@ class QueueCompleteIn(BaseModel):
     config_id: str | None = None
     score_value: Any = None
     note: str | None = Field(default=None, max_length=1000)
+
+
+# ----------------------------------------------------------------------------- 프롬프트 레지스트리 (#57)
+class PromptIn(BaseModel):
+    """프롬프트 버전 생성. version 은 서버가 매긴다(같은 name 의 max+1). body 는 불변 본문(길이 상한으로 신뢰 경계)."""
+    name: str = Field(min_length=1, max_length=120)
+    body: str = Field(min_length=1, max_length=65536)   # 64KB 상한(모델 원칙의 의도된 예외)
+    config: dict[str, Any] | None = None
+    tags: list[str] | None = Field(default=None, max_length=50)
+
+
+class PromptLabelIn(BaseModel):
+    """라벨 지정/이동: (name, label) → 특정 prompt 버전. 'production' 은 approver 권한 + 사유가 필요하다."""
+    label: str = Field(min_length=1, max_length=60, pattern=r"^[a-z][a-z0-9_-]{0,59}$")
+    prompt_id: str
+    evidence: str | None = Field(default=None, max_length=2000)   # production 이동 시 필수(라우트에서 강제)
