@@ -1,6 +1,6 @@
 """prompt registry: 버전·라벨(production/staging) 레지스트리 + run 연결 (#57)
 
-벤치마킹(스키마만, 런타임 의존 없음): Langfuse Prompt.
+설계 참고(스키마만, 런타임 의존 없음): 관측·게이트웨이 계열 도구의 프롬프트 레지스트리 스키마.
 - prompts: (project, name, version) 유니크. body 는 불변 본문.
 - prompt_labels: (project, name, label) 유니크 → 'production' 은 name 당 하나.
 - evaluation_runs.prompt_version_id: nullable FK(하위호환 — 기존 문자열 prompt_id 는 그대로 둔다, 백필 없음).

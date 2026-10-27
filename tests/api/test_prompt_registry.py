@@ -1,7 +1,7 @@
 """프롬프트 레지스트리 API (#57): 버전(불변)·라벨(production/staging).
 
 생성·staging 라벨은 evaluator, production 라벨 이동은 approver + 사유. (project,name,label) 유니크로 production 은 하나만.
-벤치마킹(스키마만): Langfuse Prompt. sqlite + (가능하면) PostgreSQL 양쪽에서 돈다.
+설계 참고(스키마만): 관측·게이트웨이 계열 도구의 프롬프트 레지스트리. sqlite + (가능하면) PostgreSQL 양쪽에서 돈다.
 """
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-// ARG API 클라이언트. 브라우저는 이 API 만 호출한다(LiteLLM·Langfuse·DB 주소와 키는 서버 쪽에만 있다).
+// ARG API 클라이언트. 브라우저는 이 API 만 호출한다(upstream 게이트웨이·트레이스 백엔드·DB 주소와 키는 서버 쪽에만 있다).
 // 토큰은 개발 편의로 sessionStorage 에만 둔다(탭을 닫으면 사라짐). 운영은 OIDC 로 대체할 자리이며 아직 미구현이다.
 // 서비스 워커는 /v1/* 를 캐시하지 않는다(vite.config.ts) — 승인·결정 같은 값이 오래된 채로 보이면 안 되기 때문이다.
 import type { Comparison } from './types'

@@ -182,7 +182,7 @@ class ScoreConfig(Stamped, Base):
     """점수 스키마 정의(#55). 사람 검토·judge 점수가 숫자/범주/불리언 중 무엇이고 어떤 범위·허용값인지 규정한다.
 
     현재 review 점수는 프론트에서 0/1 로 하드코딩돼 있어 의미·범위를 서버가 검증하지 못했다. 이 테이블로 프로젝트마다
-    척도를 정의하고 `validate_score()` 가 입력을 강제한다. 벤치마킹(스키마만, 런타임 의존 없음): Langfuse `ScoreConfig`.
+    척도를 정의하고 `validate_score()` 가 입력을 강제한다. 설계 참고(스키마만, 런타임 의존 없음): 관측 도구의 score 설정 스키마.
     - numeric: min_value/max_value 범위(둘 다 선택). categories 는 쓰지 않는다.
     - categorical: categories = [{"label": str, "value": ...}] 허용값 목록.
     - boolean: 0/1 또는 true/false.
@@ -206,7 +206,7 @@ class ScoreConfig(Stamped, Base):
 class AnnotationQueue(Stamped, Base):
     """사람 검토 큐(#56). 검토 대상을 영속적으로 쌓아 여러 사람이 나눠 처리한다.
 
-    런타임 의존 금지 — Langfuse `AnnotationQueue` 스키마만 벤치마킹, ARG 소유.
+    런타임 의존 금지 — 관측 도구의 사람 검토 큐(annotation queue) 스키마만 참고, ARG 소유.
     score_config_ids 는 이 큐에서 매길 점수 척도(ScoreConfig) id 목록. 생성·수정 시 같은 project·비archived 를
     서버가 검증한다(다른 프로젝트 config 주입 방지). 담당자 목록은 별도 테이블로 두지 않는다 — 접근 권한의 원천은
     members 이며, 큐가 권한을 이중 관리하면 어긋날 수 있다.
@@ -245,7 +245,7 @@ class AnnotationQueueItem(Stamped, Base):
 class Prompt(Stamped, Base):
     """프롬프트 레지스트리(#57). 버전별 불변 스냅샷 — 한 번 만든 버전은 수정하지 않고 새 버전을 만든다.
 
-    벤치마킹(스키마만, 런타임 의존 없음): Langfuse Prompt. body 는 프롬프트 본문(작은 텍스트라 행에 저장 — 대용량
+    설계 참고(스키마만, 런타임 의존 없음): 관측·게이트웨이 계열 도구의 프롬프트 레지스트리 스키마. body 는 프롬프트 본문(작은 텍스트라 행에 저장 — 대용량
     산출물은 artifact_uri 로 두는 모델 원칙의 의도된 예외, API 에서 길이 상한을 둔다). config 는 모델·온도 등 부가 설정.
     'production'/'latest' 같은 라벨은 이 행에 두지 않고 PromptLabel 로 분리한다(진실 단일화·동시성 유일성).
     """

@@ -1,6 +1,6 @@
 """annotation_queue: 영속 사람 검토 큐 + 아이템 (#56)
 
-벤치마킹(스키마만, 런타임 의존 없음): Langfuse AnnotationQueue / AnnotationQueueItem.
+설계 참고(스키마만, 런타임 의존 없음): 관측 도구의 사람 검토 큐(annotation queue)/큐 아이템 스키마.
 담당자 배정은 별도 테이블로 두지 않는다 — 권한 원천은 members.
 
 Revision ID: 0006

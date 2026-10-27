@@ -104,7 +104,7 @@ export function CasesTable({ cases }: { cases: CaseDiff[] }) {
               <th>Head 답 (정답률)</th>
               <th>방향</th>
               <th>사람 검토</th>
-              <th>Langfuse</th>
+              <th>Trace</th>
             </tr>
           </thead>
           <tbody>

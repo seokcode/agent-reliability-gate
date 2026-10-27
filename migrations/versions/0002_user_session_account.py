@@ -1,6 +1,6 @@
 """user/session/account: 토큰 subject 뒤의 '누구' 1급 엔터티 (#54)
 
-벤치마킹(스키마만, 런타임 의존 없음): Langfuse User/Session/Account, LiteLLM UserTable/VerifiedSubject.
+설계 참고(스키마만, 런타임 의존 없음): 관측·게이트웨이 계열 도구의 사용자/세션/계정·verified-subject 스키마.
 기존 토큰·Member 흐름은 건드리지 않는다(추가 전용).
 
 Revision ID: 0002

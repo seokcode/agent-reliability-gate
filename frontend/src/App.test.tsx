@@ -50,7 +50,7 @@ describe('MetricsTable', () => {
 })
 
 describe('App', () => {
-  it('loads the comparison, lists advisory, and shows changed cases first with Langfuse links', async () => {
+  it('loads the comparison, lists advisory, and shows changed cases first with trace links', async () => {
     render(<App />)
     await waitFor(() => expect(screen.getByText('oom_killed_002')).toBeInTheDocument())
     expect(screen.getByText('비용이 올랐는데 정확도는 하락 → 검토 권고')).toBeInTheDocument()
