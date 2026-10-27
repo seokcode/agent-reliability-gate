@@ -306,19 +306,50 @@ class PromptLabel(Stamped, Base):
 
 
 class Dataset(Stamped, Base):
-    """평가 데이터셋 메타데이터. 케이스 본문은 source_uri 쪽(Git/파일/object storage)에 있고 행에는 지문만 둔다."""
+    """평가 데이터셋 메타데이터. 케이스 본문은 source_uri 쪽(Git/파일/object storage)에 있고 행에는 지문만 둔다.
+
+    버전관리(#58): 개별 케이스는 DatasetItem 으로 소프트 버전(valid_from/valid_to)으로 보존한다.
+    - digest: 외부 파일 기준 지문(클라이언트 제공) — 승인·결정 매칭의 권위. 그대로 유지한다.
+    - items_digest: DatasetItem 집합에서 재계산한 지문(현재 유효 아이템 기준). item 이 없으면 None.
+    - approved_digest: 승인 시점의 digest 를 박아, item/데이터가 바뀌면 승인이 자동 무효가 되게 한다(변경 데이터 승인 우회 방지).
+    """
     __tablename__ = "datasets"
     __table_args__ = (UniqueConstraint("project_id", "name", "version"),)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     version: Mapped[str] = mapped_column(String(64))
     digest: Mapped[str] = mapped_column(String(64))
+    items_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)   # DatasetItem 집합 재계산 지문(#58)
     n_cases: Mapped[int] = mapped_column(Integer)
     source_uri: Mapped[str | None] = mapped_column(Text, nullable=True)
     approved: Mapped[bool] = mapped_column(Boolean, default=False)
     approved_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
     approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)   # 승인 당시 digest(#58, 변경 시 승인 무효 파생)
     approval_evidence: Mapped[str | None] = mapped_column(Text, nullable=True)   # 승인·보정 근거 링크
+
+
+class DatasetItem(Stamped, Base):
+    """데이터셋 케이스 1건의 소프트 버전 행(#58). 수정은 기존 행의 valid_to 를 찍고 새 행을 추가한다(append-only).
+
+    - item_key: 케이스의 논리 식별자(파일 내 case id). (dataset_id, item_key) 중 valid_to IS NULL 인 행이 '현재 유효' 1건.
+    - 본문 저장 원칙: input/expected_output 은 작은 입력·참조·지문만(아이템당 64KB 상한은 API 가 강제). 큰 본문은 dataset.source_uri 로.
+    - 삭제는 valid_to 만 찍는다(별도 is_deleted 없음 — 모순 상태 방지).
+    설계 참고(스키마만, 런타임 의존 없음): 관측·게이트웨이 계열 도구의 데이터셋 아이템 소프트 버전 스키마.
+    """
+    __tablename__ = "dataset_items"
+    __table_args__ = (
+        Index("ux_current_dataset_item", "dataset_id", "item_key", unique=True,
+              sqlite_where=text("valid_to IS NULL"), postgresql_where=text("valid_to IS NULL")),
+    )
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
+    item_key: Mapped[str] = mapped_column(String(200))
+    input: Mapped[dict] = mapped_column(JsonType)
+    expected_output: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
+    meta: Mapped[dict | None] = mapped_column(JsonType, nullable=True)   # SQLAlchemy 예약어 metadata 회피
+    valid_from: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, server_default=func.now())
+    valid_to: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
 
 class Policy(Stamped, Base):
@@ -339,6 +370,7 @@ class EvaluationRun(Stamped, Base):
     __tablename__ = "evaluation_runs"
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     dataset_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("datasets.id"), nullable=True)
+    dataset_digest_snapshot: Mapped[str | None] = mapped_column(String(64), nullable=True)   # run 시점 데이터셋 지문 고정(#58, 재현성)
     policy_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("policies.id"), nullable=True)
     ref: Mapped[RunRef] = mapped_column(Enum(RunRef, name="run_ref"), default=RunRef.adhoc)
     model: Mapped[str] = mapped_column(String(120))
@@ -390,4 +422,4 @@ class AuditLog(Stamped, Base):
 
 EXPECTED_TABLES = {"projects", "workspaces", "members", "membership_invitations", "users", "sessions", "accounts", "api_keys",
                    "score_configs", "annotation_queues", "annotation_queue_items", "prompts", "prompt_labels",
-                   "datasets", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log"}
+                   "datasets", "dataset_items", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log"}

@@ -38,6 +38,14 @@ class DatasetIn(BaseModel):
     source_uri: str | None = None
 
 
+class DatasetItemIn(BaseModel):
+    """데이터셋 아이템 upsert(#58). input/expected_output 은 작은 입력·참조만(큰 본문은 source_uri). 아이템당 64KB 상한."""
+    item_key: str = Field(min_length=1, max_length=200)
+    input: dict = Field(description="케이스 입력(작은 구조화 데이터). 큰 본문은 dataset.source_uri 로")
+    expected_output: dict | None = None
+    meta: dict | None = None
+
+
 class ApprovalIn(BaseModel):
     evidence: str = Field(min_length=3, max_length=2000, description="승인·보정 근거(링크나 문서). 비워 둘 수 없다")
 
