@@ -56,3 +56,6 @@ arg-product-impl-plan-1025.md
 
 # graphify 로컬 지식그래프(코드 탐색용, 커밋하지 않음)
 graphify-out/
+
+# 임시 작업물(발표자료 등, 커밋하지 않음)
+tmp/
