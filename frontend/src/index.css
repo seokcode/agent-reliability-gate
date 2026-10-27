@@ -115,6 +115,17 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .run dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 0.9rem; }
 .run dt { color: var(--muted); }
 .run dd { margin: 0; }
+
+/* 카드: 섹션·패널 공통 컨테이너(관측 패널 등). 이전엔 .card 규칙이 없어 경계가 없었다(#113). */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.card > h3 { margin: 0 0 10px; font-size: 0.95rem; color: var(--text); }
+/* 관측 패널: 고정 최소폭 그리드 + 범례 줄바꿈·정돈(라벨 겹침 방지) */
+.panel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 10px; }
+.panel-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 0.75rem; }
+.panel-legend .lg { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; max-width: 100%; }
+.panel-legend .lg code, .panel-legend .lg span.lbl { overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+.panel-legend .dot-sw { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.panel-max { font-size: 0.75rem; color: var(--muted); margin-top: 6px; }
 table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
 thead th { background: var(--brand); color: #fff; font-weight: 600; font-size: 0.85rem; }
