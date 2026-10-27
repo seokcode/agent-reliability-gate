@@ -18,6 +18,7 @@ import sys
 import urllib.request
 from typing import Callable
 
+from . import common as _c
 from .executor import Executor, RunRequest
 
 SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
@@ -91,13 +92,13 @@ def build_job_manifest(req: RunRequest, *, image: str, namespace: str = "arg-eva
     env.append({"name": "ARG_API_TOKEN", "valueFrom": {"secretKeyRef": {"name": token_secret[0], "key": token_secret[1]}}})
     if gateway_url:
         # 모델 게이트웨이 주소(비밀 아님). 이것이 없으면 Job 은 arg.common 의 로컬 기본값(127.0.0.1:4000)으로 호출해 클러스터에서는 연결되지 않는다(#23).
-        env.append({"name": "LITELLM_BASE_URL", "value": gateway_url})
+        env.append({"name": "ARG_GATEWAY_URL", "value": gateway_url})
     if model_secret:
-        # 모델 게이트웨이(LiteLLM) 호출 키. optional=False 라 Secret 이 없으면 Pod 가 CreateContainerConfigError 로 즉시 실패한다(#73).
+        # 모델 게이트웨이 호출 키. optional=False 라 Secret 이 없으면 Pod 가 CreateContainerConfigError 로 즉시 실패한다(#73).
         # 예전에는 optional=True 라 Job 이 뜬 뒤 모델 호출 시점에 401 로 늦게 실패해 원인을 알기 어려웠다.
         # 이름·키는 ARG_EVAL_MODEL_SECRET / ARG_EVAL_MODEL_SECRET_KEY 로 정한다(기본 arg-eval-model-key / key).
         # 인증이 필요 없는 게이트웨이라면 이름을 빈 문자열로 주어 키 없이 실행한다(model_secret=None).
-        env.append({"name": "LITELLM_API_KEY", "valueFrom": {"secretKeyRef": {"name": model_secret[0], "key": model_secret[1], "optional": False}}})
+        env.append({"name": "ARG_GATEWAY_KEY", "valueFrom": {"secretKeyRef": {"name": model_secret[0], "key": model_secret[1], "optional": False}}})
     pod_spec = {
         "restartPolicy": "Never",
         "automountServiceAccountToken": False,         # Job 은 클러스터 API 를 쓰지 않는다
@@ -161,7 +162,7 @@ class KubernetesExecutor:
     def submit(self, req: RunRequest) -> str:
         manifest = build_job_manifest(req, image=self.image, namespace=self.namespace, api_url=self.api_url,
                                       service_account=self.service_account, timeout_seconds=self.timeout_seconds,
-                                      gateway_url=os.environ.get("LITELLM_BASE_URL") or None, model_secret=self.model_secret)
+                                      gateway_url=_c.cfg("ARG_GATEWAY_URL") or None, model_secret=self.model_secret)
         code, body = self._http("POST", self._jobs(), manifest)
         if code not in (200, 201):
             raise RuntimeError(f"Job 생성 실패: HTTP {code} {str(body.get('message', ''))[:200]}")

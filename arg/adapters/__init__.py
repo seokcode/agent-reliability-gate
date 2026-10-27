@@ -1,4 +1,4 @@
-"""upstream(LiteLLM·Langfuse·DeepEval) 경계. API 계층은 이 패키지의 인터페이스만 쓴다.
+"""upstream(모델 게이트웨이·trace 저장소·평가 라이브러리) 경계. 현재 구현체는 LiteLLM 프록시·Langfuse·DeepEval 이다. API 계층은 이 패키지의 인터페이스만 쓴다.
 
 허용 목록(allowlist) — ARG 가 쓰는 upstream 기능만 여기에 둔다:
 - LiteLLM: 모델 호출(`arg.common.call_llm`, 프록시 URL 은 선택 설정), 프록시 liveliness 확인, 모델 가격 등록 여부.

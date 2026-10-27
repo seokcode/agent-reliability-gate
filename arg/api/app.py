@@ -1,6 +1,6 @@
 """ARG API 앱 팩토리. 실행: `uvicorn arg.api.app:app` (설정은 환경변수: ARG_DATABASE_URL, ARG_API_TOKENS_FILE, ...).
 
-브라우저는 이 API 만 호출한다. LiteLLM·Langfuse·DB 주소와 키는 서버 쪽에서만 읽고 응답에 싣지 않는다."""
+브라우저는 이 API 만 호출한다. 모델 게이트웨이·trace 저장소·DB 주소와 키는 서버 쪽에서만 읽고 응답에 싣지 않는다."""
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
@@ -39,7 +39,7 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
         DbTokenBackend(app.state.session_factory),
     ])
     app.state.executor = executor or _executor(settings.executor)
-    app.state.model_gateway = model_gateway if model_gateway is not None else mg.LiteLLMGateway()
+    app.state.model_gateway = model_gateway if model_gateway is not None else mg.ProxyGateway()
     app.state.trace_store = trace_store if trace_store is not None else ts.from_env()
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST"],

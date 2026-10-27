@@ -19,6 +19,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import common
+
 MAX_DATASET_BYTES = 50 * 1024 * 1024
 
 
@@ -89,7 +91,7 @@ def upload(api_url: str, token: str, project: str, run_id: str, body: dict, time
 def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(description=__doc__).parse_args(argv)
     token = os.environ.get("ARG_API_TOKEN", "")
-    secrets = [token, os.environ.get("LITELLM_API_KEY", ""), os.environ.get("LANGFUSE_SECRET_KEY", "")]
+    secrets = [token, common.cfg("ARG_GATEWAY_KEY", ""), common.cfg("ARG_TRACE_SECRET_KEY", "")]
     try:
         run_id, project = _env("ARG_RUN_ID", required=True), _env("ARG_PROJECT", required=True)
         api_url = _env("ARG_API_URL", required=True)
@@ -111,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
             ref=_env("ARG_REF", "adhoc"), run_id=run_id, model=_env("ARG_MODEL", required=True), prompt=_env("ARG_PROMPT_ID", required=True),
             cases=str(cases), prompts_dir=_env("ARG_PROMPTS_DIR") or None, judge=judge, repeats=int(_env("ARG_REPEATS", "3")),
             workers=int(_env("ARG_WORKERS", "4")), limit=0, max_tokens=int(_env("ARG_MAX_TOKENS", "120")),
-            temperature=float(_env("ARG_TEMPERATURE", "0.0")), out=str(out), no_langfuse=not trace_store.from_env().configured,
+            temperature=float(_env("ARG_TEMPERATURE", "0.0")), out=str(out), no_trace=not trace_store.from_env().configured,
             queue=False, flush_wait=int(_env("ARG_FLUSH_WAIT", "15")))
         cli.cmd_run(ns)
         result = json.loads(out.read_text(encoding="utf-8"))

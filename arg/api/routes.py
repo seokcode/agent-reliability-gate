@@ -1,5 +1,5 @@
 """ARG API v1 라우트. 모든 쓰기는 audit_log 에 남고, 프로젝트 경계는 deps.project_access 가 지킨다.
-upstream(LiteLLM·Langfuse·DeepEval)은 app.state 의 adapter 로만 접근한다."""
+upstream(모델 게이트웨이·trace 저장소·평가 라이브러리)은 app.state 의 adapter 로만 접근한다."""
 from __future__ import annotations
 
 import copy

@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from arg import common as c
-from arg.adapters.model_gateway import LiteLLMGateway, NullModelGateway
+from arg.adapters.model_gateway import ProxyGateway, NullModelGateway
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -58,8 +58,8 @@ def gateway(monkeypatch):
     srv = HTTPServer(("127.0.0.1", 0), Handler)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
-    monkeypatch.setenv("LITELLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}")
-    monkeypatch.setenv("LITELLM_API_KEY", "gateway-key-for-test")
+    monkeypatch.setenv("ARG_GATEWAY_URL", f"http://127.0.0.1:{srv.server_port}")
+    monkeypatch.setenv("ARG_GATEWAY_KEY", "gateway-key-for-test")
     c._price_cache.clear()
     yield srv
     srv.shutdown()
@@ -70,7 +70,7 @@ def test_any_alias_is_passed_through_and_non_litellm_gateway_yields_unknown_cost
     for alias in ("solar-mini4", "some-other-provider-model", "team/custom-alias"):
         out = c.call_llm(alias, "프롬프트", metadata={"trace_name": "t"})
         assert out["text"] == f"echo:{alias}" and out["prompt_tokens"] == 7 and out["completion_tokens"] == 3
-        assert out["cost_header"] is None and out["litellm_call_id"] is None          # 헤더가 없으면 0 이 아니라 None(모름)
+        assert out["cost_header"] is None and out["gateway_call_id"] is None          # 헤더가 없으면 0 이 아니라 None(모름)
         assert out["latency_ms"] >= 0
     sent = [x for x in Handler.calls if x["path"] == "/v1/chat/completions"]
     assert [x["body"]["model"] for x in sent] == ["solar-mini4", "some-other-provider-model", "team/custom-alias"]    # alias 를 그대로 보낸다(provider 하드코딩 없음)
@@ -80,12 +80,12 @@ def test_any_alias_is_passed_through_and_non_litellm_gateway_yields_unknown_cost
 def test_litellm_style_cost_header_is_used_when_the_gateway_provides_it(gateway):
     Handler.extra_headers = {"x-litellm-response-cost": "0.00042", "x-litellm-call-id": "call-123"}
     out = c.call_llm("solar-pro4", "p")
-    assert out["cost_header"] == pytest.approx(0.00042) and out["litellm_call_id"] == "call-123"
+    assert out["cost_header"] == pytest.approx(0.00042) and out["gateway_call_id"] == "call-123"
 
 
 def test_price_registration_is_unknown_not_free_when_gateway_has_no_registry(gateway):
     assert c.price_registered("anything") is False                  # /model/info 가 404 → 가격 미등록(= 비용을 모름)
-    assert LiteLLMGateway().price_registered("anything") is False
+    assert ProxyGateway().price_registered("anything") is False
 
 
 def test_price_registration_reads_per_alias_prices_from_model_info(gateway):
@@ -106,9 +106,24 @@ def test_transient_gateway_errors_are_retried(gateway, monkeypatch):
 
 
 def test_gateway_adapter_reports_health_and_degrades_when_unconfigured(gateway, monkeypatch):
-    g = LiteLLMGateway()
+    g = ProxyGateway()
     assert g.configured and g.healthy()
-    monkeypatch.setenv("LITELLM_BASE_URL", "")
-    off = LiteLLMGateway(base_url="")
+    monkeypatch.setenv("ARG_GATEWAY_URL", "")
+    off = ProxyGateway(base_url="")
     assert off.configured is False and off.healthy() is False and off.price_registered("x") is False
     assert NullModelGateway().configured is False
+
+
+def test_legacy_env_names_are_read_as_deprecated_aliases_and_new_names_win(monkeypatch):
+    """#81: 새 이름(ARG_GATEWAY_*, ARG_TRACE_*)이 권장이고, 예전 이름(LITELLM_*, LANGFUSE_*)도 계속 읽힌다."""
+    for new, old in c.ENV_ALIASES.items():
+        monkeypatch.delenv(new, raising=False)
+        monkeypatch.setenv(old, "legacy-value")
+        assert c.cfg(new) == "legacy-value"                       # 예전 이름만 있어도 동작
+        monkeypatch.setenv(new, "new-value")
+        assert c.cfg(new) == "new-value"                          # 둘 다 있으면 새 이름이 이긴다
+        monkeypatch.delenv(new)
+        monkeypatch.setenv(old, "")
+        assert c.cfg(new, "dflt") == ""                           # 예전 이름의 빈 값도 '설정됨'(게이트웨이 끄기 용도)
+        monkeypatch.delenv(old)
+        assert c.cfg(new, "dflt") == "dflt"
