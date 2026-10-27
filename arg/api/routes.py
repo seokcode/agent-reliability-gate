@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import json
 import secrets
 import uuid
 
@@ -18,18 +19,19 @@ from .. import compare as cp
 from .. import policy as pol
 from .. import review as rv
 from . import observability as obs
-from ..db.models import (AnnotationQueue, AnnotationQueueItem, AnnotationStatus, AuditLog, Comparison, Dataset, Decision,
-                         EvaluationRun, Executor, Member, MembershipInvitation, Policy, Project, Prompt, PromptLabel,
+from ..db.models import (AnnotationQueue, AnnotationQueueItem, AnnotationStatus, AuditLog, Comparison, Dataset, DatasetItem,
+                         Decision, EvaluationRun, Executor, Member, MembershipInvitation, Policy, Project, Prompt, PromptLabel,
                          ReleaseDecision, Role, RunRef, RunStatus, ScoreConfig, ScoreDataType)
 from ..db.scores import validate_score
+from ..db.dataset_items import compute_items_digest
 from ..executor import RunRequest
 from . import audit
 from .auth import _ensure_aware, _hash, generate_token, has_role
 from .deps import Ctx, get_db, get_principal, project_access
 from .results import slim
-from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, ComparisonIn, DatasetIn, DecisionIn, InvitationAcceptIn,
-                      InvitationIn, MemberIn, OverrideIn, PolicyIn, ProjectIn, PromptIn, PromptLabelIn, QueueCompleteIn,
-                      QueuePopulateIn, ReviewIn, RunIn, RunResultIn, ScoreConfigIn)
+from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, ComparisonIn, DatasetIn, DatasetItemIn, DecisionIn,
+                      InvitationAcceptIn, InvitationIn, MemberIn, OverrideIn, PolicyIn, ProjectIn, PromptIn, PromptLabelIn,
+                      QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn, RunResultIn, ScoreConfigIn)
 
 router = APIRouter(prefix="/v1")
 TERMINAL = {RunStatus.succeeded, RunStatus.failed, RunStatus.cancelled, RunStatus.timed_out}
@@ -62,10 +64,18 @@ def project_out(p: Project) -> dict:
     return {"id": str(p.id), "slug": p.slug, "name": p.name, "created_at": _iso(p.created_at)}
 
 
+def _effective_digest(d: Dataset) -> str:
+    """현재 데이터셋의 권위 지문. item 레이어가 있으면 items_digest, 없으면 외부 파일 digest."""
+    return d.items_digest or d.digest
+
+
 def dataset_out(d: Dataset) -> dict:
+    # approved_valid: 승인 당시 지문과 현재 지문이 같을 때만 '유효 승인'. 데이터가 바뀌면 재승인 필요(승인 우회 방지, #58).
+    approved_valid = bool(d.approved and d.approved_digest and d.approved_digest == _effective_digest(d))
     return {"id": str(d.id), "name": d.name, "version": d.version, "digest": d.digest, "n_cases": d.n_cases,
-            "source_uri": d.source_uri, "approved": d.approved, "approved_by": d.approved_by, "approved_at": _iso(d.approved_at),
-            "approval_evidence": d.approval_evidence}
+            "items_digest": d.items_digest, "source_uri": d.source_uri,
+            "approved": d.approved, "approved_valid": approved_valid,
+            "approved_by": d.approved_by, "approved_at": _iso(d.approved_at), "approval_evidence": d.approval_evidence}
 
 
 def policy_out(p: Policy) -> dict:
@@ -168,9 +178,89 @@ def create_dataset(body: DatasetIn, ctx: Ctx = Depends(project_access(Role.evalu
 def approve_dataset(dataset_id: str, body: ApprovalIn, ctx: Ctx = Depends(project_access(Role.approver))):
     d = _get(ctx.db, Dataset, _uuid(dataset_id, "dataset_id"), ctx.project, "데이터셋")
     d.approved, d.approved_by, d.approved_at, d.approval_evidence = True, ctx.principal.subject, _now(), body.evidence
-    audit.record(ctx.db, ctx.principal.subject, "dataset.approve", "dataset", d.id, ctx.project.id, {"digest": d.digest, "evidence": body.evidence})
+    d.approved_digest = _effective_digest(d)   # 승인 당시 지문 고정(이후 데이터가 바뀌면 approved_valid=False, #58)
+    audit.record(ctx.db, ctx.principal.subject, "dataset.approve", "dataset", d.id, ctx.project.id, {"digest": d.approved_digest, "evidence": body.evidence})
     ctx.db.commit()
     return dataset_out(d)
+
+
+# ----------------------------------------------------------------------------- 데이터셋 아이템 (소프트 버전, #58)
+_ITEM_MAX_BYTES = 64 * 1024   # 아이템당 본문 상한(프롬프트 레지스트리와 동일 기준)
+
+
+def _dataset_item_out(it: DatasetItem) -> dict:
+    return {"item_key": it.item_key, "input": it.input, "expected_output": it.expected_output,
+            "meta": it.meta, "valid_from": _iso(it.valid_from)}
+
+
+def _current_items(db, dataset_id):
+    return list(db.scalars(select(DatasetItem).where(DatasetItem.dataset_id == dataset_id, DatasetItem.valid_to.is_(None))
+                           .order_by(DatasetItem.item_key)))
+
+
+def _recompute_items_digest(db, d: Dataset) -> None:
+    """현재 유효 아이템으로 items_digest·n_cases 를 다시 계산해 Dataset 에 반영한다."""
+    items = _current_items(db, d.id)
+    if items:
+        d.items_digest = compute_items_digest(
+            [{"item_key": it.item_key, "input": it.input, "expected_output": it.expected_output} for it in items])
+        d.n_cases = len(items)
+    else:
+        d.items_digest = None   # 아이템 레이어 미사용(기존 digest 유지)
+
+
+@router.get("/projects/{slug}/datasets/{dataset_id}/items", tags=["datasets"])
+def list_dataset_items(dataset_id: str, ctx: Ctx = Depends(project_access(Role.viewer))):
+    d = _get(ctx.db, Dataset, _uuid(dataset_id, "dataset_id"), ctx.project, "데이터셋")
+    return {"dataset_id": str(d.id), "items_digest": d.items_digest,
+            "items": [_dataset_item_out(it) for it in _current_items(ctx.db, d.id)]}
+
+
+@router.put("/projects/{slug}/datasets/{dataset_id}/items/{item_key}", tags=["datasets"])
+def upsert_dataset_item(dataset_id: str, item_key: str, body: DatasetItemIn, ctx: Ctx = Depends(project_access(Role.evaluator))):
+    """아이템 추가/수정(append-only). 같은 item_key 의 현재 유효 행이 있으면 valid_to 를 찍고 새 행을 추가한다.
+
+    item_key 는 경로와 본문이 일치해야 한다. 본문 크기는 64KB 로 제한(초과 시 조용히 자르지 않고 422)."""
+    if body.item_key != item_key:
+        raise HTTPException(422, "경로의 item_key 와 본문의 item_key 가 다르다")
+    size = len(json.dumps({"input": body.input, "expected_output": body.expected_output, "meta": body.meta}, ensure_ascii=False).encode("utf-8"))
+    if size > _ITEM_MAX_BYTES:
+        raise HTTPException(422, f"아이템이 너무 크다({size} bytes > {_ITEM_MAX_BYTES}). 큰 본문은 dataset.source_uri 로 둔다")
+    d = _get(ctx.db, Dataset, _uuid(dataset_id, "dataset_id"), ctx.project, "데이터셋")
+    now = _now()
+    cur = ctx.db.scalar(select(DatasetItem).where(
+        DatasetItem.dataset_id == d.id, DatasetItem.item_key == item_key, DatasetItem.valid_to.is_(None)))
+    if cur is not None:
+        cur.valid_to = now   # 기존 유효 행을 닫는다(이력 보존)
+    ctx.db.add(DatasetItem(dataset_id=d.id, item_key=item_key, input=body.input,
+                           expected_output=body.expected_output, meta=body.meta,
+                           valid_from=now, created_by=ctx.principal.subject))
+    try:
+        ctx.db.flush()
+    except IntegrityError:
+        ctx.db.rollback()
+        raise HTTPException(409, "아이템 쓰기가 충돌했다(동시 수정)")
+    _recompute_items_digest(ctx.db, d)
+    audit.record(ctx.db, ctx.principal.subject, "dataset.item.upsert", "dataset", d.id, ctx.project.id,
+                 {"item_key": item_key, "items_digest": d.items_digest})
+    ctx.db.commit()
+    return {"item_key": item_key, "items_digest": d.items_digest, "n_cases": d.n_cases}
+
+
+@router.delete("/projects/{slug}/datasets/{dataset_id}/items/{item_key}", tags=["datasets"])
+def delete_dataset_item(dataset_id: str, item_key: str, ctx: Ctx = Depends(project_access(Role.evaluator))):
+    """소프트 삭제: 현재 유효 행의 valid_to 를 찍는다(행을 지우지 않는다 — 이력 보존)."""
+    d = _get(ctx.db, Dataset, _uuid(dataset_id, "dataset_id"), ctx.project, "데이터셋")
+    cur = ctx.db.scalar(select(DatasetItem).where(
+        DatasetItem.dataset_id == d.id, DatasetItem.item_key == item_key, DatasetItem.valid_to.is_(None)))
+    if cur is None:
+        raise HTTPException(404, "현재 유효한 아이템을 찾을 수 없다")
+    cur.valid_to = _now()
+    _recompute_items_digest(ctx.db, d)
+    audit.record(ctx.db, ctx.principal.subject, "dataset.item.delete", "dataset", d.id, ctx.project.id,
+                 {"item_key": item_key, "items_digest": d.items_digest})
+    ctx.db.commit()
+    return {"item_key": item_key, "items_digest": d.items_digest, "n_cases": d.n_cases}
 
 
 # ----------------------------------------------------------------------------- 정책
