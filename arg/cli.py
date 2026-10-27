@@ -7,6 +7,9 @@
   arg publish out/cmp.json --to frontend/public/data                                화면용 정적 JSON 복사
   arg gate    out/cmp.json --policy policies/default.yaml [--allow-not-ready]     release 결정(pass/warn/fail/not_ready), 종료 코드로 CI 를 차단
   arg push-scores --run out/head.json                                               케이스별 점수를 trace 에 score 로 적재(멱등)
+  arg db current                                                                    현재 alembic 리비전 + 테이블 drift(없음/누락/초과)
+  arg db upgrade [--to head]                                                        alembic upgrade 를 프로그램적으로 실행
+  arg db check                                                                      연결 + 스키마 head 검사(exit 0/1/2, CI·헬스체크용)
 설정은 환경변수(.env.example 참고). 비교는 report-only 라서 결과가 나빠도 실패 종료 코드를 내지 않는다."""
 import argparse, json, pathlib, shutil, sys, time
 
@@ -287,6 +290,87 @@ def cmd_user_create_admin(a):
     return 0
 
 
+# ---------------------------------------------------------------- db (연결·마이그레이션 관리, #111)
+def _fmt_drift(drift):
+    if drift is None:
+        return "drift: 알 수 없음(연결 불가)"
+    if drift.ok:
+        return f"drift: 없음 (테이블 {len(drift.actual)}개)"
+    parts = []
+    if drift.missing:
+        parts.append(f"누락 {sorted(drift.missing)}")
+    if drift.extra:
+        parts.append(f"초과 {sorted(drift.extra)}")
+    return "drift: " + ", ".join(parts)
+
+
+def cmd_db_current(a):
+    """현재 alembic 리비전 + EXPECTED_TABLES 대비 테이블 drift 를 출력한다(비밀값 없이 대상만 표시)."""
+    from .db import admin
+    _stdout()
+    try:
+        st = admin.status()
+    except RuntimeError as e:   # ARG_DATABASE_URL 미설정 등
+        print(f"설정 오류: {e}", file=sys.stderr)
+        return 2
+    except Exception as e:
+        print(f"DB 상태 조회 실패: {e}", file=sys.stderr)
+        return 2
+    print(f"대상        : {st.target}")
+    print(f"head 리비전 : {st.head or '(없음)'}")
+    print(f"현재 리비전 : {st.current or '(없음 — 미마이그레이션)'}")
+    print(f"head 일치   : {'예' if st.at_head else '아니오'}")
+    print(_fmt_drift(st.drift))
+    return 0
+
+
+def cmd_db_upgrade(a):
+    """alembic upgrade 를 프로그램적으로 실행한다(기본 head). 성공/실패를 사람이 읽을 수 있게 보고."""
+    from .db import admin
+    _stdout()
+    try:
+        res = admin.upgrade(to=a.to)
+    except RuntimeError as e:
+        print(f"설정 오류: {e}", file=sys.stderr)
+        return 2
+    print(f"대상        : {res.target}")
+    print(f"이전 리비전 : {res.revision_before or '(없음)'}")
+    if res.ok:
+        if res.revision_before == res.revision_after:
+            print(f"현재 리비전 : {res.revision_after or '(없음)'} — 이미 최신(적용할 마이그레이션 없음)")
+        else:
+            print(f"현재 리비전 : {res.revision_after or '(없음)'} — upgrade 완료")
+        if res.output:
+            print("--- alembic 출력 ---")
+            print(res.output)
+        return 0
+    print(f"upgrade 실패: {res.error}", file=sys.stderr)
+    if res.output:
+        print("--- alembic 출력 ---", file=sys.stderr)
+        print(res.output, file=sys.stderr)
+    return 1
+
+
+def cmd_db_check(a):
+    """연결 가능 + 스키마 head 검사. exit code 로 보고(0=정상, 1=스키마 문제, 2=연결 불가). CI/헬스체크용."""
+    from .db import admin
+    _stdout()
+    try:
+        res = admin.check()
+    except RuntimeError as e:
+        print(f"설정 오류: {e}", file=sys.stderr)
+        return 2
+    stream = sys.stdout if res.ok else sys.stderr
+    print(f"대상        : {res.target}", file=stream)
+    print(f"연결        : {'가능' if res.reachable else '불가'}", file=stream)
+    print(f"head 리비전 : {res.head or '(없음)'}", file=stream)
+    print(f"현재 리비전 : {res.current or '(없음)'}", file=stream)
+    if res.pending:
+        print(f"밀린 마이그레이션({len(res.pending)}): {', '.join(res.pending)}", file=stream)
+    print(res.message, file=stream)
+    return res.exit_code
+
+
 def main(argv=None):
     _stdout()
     ap = argparse.ArgumentParser(prog="arg", description="ARG: 모델·프롬프트 변경 전후(base/head) 비교 (v0.1 report-only)")
@@ -327,6 +411,16 @@ def main(argv=None):
 
     u = sub.add_parser("publish"); u.add_argument("cmp"); u.add_argument("--to", required=True); u.add_argument("--title")
     u.set_defaults(fn=cmd_publish)
+
+    db = sub.add_parser("db", help="DB 연결·마이그레이션 관리(#111). 연결은 env ARG_DATABASE_URL 로만(런타임 핫스왑 없음)")
+    db_sub = db.add_subparsers(dest="db_cmd", required=True)
+    dbc = db_sub.add_parser("current", help="현재 alembic 리비전 + EXPECTED_TABLES 대비 테이블 drift")
+    dbc.set_defaults(fn=cmd_db_current)
+    dbu = db_sub.add_parser("upgrade", help="alembic upgrade 실행(기본 head)")
+    dbu.add_argument("--to", default="head", help="올릴 대상 리비전(기본: head)")
+    dbu.set_defaults(fn=cmd_db_upgrade)
+    dbk = db_sub.add_parser("check", help="연결 가능 + 스키마 head 검사(exit 0/1/2, CI·헬스체크용)")
+    dbk.set_defaults(fn=cmd_db_check)
 
     usr = sub.add_parser("user", help="사용자 관리")
     usr_sub = usr.add_subparsers(dest="user_cmd", required=True)
