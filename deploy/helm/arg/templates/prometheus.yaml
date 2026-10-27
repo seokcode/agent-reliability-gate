@@ -1,0 +1,120 @@
+{{- if .Values.observability.prometheus.enabled }}
+# ── 관측 수집: Prometheus 단독 (#49) ─────────────────────────────────────────
+# Grafana 는 배포하지 않는다(시각화는 ARG 웹이 흡수). Prometheus 는 ARG API /metrics 를 scrape 하고,
+# 웹은 ARG API 프록시(/v1/observability/*)로만 질의한다(#96). ClusterIP 전용 — 외부로 노출하지 않는다.
+# StatefulSet+PVC(= localPostgres 와 같은 영속 패턴)라 helm upgrade 를 넘어 시계열이 유지된다(retention 범위 내).
+{{- $p := .Values.observability.prometheus }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arg-prometheus-config
+  labels:
+    app.kubernetes.io/name: arg-prometheus
+    {{- include "arg.labels" . | nindent 4 }}
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: {{ $p.scrapeInterval }}
+    scrape_configs:
+      - job_name: arg-api
+        metrics_path: /metrics
+        {{- if .Values.api.secrets.metricsToken.name }}
+        authorization:
+          type: Bearer
+          credentials_file: /etc/prometheus/secrets/metrics-token
+        {{- end }}
+        static_configs:
+          - targets: ["arg-api.{{ .Release.Namespace }}.svc:8000"]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: arg-prometheus
+  labels:
+    app.kubernetes.io/name: arg-prometheus
+    {{- include "arg.labels" . | nindent 4 }}
+spec:
+  serviceName: arg-prometheus
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: arg-prometheus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: arg-prometheus
+        {{- include "arg.labels" . | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534          # nobody (prom/prometheus 기본)
+        fsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: prometheus
+          image: "{{ $p.image.repository }}:{{ $p.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - "--config.file=/etc/prometheus/prometheus.yml"
+            - "--storage.tsdb.path=/prometheus"
+            - "--storage.tsdb.retention.time={{ $p.retentionTime }}"
+            - "--storage.tsdb.retention.size={{ $p.retentionSize }}"
+            - "--web.listen-address=:9090"
+            # admin·lifecycle API 는 기본 비활성(플래그를 주지 않으면 꺼져 있다). 외부 조작 방지.
+          ports:
+            - { name: http, containerPort: 9090 }
+          readinessProbe:
+            httpGet: { path: /-/ready, port: http }
+            periodSeconds: 5
+            failureThreshold: 20
+          resources:
+            {{- toYaml $p.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus }
+            - { name: data, mountPath: /prometheus }
+            {{- if .Values.api.secrets.metricsToken.name }}
+            - { name: metrics-token, mountPath: /etc/prometheus/secrets, readOnly: true }
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: arg-prometheus-config
+        {{- if .Values.api.secrets.metricsToken.name }}
+        - name: metrics-token
+          secret:
+            secretName: {{ .Values.api.secrets.metricsToken.name }}
+            items:
+              - { key: {{ .Values.api.secrets.metricsToken.key }}, path: metrics-token }
+        {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "arg.labels" . | nindent 10 }}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $p.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $p.persistence.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: arg-prometheus
+  labels:
+    app.kubernetes.io/name: arg-prometheus
+    {{- include "arg.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: arg-prometheus
+  ports:
+    - { name: http, port: 9090, targetPort: http }
+{{- end }}

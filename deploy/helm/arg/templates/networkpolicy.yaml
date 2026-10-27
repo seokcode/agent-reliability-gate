@@ -85,6 +85,16 @@ spec:
         - port: {{ $.Values.networkPolicy.gateway.port }}
           protocol: TCP
     {{- end }}
+    {{- if .Values.observability.prometheus.enabled }}
+    # 관측(#49): API 가 Prometheus(9090)를 프록시 질의한다(/v1/observability/*). 같은 네임스페이스의 prometheus 파드만.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: arg-prometheus
+      ports:
+        - port: 9090
+          protocol: TCP
+    {{- end }}
     {{- if .Values.networkPolicy.kubeApiCidr }}
     # 평가 Job 생성용 kube-apiserver
     - to:
@@ -201,6 +211,45 @@ spec:
               app.kubernetes.io/name: arg-db-backup
       ports:
         - port: 5432
+          protocol: TCP
+{{- end }}
+{{- if .Values.observability.prometheus.enabled }}
+---
+# 관측(#49): Prometheus 파드는 default-deny 대상. ingress 는 arg-api(프록시 질의)만 9090 허용,
+# egress 는 DNS 와 arg-api(:8000 scrape)만. 외부로는 나가지 않는다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: arg-prometheus
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: arg-prometheus
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: arg-api
+      ports:
+        - port: 9090
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: arg-api
+      ports:
+        - port: 8000
           protocol: TCP
 {{- end }}
 {{- if .Values.backup.enabled }}

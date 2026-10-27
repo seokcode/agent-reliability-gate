@@ -49,6 +49,11 @@ spec:
               value: {{ .Values.api.executor | quote }}
             - name: ARG_RUN_TIMEOUT_SECONDS
               value: {{ .Values.api.runTimeoutSeconds | quote }}
+            {{- if .Values.observability.prometheus.enabled }}
+            # 관측 프록시(#96): 웹이 /v1/observability/* 로 질의하면 API 가 이 Prometheus 를 range query 한다.
+            - name: ARG_PROMETHEUS_URL
+              value: "http://arg-prometheus.{{ .Release.Namespace }}.svc:9090"
+            {{- end }}
             - name: ARG_K8S_NAMESPACE
               value: {{ .Values.evalJob.namespace | quote }}
             - name: ARG_API_INTERNAL_URL
