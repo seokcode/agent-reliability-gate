@@ -120,7 +120,11 @@ def test_ingress_never_exposes_metrics_and_is_off_by_default():
     ds = docs("--set", "ingress.enabled=true", "--set", "ingress.host=arg.example.test")
     ing = next(d for d in ds if d["kind"] == "Ingress")
     paths = [p["path"] for r in ing["spec"]["rules"] for p in r["http"]["paths"]]
-    assert "/metrics" not in paths and "/v1" in paths
+    assert "/metrics" not in paths                      # /metrics 는 외부로 절대 노출하지 않는다
+    assert {"/v1", "/auth"} <= set(paths)               # API(/v1)와 세션 로그인(/auth, #83)은 API 로 라우팅돼야 한다
+    # /auth 는 arg-api 로 가야 한다(web nginx 로 가면 405 — 세션 로그인 불가)
+    auth_path = next(p for r in ing["spec"]["rules"] for p in r["http"]["paths"] if p["path"] == "/auth")
+    assert auth_path["backend"]["service"]["name"] == "arg-api"
 
 
 def test_local_values_render_with_tags_and_without_netpol():

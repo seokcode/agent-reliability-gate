@@ -49,6 +49,16 @@ spec:
               value: {{ .Values.api.executor | quote }}
             - name: ARG_RUN_TIMEOUT_SECONDS
               value: {{ .Values.api.runTimeoutSeconds | quote }}
+            {{- with .Values.api.publicOrigin }}
+            # 세션 쿠키 CSRF Origin 검사 기준(#83). 쿠키 로그인을 쓰면 접속 host 와 같아야 한다.
+            - name: ARG_PUBLIC_ORIGIN
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.api.insecureCookies }}
+            # ⚠ 데모 전용: HTTP(비 TLS) 접속에서 세션 쿠키를 쓰려면 Secure/__Host- 를 해제한다. 운영(HTTPS)에서는 끈다.
+            - name: ARG_INSECURE_COOKIES
+              value: "1"
+            {{- end }}
             {{- if .Values.observability.prometheus.enabled }}
             # 관측 프록시(#96): 웹이 /v1/observability/* 로 질의하면 API 가 이 Prometheus 를 range query 한다.
             - name: ARG_PROMETHEUS_URL
