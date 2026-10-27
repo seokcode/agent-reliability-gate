@@ -19,6 +19,27 @@ export interface DecisionCreated extends DecisionRow { exit_code: number; approv
 export interface ReviewItem { case_id: string; priority?: number; reasons?: string[]; reviewed: boolean }
 export interface ReviewQueue { run_id: string; top_fraction: number; items: ReviewItem[] }
 
+// 점수 척도(#55)
+export type ScoreDataType = 'numeric' | 'categorical' | 'boolean'
+export interface ScoreCategory { label: string; value: unknown }
+export interface ScoreConfigRow {
+  id: string; name: string; data_type: ScoreDataType
+  min_value: number | null; max_value: number | null; categories: ScoreCategory[] | null
+  description: string | null; is_archived: boolean; created_at: string
+}
+
+// 영속 사람 검토 큐(#56)
+export type AnnotationStatus = 'pending' | 'completed'
+export interface QueueRow {
+  id: string; name: string; description: string | null; score_config_ids: string[]
+  created_at: string; pending: number; completed: number
+}
+export interface QueueItemRow {
+  id: string; queue_id: string; run_id: string; case_id: string; status: AnnotationStatus
+  priority: number | null; locked_by: string | null; locked_at: string | null; in_progress: boolean
+  completed_by: string | null; completed_at: string | null; score: number | null; note: string | null
+}
+
 export interface ApiKeyRow {
   id: string; subject: string; masked: string; scope: string; created_by: string
   created_at: string; last_used_at: string | null; expires_at: string | null; revoked_at: string | null; active: boolean
@@ -98,6 +119,23 @@ export const api = {
   override: (s: string, did: string, reason: string) => call<DecisionRow>('POST', `${p(s)}/decisions/${did}/override`, { reason }),
   reviewQueue: (s: string, runId: string) => call<ReviewQueue>('GET', `${p(s)}/runs/${runId}/review-queue`),
   review: (s: string, runId: string, caseId: string, score: number) => call<unknown>('POST', `${p(s)}/runs/${runId}/review/${encodeURIComponent(caseId)}`, { score }),
+  // 점수 척도(#55)
+  scoreConfigs: (s: string, includeArchived = false) =>
+    call<ScoreConfigRow[]>('GET', `${p(s)}/score-configs${includeArchived ? '?include_archived=true' : ''}`),
+  createScoreConfig: (s: string, body: { name: string; data_type: ScoreDataType; min_value?: number | null; max_value?: number | null; categories?: ScoreCategory[] | null; description?: string | null }) =>
+    call<ScoreConfigRow>('POST', `${p(s)}/score-configs`, body),
+  archiveScoreConfig: (s: string, id: string) => call<ScoreConfigRow>('POST', `${p(s)}/score-configs/${id}/archive`),
+  // 영속 검토 큐(#56)
+  queues: (s: string) => call<QueueRow[]>('GET', `${p(s)}/queues`),
+  createQueue: (s: string, body: { name: string; description?: string; score_config_ids?: string[] }) =>
+    call<QueueRow>('POST', `${p(s)}/queues`, body),
+  populateQueue: (s: string, qid: string, runId: string, top?: number) =>
+    call<{ added: number; skipped: number }>('POST', `${p(s)}/queues/${qid}/populate`, top != null ? { run_id: runId, top } : { run_id: runId }),
+  queueItems: (s: string, qid: string, status?: AnnotationStatus) =>
+    call<QueueItemRow[]>('GET', `${p(s)}/queues/${qid}/items${status ? `?status=${status}` : ''}`),
+  claimItem: (s: string, qid: string, iid: string) => call<QueueItemRow>('POST', `${p(s)}/queues/${qid}/items/${iid}/claim`),
+  completeItem: (s: string, qid: string, iid: string, body: { config_id?: string; score_value: unknown; note?: string }) =>
+    call<QueueItemRow>('POST', `${p(s)}/queues/${qid}/items/${iid}/complete`, body),
   // API 키(#60, CI/머신 인증). 프로젝트 경계 밖, 호출자 기준.
   listKeys: () => call<ApiKeyRow[]>('GET', '/keys'),
   createKey: (body: { name: string; expires_in_days?: number }) => call<ApiKeyCreated>('POST', '/keys', body),

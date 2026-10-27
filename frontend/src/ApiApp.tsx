@@ -1,7 +1,7 @@
 // API 모드 화면: 프로젝트 선택 → 비교 목록·결정(release decision) 배지 → 데이터셋·정책 승인 → 실행 상태 → 사람 검토 큐.
 // 지표 표와 케이스 표는 정적 데모 화면(App.tsx)의 컴포넌트를 그대로 쓴다.
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, getToken, setToken, authMe, authLogout, type ComparisonRow, type DatasetRow, type Decision, type DecisionRow, type PolicyRow, type Project, type ReviewQueue, type RunRow } from './api'
+import { ApiError, api, getToken, setToken, authMe, authLogout, type ComparisonRow, type DatasetRow, type Decision, type DecisionRow, type PolicyRow, type Project, type QueueRow, type QueueItemRow, type RunRow, type ScoreConfigRow } from './api'
 import { CasesTable, MetricsTable } from './App'
 import LoginScreen from './LoginScreen'
 import ApiKeysScreen from './ApiKeysScreen'
@@ -236,44 +236,149 @@ function ComparisonView({ slug, row, role }: { slug: string; row: ComparisonRow;
 
 function Review({ slug }: { slug: string }) {
   const runs = useAsync<RunRow[]>(() => api.runs(slug), [slug])
-  const [runId, setRunId] = useState('')
-  const [q, setQ] = useState<ReviewQueue | null>(null)
+  const queues = useAsync<QueueRow[]>(() => api.queues(slug), [slug])
+  const configs = useAsync<ScoreConfigRow[]>(() => api.scoreConfigs(slug), [slug])
+  const [qid, setQid] = useState('')
+  const [items, setItems] = useState<QueueItemRow[]>([])
   const [msg, setMsg] = useState('')
+  const [newName, setNewName] = useState('')
+  const [runId, setRunId] = useState('')
   const done = (runs.data ?? []).filter((r) => r.status === 'succeeded')
-  const load = useCallback(async (id: string) => {
-    setRunId(id)
-    try { setQ(await api.reviewQueue(slug, id)); setMsg('') } catch (e) { setQ(null); setMsg(errText(e)) }
+  const selected = (queues.data ?? []).find((x) => x.id === qid) ?? null
+  const cfgById = (id: string) => (configs.data ?? []).find((c) => c.id === id) ?? null
+
+  const loadItems = useCallback(async (id: string) => {
+    setQid(id)
+    if (!id) { setItems([]); return }
+    try { setItems(await api.queueItems(slug, id)); setMsg('') } catch (e) { setItems([]); setMsg(errText(e)) }
   }, [slug])
-  const score = async (caseId: string, s: number) => {
-    try { await api.review(slug, runId, caseId, s); await load(runId) } catch (e) { setMsg(errText(e)) }
+
+  const createQueue = async () => {
+    if (!newName.trim()) return
+    try { await api.createQueue(slug, { name: newName.trim() }); setNewName(''); queues.reload(); setMsg('') }
+    catch (e) { setMsg(errText(e)) }
   }
+  const populate = async () => {
+    if (!qid || !runId) return
+    try { const r = await api.populateQueue(slug, qid, runId); setMsg(`${r.added}건 추가, ${r.skipped}건 건너뜀`); await loadItems(qid); queues.reload() }
+    catch (e) { setMsg(errText(e)) }
+  }
+  const claim = async (iid: string) => {
+    try { await api.claimItem(slug, qid, iid); await loadItems(qid); setMsg('') } catch (e) { setMsg(errText(e)) }
+  }
+  const complete = async (it: QueueItemRow, cfg: ScoreConfigRow | null, value: unknown) => {
+    try {
+      await api.completeItem(slug, qid, it.id, cfg ? { config_id: cfg.id, score_value: value } : { score_value: value })
+      await loadItems(qid); queues.reload(); setMsg('')
+    } catch (e) { setMsg(errText(e)) }
+  }
+
+  // 큐에 붙은 첫 점수 척도(없으면 0/1 불리언처럼 '맞음/틀림'으로 받는다)
+  const queueCfg = selected && selected.score_config_ids.length > 0 ? cfgById(selected.score_config_ids[0]) : null
+
   return (
     <section aria-labelledby="rev-h">
       <h2 id="rev-h">사람 검토 큐</h2>
-      <p className="note">사람이 먼저 봐야 할 케이스만 우선순위 순으로 보여 줍니다. 점수는 최종 결정이 아니라 검토자의 기록입니다.</p>
-      <select aria-label="검토할 실행" value={runId} onChange={(e) => e.target.value && load(e.target.value)}>
-        <option value="">실행 선택…</option>
-        {done.map((r) => <option key={r.id} value={r.id}>{r.ref} · {r.model} / {r.prompt_id}</option>)}
-      </select>
+      <p className="note">검토 대상을 큐로 쌓아 두고 여러 사람이 나눠 처리합니다. 큐를 고르고, 실행의 후보를 채운 뒤, 케이스를 잡아(claim) 점수를 남깁니다. 점수는 최종 결정이 아니라 검토자의 기록입니다.</p>
       <Err msg={msg} />
-      {q && (
-        <ul className="plain">
-          {q.items.map((it) => (
-            <li key={it.case_id}>
-              <code>{it.case_id}</code> {it.reasons?.join(', ')}{' '}
-              {it.reviewed ? <span className="pill tone-good">검토됨</span> : (
-                <>
-                  <button onClick={() => score(it.case_id, 1)}>맞음</button> <button onClick={() => score(it.case_id, 0)}>틀림</button>
-                </>
-              )}
-            </li>
-          ))}
-          {q.items.length === 0 && <li className="muted">검토 대상이 없습니다(이 실행에는 사람이 먼저 봐야 할 후보가 없습니다).</li>}
-        </ul>
+
+      <div className="filters" style={{ gap: '0.5rem', alignItems: 'end' }}>
+        <label>큐
+          <select aria-label="검토 큐" value={qid} onChange={(e) => loadItems(e.target.value)}>
+            <option value="">큐 선택…</option>
+            {(queues.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name} (대기 {x.pending} · 완료 {x.completed})</option>)}
+          </select>
+        </label>
+        <label>새 큐
+          <input aria-label="새 큐 이름" value={newName} placeholder="예: 회귀 검토" onChange={(e) => setNewName(e.target.value)} />
+        </label>
+        <button onClick={createQueue} disabled={!newName.trim()}>큐 만들기</button>
+      </div>
+      <p className="muted" style={{ fontSize: '0.85em' }}>큐 생성·채우기는 승인자(approver) 권한이 필요합니다.</p>
+
+      {selected && (
+        <>
+          <div className="filters" style={{ gap: '0.5rem', alignItems: 'end' }}>
+            <label>실행에서 후보 채우기
+              <select aria-label="후보를 가져올 실행" value={runId} onChange={(e) => setRunId(e.target.value)}>
+                <option value="">실행 선택…</option>
+                {done.map((r) => <option key={r.id} value={r.id}>{r.ref} · {r.model} / {r.prompt_id}</option>)}
+              </select>
+            </label>
+            <button onClick={populate} disabled={!runId}>채우기</button>
+          </div>
+          <p className="muted" style={{ fontSize: '0.85em' }}>
+            점수 척도: {queueCfg ? `${queueCfg.name} (${queueCfg.data_type})` : '없음 — 맞음(1)/틀림(0)으로 기록'}
+          </p>
+
+          <ul className="plain">
+            {items.map((it) => <QueueItemView key={it.id} it={it} cfg={queueCfg} onClaim={() => claim(it.id)} onComplete={(v) => complete(it, queueCfg, v)} />)}
+            {items.length === 0 && <li className="muted">이 큐에 아이템이 없습니다. 위에서 실행을 골라 후보를 채우세요.</li>}
+          </ul>
+        </>
       )}
+      {!selected && <p className="muted">큐를 선택하거나 새로 만드세요.</p>}
     </section>
   )
 }
+
+// 큐 아이템 한 줄: 상태에 따라 claim/점수 입력/완료 표시를 보여 준다.
+function QueueItemView({ it, cfg, onClaim, onComplete }: {
+  it: QueueItemRow; cfg: ScoreConfigRow | null; onClaim: () => void; onComplete: (value: unknown) => void
+}) {
+  const [val, setVal] = useState('')
+  if (it.status === 'completed') {
+    return <li><code>{it.case_id}</code> <span className="pill tone-good">완료</span> {it.completed_by && <span className="muted">by {it.completed_by}</span>}{it.note && <span className="muted"> · {it.note}</span>}</li>
+  }
+  return (
+    <li>
+      <code>{it.case_id}</code>{' '}
+      {it.priority != null && <span className="muted">우선도 {it.priority.toFixed(3)} · </span>}
+      {it.in_progress && it.locked_by
+        ? <span className="pill tone-warn">검토 중 · {it.locked_by}</span>
+        : <button onClick={onClaim}>잡기(claim)</button>}
+      {it.in_progress && (
+        <span style={{ marginLeft: '0.5rem' }}>
+          {cfg ? <ScoreInput cfg={cfg} value={val} onChange={setVal} onSubmit={() => onComplete(coerce(cfg, val))} />
+            : (<><button onClick={() => onComplete(1)}>맞음</button> <button onClick={() => onComplete(0)}>틀림</button></>)}
+        </span>
+      )}
+    </li>
+  )
+}
+
+// 척도 타입별 입력: numeric=숫자, categorical=select, boolean=맞음/틀림
+function ScoreInput({ cfg, value, onChange, onSubmit }: { cfg: ScoreConfigRow; value: string; onChange: (v: string) => void; onSubmit: () => void }) {
+  if (cfg.data_type === 'categorical') {
+    return (
+      <>
+        <select aria-label="점수" value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="">선택…</option>
+          {(cfg.categories ?? []).map((c) => <option key={String(c.value)} value={String(c.value)}>{c.label}</option>)}
+        </select>{' '}
+        <button onClick={onSubmit} disabled={!value}>완료</button>
+      </>
+    )
+  }
+  if (cfg.data_type === 'boolean') {
+    return <><button onClick={() => { onChange('1'); onSubmit() }}>맞음</button> <button onClick={() => { onChange('0'); onSubmit() }}>틀림</button></>
+  }
+  return (
+    <>
+      <input aria-label="점수" type="number" step="any" value={value} onChange={(e) => onChange(e.target.value)}
+        min={cfg.min_value ?? undefined} max={cfg.max_value ?? undefined} style={{ width: '6rem' }} />{' '}
+      <button onClick={onSubmit} disabled={value === ''}>완료</button>
+    </>
+  )
+}
+
+// 입력 문자열을 척도 타입에 맞는 값으로 바꾼다(categorical 은 문자열 그대로, numeric/boolean 은 숫자).
+function coerce(cfg: ScoreConfigRow, value: string): unknown {
+  if (cfg.data_type === 'categorical') return value
+  const n = Number(value)
+  return Number.isNaN(n) ? value : n
+}
+
 
 // 앱 도메인 지표 요약(#15): 최근 실행 상태, release 결정 추이, 자주 위반된 규칙. 인프라 시계열(CPU·지연 등)은 다루지 않는다.
 // 데이터는 기존 실행 목록과 읽기 전용 결정 목록 API 에서만 읽는다(최근 100건 기준).
