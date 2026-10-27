@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from arg import common as c
-from arg.adapters.model_gateway import LiteLLMGateway, NullModelGateway
+from arg.adapters.model_gateway import HttpModelGateway, NullModelGateway
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -85,7 +85,7 @@ def test_litellm_style_cost_header_is_used_when_the_gateway_provides_it(gateway)
 
 def test_price_registration_is_unknown_not_free_when_gateway_has_no_registry(gateway):
     assert c.price_registered("anything") is False                  # /model/info 가 404 → 가격 미등록(= 비용을 모름)
-    assert LiteLLMGateway().price_registered("anything") is False
+    assert HttpModelGateway().price_registered("anything") is False
 
 
 def test_price_registration_reads_per_alias_prices_from_model_info(gateway):
@@ -106,9 +106,9 @@ def test_transient_gateway_errors_are_retried(gateway, monkeypatch):
 
 
 def test_gateway_adapter_reports_health_and_degrades_when_unconfigured(gateway, monkeypatch):
-    g = LiteLLMGateway()
+    g = HttpModelGateway()
     assert g.configured and g.healthy()
     monkeypatch.setenv("LITELLM_BASE_URL", "")
-    off = LiteLLMGateway(base_url="")
+    off = HttpModelGateway(base_url="")
     assert off.configured is False and off.healthy() is False and off.price_registered("x") is False
     assert NullModelGateway().configured is False

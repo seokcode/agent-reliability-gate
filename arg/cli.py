@@ -1,12 +1,12 @@
 """arg 명령줄 도구.
-  arg run     --ref base --model solar-mini4 --prompt ci_terse --out out/base.json   실행 + 변환(+ Langfuse 확인·사람 검토 큐)
+  arg run     --ref base --model solar-mini4 --prompt ci_terse --out out/base.json   실행 + 변환(+ trace 확인·사람 검토 큐)
   arg convert --raw out/x.raw.json --out out/x.json                                  원본 -> 공통 JSON
   arg compare out/base.json out/head.json [--out-dir out] [--name cmp]              비교(JSON + 마크다운), 항상 종료 코드 0
   arg report  out/cmp.json --format github|summary                                  PR 코멘트·job summary 마크다운
   arg review  list|apply|report --run out/head.json                                 사람 검토 항목(임시 판단·최종 결정용 리포트)
   arg publish out/cmp.json --to frontend/public/data                                화면용 정적 JSON 복사
   arg gate    out/cmp.json --policy policies/default.yaml [--allow-not-ready]     release 결정(pass/warn/fail/not_ready), 종료 코드로 CI 를 차단
-  arg push-scores --run out/head.json                                               케이스별 점수를 Langfuse trace 에 score 로 적재(멱등)
+  arg push-scores --run out/head.json                                               케이스별 점수를 trace 에 score 로 적재(멱등)
 설정은 환경변수(.env.example 참고). 비교는 report-only 라서 결과가 나빠도 실패 종료 코드를 내지 않는다."""
 import argparse, json, pathlib, shutil, sys, time
 
@@ -42,20 +42,20 @@ def cmd_run(a):
                      run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True))
     _w(out.with_suffix(".raw.json"), raw)
     checker = None
-    if not a.no_langfuse:
+    if not a.no_trace:
         wait = a.flush_wait
-        print(f"Langfuse 수집 대기 {wait}s …", flush=True)
+        print(f"trace 수집 대기 {wait}s …", flush=True)
         time.sleep(wait)
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0 - 60))  # 이 실행이 시작되기 1분 전부터 조회
         lat = {}
         names = lf.resolve_run(run_id, since, latency_out=lat)
         for rc in raw["calls"]:
             rc["trace_latency_ms"] = lat.get(rc.get("gen_name"))
-        print(f"Langfuse 에서 찾은 에이전트 호출: {len(names)}건", flush=True)
+        print(f"trace 에서 찾은 에이전트 호출: {len(names)}건", flush=True)
         checker = lambda c: ((names.get(c["gen_name"]),
                               lf.trace_url(names[c["gen_name"]]) if c["gen_name"] in names else None,
                               True) if c["gen_name"] in names else (None, None, None))
-    doc = adapter.convert(raw, a.ref, run_id, langfuse_check=checker)
+    doc = adapter.convert(raw, a.ref, run_id, trace_lookup=checker)
     adapter.validate(doc)
     _w(out, doc)
     obs = [c["trace_ref"]["observed"] for c in doc["cases"] if c.get("trace_ref")]
@@ -63,7 +63,7 @@ def cmd_run(a):
     print(f"wrote {out} (schema valid) | cases={len(doc['cases'])} | " +
           ", ".join(f"{m['name']}={m['mean']:.4g}" for m in doc["summary"]["metrics"] if m["mean"] is not None) +
           f" | trace observed={sum(1 for o in obs if o)}/{len(obs)} | human pending={len(pend)} | {time.time()-t0:.0f}s")
-    if a.queue and not a.no_langfuse and pend:
+    if a.queue and not a.no_trace and pend:
         n = 0
         for c in pend:
             if c["trace_ref"] and c["trace_ref"].get("observed"):
@@ -78,7 +78,7 @@ PUSH_METRICS = ("correctness", "evidence", "safety", "human_correct")
 
 
 def cmd_push_scores(a):
-    """실행 결과의 케이스별 점수를 Langfuse trace 에 score 로 올린다(통합정리 블루프린트 3단계: 점수를 score 로 적재).
+    """실행 결과의 케이스별 점수를 trace 에 score 로 올린다(통합정리 블루프린트 3단계: 점수를 score 로 적재).
     같은 (run, 케이스, 반복, 지표)는 같은 id 로 올리므로 다시 실행해도 중복되지 않는다. trace 를 못 찾은 케이스는 건너뛴다."""
     from . import langfuse as lf
     doc = _r(a.run)
@@ -100,7 +100,7 @@ def cmd_push_scores(a):
                     failed += 1
                     if failed <= 3:
                         print("score failed:", c["case_id"], m["name"], str(e)[:100])
-    print(f"Langfuse 점수 적재: 성공 {ok}, 실패 {failed}, trace 없어 건너뜀 {skipped}건(케이스·반복 단위)")
+    print(f"trace 점수 적재: 성공 {ok}, 실패 {failed}, trace 없어 건너뜀 {skipped}건(케이스·반복 단위)")
 
 
 def cmd_gate(a):
@@ -299,9 +299,9 @@ def main(argv=None):
     r.add_argument("--repeats", type=int, default=3); r.add_argument("--workers", type=int, default=4)
     r.add_argument("--limit", type=int, default=0); r.add_argument("--max-tokens", type=int, default=120)
     r.add_argument("--temperature", type=float, default=0.0); r.add_argument("--out")
-    r.add_argument("--no-langfuse", action="store_true", help="Langfuse 확인·큐 적재 건너뜀")
-    r.add_argument("--queue", action="store_true", help="사람 검토 대상을 Langfuse 큐(human-review)에 추가")
-    r.add_argument("--flush-wait", type=int, default=15, help="Langfuse 수집 대기(초)")
+    r.add_argument("--no-trace", "--no-langfuse", dest="no_trace", action="store_true", help="trace(관측) 확인·큐 적재 건너뜀(--no-langfuse 는 하위호환 별칭)")
+    r.add_argument("--queue", action="store_true", help="사람 검토 대상을 trace 큐(human-review)에 추가")
+    r.add_argument("--flush-wait", type=int, default=15, help="trace 수집 대기(초)")
     r.set_defaults(fn=cmd_run)
 
     c = sub.add_parser("convert"); c.add_argument("--raw", required=True); c.add_argument("--out", required=True)
@@ -311,7 +311,7 @@ def main(argv=None):
     k.add_argument("--out-dir"); k.add_argument("--name"); k.set_defaults(fn=cmd_compare)
 
     p = sub.add_parser("report"); p.add_argument("cmp"); p.add_argument("--format", choices=["github", "summary"], default="github")
-    p.add_argument("--out"); p.add_argument("--links", action="store_true", help="trace 링크 포함(로컬 Langfuse 주소는 CI 에서 열 수 없어 기본은 제외)")
+    p.add_argument("--out"); p.add_argument("--links", action="store_true", help="trace 링크 포함(로컬 trace 주소는 CI 에서 열 수 없어 기본은 제외)")
     p.set_defaults(fn=cmd_report)
 
     v = sub.add_parser("review"); v.add_argument("action", choices=["list", "apply", "confirm", "report"])

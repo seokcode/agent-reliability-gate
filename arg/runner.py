@@ -139,7 +139,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         scores[tr.name] = {(m.name or "").split(" ")[0]: {"score": m.score, "success": m.success, "reason": m.reason, "error": m.error}
                            for m in tr.metrics_data}
     for c in calls:
-        c["deepeval"] = scores.get(f"{c['case_id']}#r{c['rep']}", {})
+        c["judge_scores"] = scores.get(f"{c['case_id']}#r{c['rep']}", {})
         c["category"] = by_id[c["case_id"]].get("category")
     return {"config": {"cases_file": str(cases_path), "cases_digest": ac.cases_digest(cases_path),
                        "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt,

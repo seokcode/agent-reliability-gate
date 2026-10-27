@@ -29,11 +29,12 @@ def cfg(name, default=None):
 
 
 # 로컬 시험용 기본값(비밀 아님). 배포 환경에서는 환경변수(Secret)로 바꿔 끼운다.
-def litellm_url():
+# (환경변수 이름은 Stage B 에서 중립화 예정 — #81.)
+def gateway_url():
     return cfg("LITELLM_BASE_URL", "http://127.0.0.1:4000")
 
 
-def litellm_key():
+def gateway_key():
     return cfg("LITELLM_API_KEY", "sk-local-v0-test")
 
 
@@ -48,9 +49,9 @@ def out_dir():
 
 
 def _req(path, body=None, method="GET"):
-    req = urllib.request.Request(litellm_url() + path, method=method,
+    req = urllib.request.Request(gateway_url() + path, method=method,
                                  data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Authorization": "Bearer " + litellm_key(), "Content-Type": "application/json"})
+                                 headers={"Authorization": "Bearer " + gateway_key(), "Content-Type": "application/json"})
     return urllib.request.urlopen(req, timeout=180)
 
 

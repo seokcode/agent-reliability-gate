@@ -46,7 +46,7 @@ def main(argv=None) -> int:
     for judge in a.judges:
         out = a.out_dir / f"judge_{judge}.json"
         cmd = [sys.executable, "-m", "arg.cli", "run", "--ref", "head", "--run-id", f"smoke-{judge}", "--model", a.agent, "--prompt", a.prompt,
-               "--judge", judge, "--repeats", str(a.repeats), "--limit", str(a.limit), "--workers", "2", "--no-langfuse", "--out", str(out)]
+               "--judge", judge, "--repeats", str(a.repeats), "--limit", str(a.limit), "--workers", "2", "--no-trace", "--out", str(out)]
         p = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
         if p.returncode != 0 or not out.exists():
             failed = True

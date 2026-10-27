@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
             ref=_env("ARG_REF", "adhoc"), run_id=run_id, model=_env("ARG_MODEL", required=True), prompt=_env("ARG_PROMPT_ID", required=True),
             cases=str(cases), prompts_dir=_env("ARG_PROMPTS_DIR") or None, judge=judge, repeats=int(_env("ARG_REPEATS", "3")),
             workers=int(_env("ARG_WORKERS", "4")), limit=0, max_tokens=int(_env("ARG_MAX_TOKENS", "120")),
-            temperature=float(_env("ARG_TEMPERATURE", "0.0")), out=str(out), no_langfuse=not trace_store.from_env().configured,
+            temperature=float(_env("ARG_TEMPERATURE", "0.0")), out=str(out), no_trace=not trace_store.from_env().configured,
             queue=False, flush_wait=int(_env("ARG_FLUSH_WAIT", "15")))
         cli.cmd_run(ns)
         result = json.loads(out.read_text(encoding="utf-8"))

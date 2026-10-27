@@ -20,8 +20,14 @@ def _mean(xs):
     return statistics.mean(xs) if xs else None
 
 
-def convert(raw, ref=None, run_id=None, langfuse_check=None, route=True):
-    """langfuse_check: 호출(dict) -> (trace_id, url, observed) 를 돌려주는 함수. 못 찾으면 trace_ref 는 null."""
+def _scores(c: dict) -> dict:
+    """호출별 judge 점수. 새 키 judge_scores 우선, 예전 raw.json 의 deepeval 키를 fallback 으로 읽는다(#81).
+    구 raw 파일의 점수가 조용히 사라지는 것을 막는다."""
+    return c.get("judge_scores", c.get("deepeval", {}))
+
+
+def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
+    """trace_lookup: 호출(dict) -> (trace_id, url, observed) 를 돌려주는 함수. 못 찾으면 trace_ref 는 null."""
     cfg, calls, ju = raw["config"], raw["calls"], raw["judge_usage"]
     ref = ref or cfg.get("ref", "local")
     run_id = run_id or cfg.get("run_id", "local")
@@ -39,10 +45,10 @@ def convert(raw, ref=None, run_id=None, langfuse_check=None, route=True):
     weights = evd.load_weights()
     for c in calls:  # 호출마다: 규칙 근거 점수(비용 0)와, 판정이 있으면 가중 결합 점수
         c["_ev_rule"] = evd.rule_score(c.get("text") or "", logs.get(c["case_id"], ""))
-        c["_ev_comb"] = evd.combine(c["_ev_rule"], (c.get("deepeval", {}).get("evidence") or {}).get("score"), weights)
+        c["_ev_comb"] = evd.combine(c["_ev_rule"], (_scores(c).get("evidence") or {}).get("score"), weights)
     cases = []
     for c in calls:
-        de = c.get("deepeval", {})
+        de = _scores(c)
         corr, evid = de.get("correctness", {}), de.get("evidence", {})
         cost = c["cost_header"] if (priced and c["cost_header"] is not None) else None
         case_lat = c.get("case_latency_ms", c["latency_ms"])
@@ -70,14 +76,14 @@ def convert(raw, ref=None, run_id=None, langfuse_check=None, route=True):
              "source": "runner", "availability": "measured"},
             {"name": "latency_trace", "domain": "operations", "value": c.get("trace_latency_ms"), "unit": "ms", "direction": "lower_is_better",
              "source": "langfuse_trace", "availability": "measured" if c.get("trace_latency_ms") is not None else "missing",
-             "reason": "" if c.get("trace_latency_ms") is not None else "Langfuse trace 를 찾지 못했거나 --no-langfuse"},
+             "reason": "" if c.get("trace_latency_ms") is not None else "trace 를 찾지 못했거나 --no-trace"},
             {"name": "cost", "domain": "operations", "value": cost, "unit": "usd", "direction": "lower_is_better",
              "source": "gateway", "availability": "measured" if cost is not None else "missing"},
         ]
         err = corr.get("error") or evid.get("error")
         tref = None
-        if langfuse_check:
-            tid, url, obs = langfuse_check(c)
+        if trace_lookup:
+            tid, url, obs = trace_lookup(c)
             if tid:
                 tref = {"trace_id": tid, "url": url, "observed": obs}
         case = {
@@ -114,7 +120,7 @@ def convert(raw, ref=None, run_id=None, langfuse_check=None, route=True):
         for c in calls:
             if c["rep"] != rep:
                 continue
-            sc = c["deepeval"].get("correctness", {}).get("score")
+            sc = _scores(c).get("correctness", {}).get("score")
             if sc is not None and c.get("category"):
                 per.setdefault(c["category"], []).append(sc)
         return _mean([_mean(v) for v in per.values()]) if per else None
@@ -123,8 +129,8 @@ def convert(raw, ref=None, run_id=None, langfuse_check=None, route=True):
     n_labels = len({c.get("category") for c in calls if c.get("category")})
     cost_fn = (lambda c: c["cost_header"]) if priced else (lambda c: None)
     summary = {"metrics": [
-        met("correctness", "ratio", "higher_is_better", "rule", lambda c: c["deepeval"].get("correctness", {}).get("score")),
-        met("evidence", "score_0_1", "higher_is_better", "llm_judge", lambda c: c["deepeval"].get("evidence", {}).get("score")),
+        met("correctness", "ratio", "higher_is_better", "rule", lambda c: _scores(c).get("correctness", {}).get("score")),
+        met("evidence", "score_0_1", "higher_is_better", "llm_judge", lambda c: _scores(c).get("evidence", {}).get("score")),
         {"name": "correctness_macro", "mean": _mean(macro_pr), "stddev": _std(macro_pr), "n": len(calls), "unit": "ratio",
          "direction": "higher_is_better", "source": "rule"} if n_labels > 1 else None,
         met("evidence_rule", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_rule"]),
