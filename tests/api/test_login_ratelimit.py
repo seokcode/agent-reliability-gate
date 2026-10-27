@@ -56,7 +56,41 @@ def test_limiter_keys_are_per_ip_and_email():
     lim.record_failure("1.1.1.1", "a@x", now=1000.0)
     assert lim.retry_after("1.1.1.1", "a@x", now=1000.0) > 0
     assert lim.retry_after("2.2.2.2", "a@x", now=1000.0) == 0   # 다른 IP
-    assert lim.retry_after("1.1.1.1", "b@x", now=1000.0) == 0   # 다른 이메일
+    assert lim.retry_after("1.1.1.1", "b@x", now=1000.0) == 0   # 다른 이메일(ip축 한도 미만)
+
+
+def test_limiter_ip_axis_blocks_email_rotation():
+    """한 IP 에서 이메일만 바꿔가며 돌리는 크리덴셜 스터핑은 ip 단독 축이 막는다(#126 보강)."""
+    lim = LoginRateLimiter(max_failures=2, window_seconds=60)   # ip_max = 2*5 = 10
+    t = 1000.0
+    for i in range(10):
+        # 매번 다른 이메일 → (ip,email) 축은 각 1회라 안 걸리지만 ip 축은 누적된다
+        assert lim.retry_after("9.9.9.9", f"user{i}@x", now=t) == 0
+        lim.record_failure("9.9.9.9", f"user{i}@x", now=t)
+    # 10회(ip_max) 도달 → 새 이메일이어도 차단
+    assert lim.retry_after("9.9.9.9", "fresh@x", now=t) > 0
+
+
+def test_limiter_reset_keeps_ip_axis():
+    """성공 로그인은 (ip,email) 만 리셋하고 ip 단독 누적은 유지한다."""
+    lim = LoginRateLimiter(max_failures=2, window_seconds=60)   # ip_max = 10
+    t = 1000.0
+    for i in range(9):
+        lim.record_failure("8.8.8.8", f"u{i}@x", now=t)
+    lim.reset("8.8.8.8", "u0@x")                 # 한 계정 성공
+    # ip 축은 9회 유지 → 1회 더 실패하면 10회로 차단
+    lim.record_failure("8.8.8.8", "u9@x", now=t)
+    assert lim.retry_after("8.8.8.8", "fresh@x", now=t) > 0
+
+
+def test_limiter_key_space_is_bounded():
+    """키 공간 상한을 넘으면 오래된 키부터 제거해 메모리 무한 증가를 막는다(#126 보강)."""
+    lim = LoginRateLimiter(max_failures=100, window_seconds=600, max_keys=100)
+    for i in range(500):
+        lim.record_failure(f"10.0.{i // 256}.{i % 256}", f"u{i}@x", now=1000.0 + i)
+    # 두 축 모두 상한 이내로 유지된다
+    assert len(lim._pair) <= 100
+    assert len(lim._ip) <= 100
 
 
 def test_limiter_disabled_when_max_zero():
