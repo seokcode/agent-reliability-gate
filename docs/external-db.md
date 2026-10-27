@@ -14,6 +14,27 @@
 3. 평소 API 는 읽기·쓰기만 합니다. 마이그레이션을 별도 역할로 돌리고 싶다면 같은 DB 에 대해 마이그레이션용 URL 로 `alembic upgrade head` 를 먼저 실행하세요(차트의 migrate hook 은 `arg-db` 의 URL 을 씁니다).
 4. 백업 CronJob 을 켜면 `pg_dump` 가 모든 ARG 테이블을 읽을 수 있어야 합니다(같은 역할이면 충분). **복구 리허설**(`backup.restoreRehearsal.enabled`)은 임시 DB 를 만들므로 `CREATEDB` 권한이 필요합니다 — 없으면 DB 관리자가 임시 DB(`arg_restore_check`)를 만들어 두어야 합니다.
 
+## 2-1. `arg db` CLI 로 연결·마이그레이션 확인하기 (#111)
+빈(깡통) DB 에 ARG 스키마를 올리고, 연결·스키마 상태를 확인하는 CLI 입니다. 연결 대상은 **환경변수 `ARG_DATABASE_URL` 하나로만** 정해집니다(런타임에 연결을 바꾸는 기능은 없습니다 — 선언적). 모든 출력은 비밀값을 가립니다(호스트·DB명만 표시, 비밀번호 마스킹).
+
+```bash
+export ARG_DATABASE_URL="postgresql://arg_app:***@your-db:5432/arg?sslmode=require"
+
+arg db current     # 현재 리비전 + EXPECTED_TABLES 대비 테이블 차이(없음/누락/초과)
+arg db upgrade     # alembic upgrade head (빈 DB 에 전체 스키마 생성). --to <리비전> 으로 특정 버전까지
+arg db check       # 연결 + 스키마가 head 인지 검사. 종료 코드로 보고 → CI·헬스체크용
+```
+
+`arg db check` 종료 코드:
+
+| 코드 | 의미 |
+|---|---|
+| 0 | 정상(연결 가능 + 스키마가 head + drift 없음) |
+| 1 | 연결은 되지만 스키마가 뒤처짐(미마이그레이션/밀린 마이그레이션) 또는 테이블 drift. 밀린 마이그레이션 id 를 안내 |
+| 2 | DB 에 연결할 수 없음(또는 `ARG_DATABASE_URL` 미설정) |
+
+전형적 흐름: 빈 DB 를 만든 뒤 `arg db check`(→ exit 1, 미마이그레이션) → `arg db upgrade`(스키마 생성) → `arg db check`(→ exit 0). 차트의 migrate hook 과 같은 일을 로컬·수동으로 하는 경로입니다.
+
 ## 3. 연결 문자열 (Secret `arg-db`, 키 `url`)
 형식은 둘 다 받습니다. ARG 가 `postgresql://` 를 psycopg 3 드라이버 형식으로 자동 변환합니다(`arg/db/session.py`).
 ```
