@@ -1,4 +1,5 @@
-"""Langfuse 경계. 설정하지 않으면 NullTraceStore 가 쓰여 trace 전송만 생략된다(핵심 기능은 계속 동작)."""
+"""trace(관측) 경계. 설정하지 않으면 NullTraceStore 가 쓰여 trace 전송만 생략된다(핵심 기능은 계속 동작).
+(환경변수 이름은 Stage B 에서 중립화 예정 — #81.)"""
 from __future__ import annotations
 
 from typing import Protocol
@@ -13,7 +14,7 @@ class TraceStore(Protocol):
     def push_score(self, trace_id: str, name: str, value: float, comment: str | None = None, score_id: str | None = None) -> bool: ...
 
 
-class LangfuseTraceStore:
+class RemoteTraceStore:
     configured = True
 
     def trace_url(self, trace_id: str) -> str | None:
@@ -41,8 +42,8 @@ class NullTraceStore:
 
 
 def from_env() -> TraceStore:
-    """LANGFUSE_HOST 와 키가 모두 설정되어 있으면 Langfuse, 아니면 Null."""
+    """관측 호스트와 키가 모두 설정되어 있으면 원격 trace 전송, 아니면 Null. (환경변수는 Stage B 에서 중립화 — #81.)"""
     from .. import common as c
     if c.cfg("LANGFUSE_HOST") and c.cfg("LANGFUSE_PUBLIC_KEY") and c.cfg("LANGFUSE_SECRET_KEY"):
-        return LangfuseTraceStore()
+        return RemoteTraceStore()
     return NullTraceStore()

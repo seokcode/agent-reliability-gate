@@ -39,7 +39,7 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
         DbTokenBackend(app.state.session_factory),
     ])
     app.state.executor = executor or _executor(settings.executor)
-    app.state.model_gateway = model_gateway if model_gateway is not None else mg.LiteLLMGateway()
+    app.state.model_gateway = model_gateway if model_gateway is not None else mg.HttpModelGateway()
     app.state.trace_store = trace_store if trace_store is not None else ts.from_env()
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST"],

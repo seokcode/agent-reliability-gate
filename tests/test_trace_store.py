@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from arg.adapters.trace_store import (
-    LangfuseTraceStore,
+    RemoteTraceStore,
     NullTraceStore,
     from_env,
 )
@@ -46,7 +46,7 @@ def test_null_store_is_silent_noop():
 
 def test_active_store_swallows_backend_failure(monkeypatch):
     """활성 구현도 백엔드 호출 실패를 삼켜 False 를 돌려준다(관측 다운이 gate 실패로 전파 금지)."""
-    store = LangfuseTraceStore()
+    store = RemoteTraceStore()
 
     def boom(*a, **k):
         raise RuntimeError("backend down")
