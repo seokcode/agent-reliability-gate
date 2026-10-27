@@ -31,6 +31,11 @@ networkPolicy:
 backup:
   enabled: true
   persistence: { enabled: true, size: 5Gi, storageClass: local-path }
+# 관측(#49): Prometheus 수집 스택을 켠다(Grafana 없음 — 시각화는 웹이 흡수). ClusterIP 전용, 외부 미노출.
+observability:
+  prometheus:
+    enabled: true
+    persistence: { size: 2Gi, storageClass: local-path }
 # L7 진입점: K3s 내장 Traefik Ingress (ALB/API Gateway 불필요).
 # 웹(/)·API(/v1,/docs)가 단일 host 로 same-origin 서빙되어 CORS 가 필요 없다.
 # host 는 설치 시 주입한다(실 DNS 없으면 <EIP>.nip.io). web 이미지의 VITE_ARG_API_URL 은

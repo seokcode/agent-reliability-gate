@@ -266,6 +266,38 @@ def test_local_postgres_policy_is_absent_without_local_postgres_or_without_netpo
     assert "arg-postgres-local" not in local.stdout
 
 
+def test_prometheus_renders_only_when_enabled_and_is_internal_only():
+    # 관측(#49): Grafana 는 없고 Prometheus 단독. 기본 off, enabled 면 StatefulSet+PVC(ClusterIP 전용).
+    off = render(values="values-local.yaml")                                             # observability.prometheus 기본 off
+    assert "arg-prometheus" not in off.stdout
+    on = render("--set", "image.allowTag=true", "--set", "observability.prometheus.enabled=true",
+                "--set", "networkPolicy.enabled=true", "--set", "networkPolicy.kubeApiCidr=10.0.0.1/32",
+                "--set", "api.executor=noop", values="values-local.yaml")
+    ds = [d for d in yaml.safe_load_all(on.stdout) if d]
+    prom = [d for d in ds if d["metadata"].get("name", "").startswith("arg-prometheus")]
+    kinds = {d["kind"] for d in prom}
+    assert {"StatefulSet", "Service", "ConfigMap", "NetworkPolicy"} <= kinds
+    sts = next(d for d in prom if d["kind"] == "StatefulSet")
+    assert sts["spec"]["volumeClaimTemplates"][0]["metadata"]["name"] == "data"           # 영속 PVC
+    svc = next(d for d in prom if d["kind"] == "Service")
+    assert svc["spec"]["type"] == "ClusterIP"                                             # 외부로 노출하지 않는다
+    # NetworkPolicy: Prometheus ingress 는 arg-api 에서만 9090 허용
+    np = next(d for d in prom if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "arg-prometheus")
+    ing = np["spec"]["ingress"][0]
+    assert ing["ports"] == [{"port": 9090, "protocol": "TCP"}]
+    assert {r["podSelector"]["matchLabels"]["app.kubernetes.io/name"] for r in ing["from"]} == {"arg-api"}
+
+
+def test_prometheus_scrape_config_targets_arg_api_metrics():
+    on = render("--set", "image.allowTag=true", "--set", "observability.prometheus.enabled=true", values="values-local.yaml")
+    ds = [d for d in yaml.safe_load_all(on.stdout) if d]
+    cm = next(d for d in ds if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arg-prometheus-config")
+    cfg = yaml.safe_load(cm["data"]["prometheus.yml"])
+    job = cfg["scrape_configs"][0]
+    assert job["metrics_path"] == "/metrics"
+    assert any("arg-api" in t for sc in job["static_configs"] for t in sc["targets"])
+
+
 def test_model_key_secret_name_is_configurable_and_reaches_the_api_environment():
     api = next(sp for n, sp in pod_specs(docs()) if n == "arg-api")["containers"][0]
     env = {e["name"]: e.get("value") for e in api["env"]}

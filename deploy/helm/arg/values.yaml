@@ -99,6 +99,23 @@ serviceMonitor:
   enabled: false                  # Prometheus Operator CRD 가 있을 때만
   interval: 30s
 
+# 관측(#49): Grafana 는 배포하지 않는다 — 시각화는 ARG 웹이 흡수한다. 수집·저장만 둔다.
+# Prometheus 단독(OTEL Collector 없음; 메트릭만). OTLP trace(Tempo)는 후속. 기본 off.
+# Prometheus 는 ClusterIP 로만 두고 외부로 노출하지 않는다. 웹은 ARG API 프록시(/v1/observability/*)로만 질의한다(#96).
+observability:
+  prometheus:
+    enabled: false
+    image: { repository: prom/prometheus, tag: "v3.1.0" }
+    scrapeInterval: 30s
+    retentionTime: 3d
+    retentionSize: 1GB
+    persistence:
+      size: 2Gi
+      storageClass: ""            # 비우면 클러스터 기본값(kind/minikube 호환). Zadara 는 values-zadara 에서 지정.
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: "1", memory: 512Mi }
+
 backup:
   enabled: false
   schedule: "17 18 * * *"         # UTC. 매일 03:17 KST
