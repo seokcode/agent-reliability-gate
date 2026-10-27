@@ -42,7 +42,19 @@ def _client_ip(request: Request) -> str:
 @router.post("/login")
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     settings = request.app.state.settings
-    user = db.scalar(select(User).where(User.email_normalized == _norm(body.email)))
+    limiter = getattr(request.app.state, "login_limiter", None)
+    ip = _client_ip(request)
+    email_norm = _norm(body.email)
+    # brute-force 보호(#126): scrypt 검증 '전에' 한도 초과를 차단한다(CPU 부하·무차별 추측 방지).
+    # 열거 방지: 429 는 (ip,email) 실패 누적 기준이라 이메일 존재 여부를 드러내지 않는다.
+    if limiter is not None:
+        wait = limiter.retry_after(ip, email_norm)
+        if wait > 0:
+            audit.record(db, _email_hash(body.email), "auth.login.ratelimited", "session", detail={"ip": ip})
+            db.commit()
+            raise HTTPException(429, "로그인 시도가 너무 많다. 잠시 후 다시 시도하라",
+                                headers={"Retry-After": str(wait)})
+    user = db.scalar(select(User).where(User.email_normalized == email_norm))
     # 사용자 열거 방지: 없는 사용자에도 더미 scrypt 로 시간을 맞추고 동일 응답.
     ok = False
     if user is not None and user.password_hash:
@@ -50,11 +62,15 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     else:
         pw.dummy_verify()
     if not ok or user is None:
-        audit.record(db, _email_hash(body.email), "auth.login.fail", "session", detail={"ip": _client_ip(request)})
+        if limiter is not None:
+            limiter.record_failure(ip, email_norm)
+        audit.record(db, _email_hash(body.email), "auth.login.fail", "session", detail={"ip": ip})
         db.commit()
         raise HTTPException(401, "이메일 또는 비밀번호가 올바르지 않다")
+    if limiter is not None:
+        limiter.reset(ip, email_norm)
     token = sess.issue_session(db, user, settings.session_ttl_seconds)
-    audit.record(db, user.subject, "auth.login.ok", "session", detail={"ip": _client_ip(request)})
+    audit.record(db, user.subject, "auth.login.ok", "session", detail={"ip": ip})
     db.commit()
     resp = JSONResponse({"subject": user.subject, "email": user.email, "platform_admin": bool(user.platform_admin)},
                         headers={"Cache-Control": "no-store"})

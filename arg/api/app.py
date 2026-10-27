@@ -15,6 +15,7 @@ from ..db import session as dbs
 from ..executor import Executor, NoopExecutor
 from .auth import AuthBackend, ChainAuthBackend, DbTokenBackend, TokenFileBackend
 from .auth_routes import router as auth_router
+from .ratelimit import LoginRateLimiter
 from .routes import router
 from .settings import Settings
 from .telemetry import Telemetry, TelemetryMiddleware, setup_logging, tracer_provider_from_env
@@ -41,6 +42,8 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
     app.state.executor = executor or _executor(settings.executor)
     app.state.model_gateway = model_gateway if model_gateway is not None else mg.HttpModelGateway()
     app.state.trace_store = trace_store if trace_store is not None else ts.from_env()
+    # 로그인 brute-force 보호(#126): in-process 슬라이딩 윈도우. 단일 노드 전제, 외부 의존 없음.
+    app.state.login_limiter = LoginRateLimiter(settings.login_max_failures, settings.login_window_seconds)
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST"],
                            allow_headers=["Authorization", "Content-Type"], allow_credentials=False)

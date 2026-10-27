@@ -17,6 +17,8 @@ class Settings:
     executor: str = "noop"                  # ARG_EXECUTOR: noop | local | k8s
     run_timeout_seconds: int = 3600         # ARG_RUN_TIMEOUT_SECONDS: running 이 이 시간을 넘으면 timed_out
     prometheus_url: str = ""                # ARG_PROMETHEUS_URL: 관측 프록시(#96)가 질의할 Prometheus(비면 관측 비활성)
+    login_max_failures: int = 10            # ARG_LOGIN_MAX_FAILURES: 윈도우 내 허용 로그인 실패 횟수(0이면 제한 비활성)
+    login_window_seconds: int = 300         # ARG_LOGIN_WINDOW_SECONDS: 로그인 실패 카운트 윈도우(기본 5분)
 
     @staticmethod
     def from_env() -> "Settings":
@@ -32,4 +34,6 @@ class Settings:
             executor=os.environ.get("ARG_EXECUTOR", "noop"),
             run_timeout_seconds=int(os.environ.get("ARG_RUN_TIMEOUT_SECONDS", "3600")),
             prometheus_url=os.environ.get("ARG_PROMETHEUS_URL", "").rstrip("/"),
+            login_max_failures=int(os.environ.get("ARG_LOGIN_MAX_FAILURES", "10")),
+            login_window_seconds=int(os.environ.get("ARG_LOGIN_WINDOW_SECONDS", "300")),
         )
