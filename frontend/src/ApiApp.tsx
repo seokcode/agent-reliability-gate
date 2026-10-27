@@ -88,19 +88,102 @@ export function TokenHelp() {
   )
 }
 
-// 프로젝트가 하나도 없을 때의 안내(#20). 이 화면은 리뷰·승인 콘솔이라 프로젝트를 만들지 않는다는 점과 만드는 방법을 알려 준다.
+// ARG 소개 + 흐름 그림(#102). 로그인 화면과 빈 상태에서 공통으로 쓴다.
+// 핵심 오해 해소: 웹은 "리뷰·승인 콘솔"이지 프로젝트/실행을 만들거나 GitHub 레포를 연결하는 곳이 아니다.
+// 데이터는 CI(GitHub Actions)가 평가를 돌려 API 로 업로드하면 들어온다.
+const FLOW_STEPS: [string, string][] = [
+  ['CI 평가', 'GitHub Actions 가 base·head 를 같은 데이터셋으로 평가'],
+  ['API 업로드', '평가 결과 JSON 을 ARG API 에 올림'],
+  ['웹 비교·승인', '이 콘솔에서 품질 변화를 비교하고 승인'],
+  ['PR 게이트', 'PR 에 점수 코멘트와 commit status 로 릴리스를 막거나 통과'],
+]
+
+export function OnboardingGuide() {
+  return (
+    <section className="help onboarding" aria-labelledby="about-arg-h">
+      <h2 id="about-arg-h">ARG 란?</h2>
+      <p>
+        ARG(Agent Reliability Gate)는 <strong>AI 모델·프롬프트를 바꿀 때 품질 회귀가 없을 때만 릴리스되도록 막는 게이트</strong>입니다.
+        코드 CI 가 테스트로 머지를 막듯, ARG 는 AI 품질 회귀로 릴리스를 막습니다. 이 웹 화면은 결과를 읽고 승인하는{' '}
+        <strong>리뷰·승인 콘솔</strong>이며, 프로젝트·데이터셋·실행을 여기서 만들거나 GitHub 레포를 연결하지는 않습니다.
+        데이터는 아래 흐름처럼 CI 와 API 를 통해 들어옵니다.
+      </p>
+      <FlowDiagram />
+    </section>
+  )
+}
+
+// 의존성 없는 SVG 흐름도: 네 단계를 화살표로 잇는다. 텍스트 대체는 aria-label 로 제공한다.
+export function FlowDiagram() {
+  const W = 760, H = 120, bw = 160, bh = 56, gap = (W - bw * FLOW_STEPS.length) / (FLOW_STEPS.length - 1)
+  const label = FLOW_STEPS.map(([t]) => t).join(' → ')
+  return (
+    <svg className="flow" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`데이터 흐름: ${label}`}>
+      <defs>
+        <marker id="flow-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="currentColor" />
+        </marker>
+      </defs>
+      {FLOW_STEPS.map(([title, desc], i) => {
+        const x = i * (bw + gap)
+        return (
+          <g key={title}>
+            <rect x={x} y={20} width={bw} height={bh} rx={10} className="flow-box" />
+            <text x={x + bw / 2} y={42} textAnchor="middle" className="flow-title">{title}</text>
+            <text x={x + bw / 2} y={92} textAnchor="middle" className="flow-desc">
+              {desc.length > 22 ? desc.slice(0, 21) + '…' : desc}
+            </text>
+            {i < FLOW_STEPS.length - 1 && (
+              <line x1={x + bw + 2} y1={48} x2={x + bw + gap - 2} y2={48} className="flow-line" markerEnd="url(#flow-arrow)" />
+            )}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+// 빈 프로젝트일 때 "데이터는 이렇게 들어옵니다" 안내(#102): CI 코멘트, API 업로드, 데모 시드.
+export function DataIntakeHelp() {
+  return (
+    <section className="help" aria-labelledby="intake-h">
+      <h2 id="intake-h">데이터는 이렇게 들어옵니다</h2>
+      <ul className="plain">
+        <li>
+          <strong>CI 평가·코멘트</strong>: GitHub Actions 워크플로(<code>.github/workflows/arg.yml</code>)가 평가 결과를 비교해
+          PR 에 점수 코멘트와 <code>arg/gate</code> commit status 를 남깁니다. 승인 전에는 <code>not_ready</code> 로 표시됩니다.
+        </li>
+        <li>
+          <strong>API 업로드</strong>: 평가 실행은 <code>POST /v1/projects/&#123;slug&#125;/runs</code>, 결과 비교는{' '}
+          <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 올립니다. API 문서는 서버의 <code>/docs</code>.
+        </li>
+        <li>
+          <strong>데모로 한 바퀴 보기</strong>: <code>python scripts/demo_seed.py</code> 는 실행 중인 ARG API 에 실제 평가 fixture 를 올려
+          실행 → 비교 → 결정 → 승인 → 사람 검토까지 진짜 레코드를 만듭니다. 그다음 이 콘솔에서 비교·결정을 읽을 수 있습니다.
+        </li>
+      </ul>
+      <p className="note">전체 순서와 예시는 저장소의 <code>docs/getting-started.md</code> 를 보세요.</p>
+    </section>
+  )
+}
+
+// 프로젝트가 하나도 없을 때의 안내(#20, #102). 이 화면은 리뷰·승인 콘솔이라 프로젝트를 만들지 않는다는 점과 데이터가 들어오는 방법을 알려 준다.
 export function NoProjectsHelp({ role }: { role?: string }) {
   return (
-    <section className="help" aria-labelledby="no-projects-h">
-      <h2 id="no-projects-h">접근할 수 있는 프로젝트가 없습니다</h2>
-      <p>이 화면은 <strong>리뷰·승인 콘솔</strong>이며 프로젝트·데이터셋·정책·실행은 여기서 만들지 않습니다(생성 화면은 아직 없습니다). 처음 설치한 직후에는 비어 있는 것이 정상입니다.</p>
-      <ul className="plain">
-        <li><strong>프로젝트 만들기</strong>: 플랫폼 관리자 토큰으로 <code>POST /v1/projects</code> (본문 <code>{'{'}"slug": "my-project", "name": "내 프로젝트"{'}'}</code>). API 문서는 서버의 <code>/docs</code>.</li>
-        <li><strong>멤버 추가</strong>: <code>POST /v1/projects/&#123;slug&#125;/members</code> 로 이 토큰의 사용자(subject)를 역할과 함께 등록해야 목록에 나타납니다.</li>
-        <li>그다음 데이터셋 → 정책 → 실행 순서입니다. 전체 순서와 예시는 <code>docs/getting-started.md</code>.</li>
-      </ul>
-      {role === 'viewer' && <p className="note">현재 토큰은 읽기 전용(viewer)입니다.</p>}
-    </section>
+    <>
+      <OnboardingGuide />
+      <section className="help" aria-labelledby="no-projects-h">
+        <h2 id="no-projects-h">접근할 수 있는 프로젝트가 없습니다</h2>
+        <p>이 화면은 <strong>리뷰·승인 콘솔</strong>이며 프로젝트·데이터셋·정책·실행은 여기서 만들지 않습니다(생성 화면은 아직 없습니다). 처음 설치한 직후에는 비어 있는 것이 정상입니다.</p>
+        <ul className="plain">
+          <li><strong>프로젝트 만들기</strong>: 플랫폼 관리자 토큰으로 <code>POST /v1/projects</code> (본문 <code>{'{'}"slug": "my-project", "name": "내 프로젝트"{'}'}</code>). API 문서는 서버의 <code>/docs</code>.</li>
+          <li><strong>멤버 추가</strong>: <code>POST /v1/projects/&#123;slug&#125;/members</code> 로 이 토큰의 사용자(subject)를 역할과 함께 등록해야 목록에 나타납니다.</li>
+          <li>그다음 데이터셋 → 정책 → 실행 순서입니다. 전체 순서와 예시는 <code>docs/getting-started.md</code>.</li>
+        </ul>
+        {role === 'viewer' && <p className="note">현재 토큰은 읽기 전용(viewer)입니다.</p>}
+      </section>
+      <DataIntakeHelp />
+    </>
   )
 }
 

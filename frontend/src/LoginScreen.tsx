@@ -1,7 +1,7 @@
 // 콘솔 로그인 화면(#83): 이메일/비밀번호 세션 로그인 + API 토큰(기계·CI용) 보조 옵션.
 import { useId, useState, type FormEvent } from 'react'
 import { authLogin, setToken } from './api'
-import { TokenHelp } from './ApiApp'
+import { OnboardingGuide, TokenHelp } from './ApiApp'
 import './index.css'
 
 export default function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
@@ -23,6 +23,7 @@ export default function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
     <div className="app">
       <header><div><h1>ARG · Agent Reliability Gate</h1><p className="muted">계정으로 로그인하세요.</p></div></header>
       <main id="main">
+        <OnboardingGuide />
         <form onSubmit={submit} aria-describedby={error ? `${id}-err` : undefined}>
           <p>
             <label htmlFor={`${id}-email`}>이메일</label>{' '}

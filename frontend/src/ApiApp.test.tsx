@@ -164,12 +164,32 @@ describe('빈 상태 안내(#20)', () => {
     expect(document.body.textContent).not.toMatch(/arg-[A-Za-z0-9_-]{20,}/)          // 토큰 값은 어디에도 쓰지 않는다
   })
 
+  it('로그인 화면이 ARG 소개와 흐름 그림을 함께 보여 준다(#102)', async () => {
+    setToken('')
+    render(<ApiApp />)
+    expect(await screen.findByRole('heading', { name: 'ARG 란?' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /데이터 흐름/ })).toBeInTheDocument()
+    expect(screen.getByText(/리뷰·승인 콘솔/)).toBeInTheDocument()                     // 웹에서 프로젝트를 만들지 않는다는 오해 해소
+    expect(screen.getByRole('button', { name: '로그인' })).toBeInTheDocument()         // 안내가 로그인 폼을 가리지 않는다
+  })
+
   it('프로젝트가 하나도 없으면 만드는 방법을 알려 주고 이 화면이 콘솔임을 밝힌다', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (url.endsWith('/v1/projects') ? [] : url.endsWith('/v1/keys') ? [] : {}) })))
     render(<ApiApp />)
     await waitFor(() => expect(screen.getByRole('heading', { name: '접근할 수 있는 프로젝트가 없습니다' })).toBeInTheDocument())
-    expect(screen.getByText(/리뷰·승인 콘솔/)).toBeInTheDocument()
+    expect(screen.getAllByText(/리뷰·승인 콘솔/).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/POST \/v1\/projects/).length).toBeGreaterThan(0)
+  })
+
+  it('빈 프로젝트 상태에서 ARG 소개·흐름 그림과 데이터 유입 안내(CI·API·demo_seed)를 보여 준다(#102)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (url.endsWith('/v1/projects') ? [] : url.endsWith('/v1/keys') ? [] : {}) })))
+    render(<ApiApp />)
+    await screen.findByRole('heading', { name: 'ARG 란?' })
+    expect(screen.getByRole('img', { name: /데이터 흐름/ })).toBeInTheDocument()   // CI 평가 → API 업로드 → 웹 비교·승인 → PR 게이트
+    expect(screen.getByRole('heading', { name: '데이터는 이렇게 들어옵니다' })).toBeInTheDocument()
+    expect(screen.getByText(/arg\.yml/)).toBeInTheDocument()                        // CI 코멘트
+    expect(screen.getByText(/scripts\/demo_seed\.py/)).toBeInTheDocument()          // 데모 시드 링크
+    expect(screen.getAllByText(/POST \/v1\/projects\/\{slug\}\/runs/).length).toBeGreaterThan(0)  // API 업로드
   })
 
   it('API 오류일 때는 빈 상태 안내 대신 오류를 보여 준다', async () => {
