@@ -542,7 +542,7 @@ function Observability() {
               {cat.data.ranges.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </label>
-          <div className="runs" aria-label="패널">
+          <div className="panel-grid" aria-label="패널">
             {cat.data.panels.map((p) => <PanelView key={p.id} id={p.id} range={range} />)}
           </div>
         </>
@@ -555,8 +555,8 @@ function PanelView({ id, range }: { id: string; range: string }) {
   const panel = useAsync<PanelData>(() => api.obsPanel(id, range), [id, range])
   const d = panel.data
   return (
-    <div className="card" style={{ minWidth: '18rem' }}>
-      <h3 style={{ fontSize: '0.95rem', margin: '0 0 0.25rem' }}>{d?.title ?? id}</h3>
+    <div className="card">
+      <h3>{d?.title ?? id}</h3>
       <Err msg={panel.error} />
       {d && <Sparklines series={d.series} unit={d.unit} />}
       {d && d.series.length === 0 && <p className="muted">데이터가 아직 없습니다.</p>}
@@ -602,10 +602,12 @@ function Sparklines({ series, unit }: { series: PanelData['series']; unit: strin
           <path key={s.label} d={line(s.points)} fill="none" stroke={colors[i % colors.length]} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
         ))}
       </svg>
-      <div className="muted" style={{ fontSize: '0.75rem' }}>
-        최대 {fmt(max)} · {clean.slice(0, 5).map((s, i) => (
-          <span key={s.label} style={{ marginRight: '0.5rem', whiteSpace: 'nowrap' }}>
-            <span style={{ color: colors[i % colors.length] }}>●</span> {s.label}
+      <div className="panel-max">최대 {fmt(max)}</div>
+      <div className="panel-legend">
+        {clean.slice(0, 6).map((s, i) => (
+          <span key={s.label} className="lg" title={s.label}>
+            <span className="dot-sw" style={{ background: colors[i % colors.length] }} aria-hidden="true" />
+            <span className="lbl">{s.label}</span>
           </span>
         ))}
       </div>
