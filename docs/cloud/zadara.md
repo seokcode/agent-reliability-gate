@@ -215,7 +215,7 @@ python3 scripts/e2e.py --api http://127.0.0.1:18000   # 33/33 통과 기대(결�
 
 ARG 웹을 브라우저로 쓰려면 Ingress를 켠다. 웹(`/`)과 API(`/v1`,`/docs`)가 **단일 host로 same-origin** 서빙되어 CORS가 필요 없다.
 
-- **web 이미지의 `VITE_ARG_API_URL`을 접속 host와 같게** 빌드한다. 빈 값이면 데모 모드라 API를 호출하지 않는다.
+- **web 이미지의 `VITE_ARG_API_URL`을 접속 host와 같게** 빌드한다. 빈 값이면 same-origin 상대경로(`/v1`,`/auth`)로 호출한다(Traefik 단일 host 서빙이면 빈 값으로 충분).
   ```sh
   docker buildx build --platform linux/amd64 -f deploy/docker/Dockerfile.web \
     --build-arg VITE_ARG_API_URL=http://<EIP>.nip.io -t arg-web:zadara --load .
@@ -231,8 +231,9 @@ ARG 웹을 브라우저로 쓰려면 Ingress를 켠다. 웹(`/`)과 API(`/v1`,`/
   ```
   AuthorizeSecurityGroupIngress GroupId=<k3s SG> IpProtocol=tcp FromPort=80 ToPort=80 CidrIp=<내 IP>/32
   ```
-- 접속: `http://<EIP>.nip.io`. 웹의 "API 토큰" 입력창에 admin 토큰(platform_admin)을 넣어 로그인(OIDC 미구현). 토큰은 `.env`나 운영자 로컬에만 둔다.
-- 검증: `python3 scripts/e2e.py --api http://<EIP>.nip.io` → 20/20.
+- 접속: `http://<EIP>.nip.io`. **사람은 자체 세션 로그인**(이메일/비밀번호, #83) — `arg user create-admin` 으로 관리자를 만든 뒤 웹에서 로그인한다. CI·머신은 API 키(Bearer). OIDC 는 후속.
+  - ⚠ HTTP(비 TLS nip.io) 데모에서는 세션 쿠키의 `Secure`/`__Host-` 가 브라우저에 저장되지 않으므로 **`--set api.insecureCookies=true --set api.publicOrigin=http://<EIP>.nip.io`** 를 준다(데모 전용; 실 TLS 도입 시 둘 다 해제). ingress 는 `/auth` 도 API 로 라우팅한다(세션 로그인 경로).
+- 검증: `python3 scripts/e2e.py --api http://<EIP>.nip.io` → 33/33(결정 흐름 + 검토 큐). 관측은 로그인 후 '관측' 탭에서 확인.
 
 > ⚠️ `nip.io`는 외부 공개 DNS다. 민감 환경은 실 DNS/사내 DNS를 쓰고, IP 변경 시 SG와 host를 갱신한다.
 

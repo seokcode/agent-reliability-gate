@@ -21,6 +21,8 @@ image:
   eval: { repository: arg-eval-runner, tag: zadara }
 api:
   executor: k8s
+  insecureCookies: true   # ⚠ 데모 전용: nip.io HTTP(비 TLS) 접속이라 세션 쿠키의 Secure/__Host- 를 해제한다. 실 TLS 도입 시 false.
+  # publicOrigin 은 설치 시 --set api.publicOrigin=http://<host> 로 주입(접속 host 와 같아야 쿠키 CSRF 통과).
 networkPolicy:
   enabled: false   # 1단계: 앱 기동 검증 후 2단계에서 켠다(아래 주석 참고)
   dbNamespace: arg-data
