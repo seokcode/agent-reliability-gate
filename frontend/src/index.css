@@ -5,6 +5,9 @@
   --muted: #5b667a;
   --border: #dde2ee;
   --brand: #182238;
+  /* Brand accent (mint): 'gate pass' metaphor — distinct from status color --good */
+  --accent: #2fa98a;
+  --accent-bg: #e2f6f0;
   --good: #0f7b5f;
   --good-bg: #dff5ec;
   --bad: #b3261e;
@@ -21,6 +24,9 @@
     --muted: #9aa6bd;
     --border: #2a3550;
     --brand: #0b111d;
+    /* Brand accent (mint), dark variant */
+    --accent: #40c4a0;
+    --accent-bg: #123a30;
     --good: #5fd4aa;
     --good-bg: #123a30;
     --bad: #ff8a80;
