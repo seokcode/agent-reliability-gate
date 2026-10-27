@@ -119,6 +119,7 @@ serviceMonitor:
 observability:
   prometheus:
     enabled: false
+    externalUrl: ""               # 기존(외부) Prometheus 를 쓰려면 그 주소(예: http://prometheus.monitoring.svc:9090). 설정 시 번들 대신 이 주소를 웹 관측 탭이 질의한다
     image: { repository: prom/prometheus, tag: "v3.1.0" }
     scrapeInterval: 30s
     retentionTime: 3d
