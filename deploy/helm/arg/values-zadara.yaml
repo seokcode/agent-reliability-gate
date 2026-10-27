@@ -7,6 +7,9 @@
 #   digest 고정 대신 allowTag=true + tag 로 쓴다. 레지스트리 pull 은 하지 않는다(pullPolicy=IfNotPresent).
 localPostgres:
   enabled: true
+  persistence:
+    size: 5Gi
+    storageClass: local-path
 image:
   allowTag: true
   pullPolicy: IfNotPresent
