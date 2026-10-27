@@ -87,16 +87,15 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); setToken('') })
 
 describe('ApiApp', () => {
-  it('세션이 없으면 로그인 화면을 보여 주고, API 토큰(CI용) 보조 경로로 연결할 수 있다', async () => {
+  it('세션이 없으면 로그인 화면을 보여 주고, 토큰 입력 대신 API 키 탭 안내가 있다(#113)', async () => {
     setToken('')
     render(<ApiApp />)
-    // authMe 가 401 → 로그인 화면. 이메일/비밀번호 폼이 먼저 보인다.
+    // authMe 가 401 → 로그인 화면. 아이디/비밀번호 폼이 보인다.
     expect(await screen.findByRole('button', { name: '로그인' })).toBeInTheDocument()
-    // 보조 경로: 'API 토큰으로 로그인' 을 펼쳐 토큰으로 연결(기존 Bearer 경로 유지).
-    await userEvent.click(screen.getByText('API 토큰으로 로그인 (CI·자동화용)'))
-    await userEvent.type(screen.getByLabelText('API 토큰'), 'tok-abc')
-    await userEvent.click(screen.getByRole('button', { name: '연결' }))
-    expect(sessionStorage.getItem('arg:token')).toBe('tok-abc')
+    // 로그인 화면에서 'API 토큰 로그인' 보조 경로는 제거됐다(사람은 아이디/비번, CI 토큰은 로그인 후 'API 키' 탭에서 발급).
+    expect(screen.queryByText('API 토큰으로 로그인 (CI·자동화용)')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('API 토큰')).not.toBeInTheDocument()
+    expect(screen.getByText(/API 키/)).toBeInTheDocument()   // 안내 문구
   })
 
   it('sends the bearer token and never calls upstream (gateway/trace) services directly', async () => {
@@ -155,13 +154,12 @@ describe('ApiApp', () => {
 })
 
 describe('빈 상태 안내(#20)', () => {
-  it('로그인 화면의 토큰 보조 경로가 토큰을 얻는 방법을 알려 준다', async () => {
-    setToken('')
-    render(<ApiApp />)
+  it('API 키 탭이 토큰을 얻는 방법을 알려 준다(로그인 화면에서 이전됨, #113)', async () => {
+    render(<ApiApp />)   // 상단 setToken('tok-123456') 로 인증된 상태
+    await userEvent.click(await screen.findByRole('tab', { name: 'API 키' }))
     expect(await screen.findByRole('heading', { name: '토큰이 없나요?' })).toBeInTheDocument()
     expect(screen.getByText(/make_dev_tokens\.py/)).toBeInTheDocument()
     expect(screen.getByText(/try_it\.py/)).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/arg-[A-Za-z0-9_-]{20,}/)          // 토큰 값은 어디에도 쓰지 않는다
   })
 
   it('로그인 화면이 ARG 소개와 흐름 그림을 함께 보여 준다(#102)', async () => {

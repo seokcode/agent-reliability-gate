@@ -1,16 +1,17 @@
-// 콘솔 로그인 화면(#83): 이메일/비밀번호 세션 로그인 + API 토큰(기계·CI용) 보조 옵션.
+// 콘솔 로그인 화면(#83, #113): 아이디(또는 이메일)/비밀번호 세션 로그인.
+// API 토큰(CI·자동화용)은 사람이 웹에서 붙여넣는 흐름이 아니라, 로그인 후 'API 키' 탭에서 발급한다 — 로그인 화면에서 제거(#113).
 import { useId, useState, type FormEvent } from 'react'
-import { authLogin, setToken } from './api'
-import { OnboardingGuide, TokenHelp } from './ApiApp'
+import { authLogin } from './api'
+import { OnboardingGuide } from './ApiApp'
 import './index.css'
 
 export default function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
   const id = useId()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPw, setShowPw] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [token, setTok] = useState('')
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -20,40 +21,51 @@ export default function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
   }
 
   return (
-    <div className="app">
-      <header><div><h1>ARG · Agent Reliability Gate</h1><p className="muted">계정으로 로그인하세요.</p></div></header>
-      <main id="main">
-        <OnboardingGuide />
-        <div className="auth">
-          <form className="auth-card" onSubmit={submit} aria-describedby={error ? `${id}-err` : undefined}>
-            <div className="field">
-              <label htmlFor={`${id}-email`}>이메일</label>
-              <input id={`${id}-email`} type="email" autoComplete="username" placeholder="you@example.com" required value={email} onChange={(e) => setEmail(e.target.value)} />
+    <div className="login-page">
+      <div className="login-grid">
+        <section className="login-intro" aria-labelledby="brand-h">
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true">ARG</span>
+            <div>
+              <h1 id="brand-h">Agent Reliability Gate</h1>
+              <p className="muted">AI 모델·프롬프트 변경을 품질 회귀 없이 릴리스하도록 막는 게이트</p>
             </div>
-            <div className="field">
-              <label htmlFor={`${id}-pw`}>비밀번호</label>
-              <input id={`${id}-pw`} type="password" autoComplete="current-password" placeholder="••••••••" required value={password} onChange={(e) => setPassword(e.target.value)} />
-            </div>
-            {error && <p id={`${id}-err`} role="alert" className="error">{error}</p>}
-            <button type="submit" className="btn-primary" disabled={busy || !email || !password}>{busy ? '로그인 중…' : '로그인'}</button>
-          </form>
+          </div>
+          <OnboardingGuide />
+        </section>
 
-          <details className="auth-alt">
-            <summary>API 토큰으로 로그인 (CI·자동화용)</summary>
-            <div className="auth-alt-body">
-              <p className="muted" style={{ marginTop: 0 }}>사람 로그인이 아니라 CI/자동화가 쓰는 키입니다. 로그인 후 설정에서 발급할 수 있습니다.</p>
-              <form onSubmit={(e) => { e.preventDefault(); setToken(token); onAuthed() }}>
-                <div className="field">
-                  <label htmlFor={`${id}-tok`}>API 토큰</label>
-                  <input id={`${id}-tok`} type="password" autoComplete="off" placeholder="arg_..." value={token} onChange={(e) => setTok(e.target.value)} />
+        <section className="login-panel" aria-labelledby="login-h">
+          <div className="auth-card">
+            <h2 id="login-h">로그인</h2>
+            <p className="muted auth-sub">계정으로 로그인하세요.</p>
+            <form onSubmit={submit} aria-describedby={error ? `${id}-err` : undefined}>
+              <div className="field">
+                <label htmlFor={`${id}-email`}>아이디 또는 이메일</label>
+                <input id={`${id}-email`} type="text" autoComplete="username" autoFocus placeholder="admin"
+                       required value={email} onChange={(e) => setEmail(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor={`${id}-pw`}>비밀번호</label>
+                <div className="input-affix">
+                  <input id={`${id}-pw`} type={showPw ? 'text' : 'password'} autoComplete="current-password"
+                         placeholder="••••••••" required value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <button type="button" className="affix-btn" aria-pressed={showPw}
+                          aria-label={showPw ? '비밀번호 숨기기' : '비밀번호 표시'} onClick={() => setShowPw((v) => !v)}>
+                    {showPw ? '숨기기' : '표시'}
+                  </button>
                 </div>
-                <button type="submit" className="btn-primary" disabled={!token}>연결</button>
-              </form>
-              <TokenHelp />
-            </div>
-          </details>
-        </div>
-      </main>
+              </div>
+              {error && <p id={`${id}-err`} role="alert" className="error">{error}</p>}
+              <button type="submit" className="btn-primary btn-block" disabled={busy || !email || !password}>
+                {busy ? '로그인 중…' : '로그인'}
+              </button>
+            </form>
+            <p className="note auth-hint">
+              CI·자동화용 API 토큰은 로그인 후 <strong>API 키</strong> 탭에서 발급합니다.
+            </p>
+          </div>
+        </section>
+      </div>
     </div>
   )
 }
