@@ -1,7 +1,7 @@
 // API 모드 화면: 프로젝트 선택 → 비교 목록·결정(release decision) 배지 → 데이터셋·정책 승인 → 실행 상태 → 사람 검토 큐.
 // 지표 표와 케이스 표는 정적 데모 화면(App.tsx)의 컴포넌트를 그대로 쓴다.
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, getToken, setToken, authMe, authLogout, type ComparisonRow, type DatasetRow, type Decision, type DecisionRow, type PolicyRow, type Project, type QueueRow, type QueueItemRow, type RunRow, type ScoreConfigRow } from './api'
+import { ApiError, api, getToken, setToken, authMe, authLogout, type ComparisonRow, type DatasetRow, type Decision, type DecisionRow, type PolicyRow, type Project, type QueueRow, type QueueItemRow, type RunRow, type ScoreConfigRow, type PanelCatalog, type PanelData } from './api'
 import { CasesTable, MetricsTable } from './App'
 import LoginScreen from './LoginScreen'
 import ApiKeysScreen from './ApiKeysScreen'
@@ -438,8 +438,86 @@ export function Dashboard({ slug }: { slug: string }) {
   )
 }
 
-type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review' | 'keys'
-const TABS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토'], ['keys', 'API 키']]
+// 관측(#96): Grafana 역할을 웹이 흡수한다. ARG API 프록시(/v1/observability/*)로 고정 패널을 받아 SVG 로 그린다.
+// Prometheus 를 직접 보지 않는다(프록시가 인증·경계를 담당). Prometheus 미구성이면 안내만 보여 준다.
+function Observability() {
+  const cat = useAsync<PanelCatalog>(() => api.obsPanels(), [])
+  const [range, setRange] = useState('1h')
+  useEffect(() => { if (cat.data?.default_range) setRange(cat.data.default_range) }, [cat.data])
+  return (
+    <section aria-labelledby="obs-h">
+      <h2 id="obs-h">관측</h2>
+      <p className="note">ARG API가 내보내는 지표를 Prometheus가 수집하고, 이 화면이 질의해 보여 줍니다(Grafana 없이). 서버 요청률·지연·에러율과 게이트 도메인 지표입니다.</p>
+      <Err msg={cat.error} />
+      {cat.data && !cat.data.configured && (
+        <p className="muted">관측이 구성되지 않았습니다(배포에서 <code>observability.prometheus.enabled=true</code>로 켜세요).</p>
+      )}
+      {cat.data?.configured && (
+        <>
+          <label>기간{' '}
+            <select aria-label="기간" value={range} onChange={(e) => setRange(e.target.value)}>
+              {cat.data.ranges.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </label>
+          <div className="runs" aria-label="패널">
+            {cat.data.panels.map((p) => <PanelView key={p.id} id={p.id} range={range} />)}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+function PanelView({ id, range }: { id: string; range: string }) {
+  const panel = useAsync<PanelData>(() => api.obsPanel(id, range), [id, range])
+  const d = panel.data
+  return (
+    <div className="card" style={{ minWidth: '18rem' }}>
+      <h3 style={{ fontSize: '0.95rem', margin: '0 0 0.25rem' }}>{d?.title ?? id}</h3>
+      <Err msg={panel.error} />
+      {d && <Sparklines series={d.series} unit={d.unit} />}
+      {d && d.series.length === 0 && <p className="muted">데이터가 아직 없습니다.</p>}
+    </div>
+  )
+}
+
+// 의존성 없는 최소 SVG 라인차트. 여러 시리즈를 겹쳐 그리고 범례를 단다.
+function Sparklines({ series, unit }: { series: PanelData['series']; unit: string }) {
+  const W = 260, H = 70, PAD = 4
+  const all = series.flatMap((s) => s.points.map(([, v]) => Number(v))).filter((n) => !Number.isNaN(n))
+  if (all.length === 0) return <p className="muted">데이터 없음</p>
+  const max = Math.max(...all, unit === 'ratio' ? 1 : 0), min = Math.min(...all, 0)
+  const span = max - min || 1
+  const colors = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed']
+  const line = (pts: [number, string | number][]) => {
+    const xs = pts.map(([t]) => t), tmin = Math.min(...xs), tmax = Math.max(...xs), trange = tmax - tmin || 1
+    return pts.map(([t, v], i) => {
+      const x = PAD + ((t - tmin) / trange) * (W - 2 * PAD)
+      const y = H - PAD - ((Number(v) - min) / span) * (H - 2 * PAD)
+      return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
+    }).join(' ')
+  }
+  const fmt = (n: number) => unit === 'ratio' ? `${(n * 100).toFixed(1)}%` : unit === 's' ? `${n.toFixed(3)}s` : unit === 'rps' ? `${n.toFixed(2)}/s` : `${n}`
+  return (
+    <>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={`최근 추이, 최대 ${fmt(max)}`}>
+        {series.map((s, i) => s.points.length > 0 && (
+          <path key={s.label} d={line(s.points)} fill="none" stroke={colors[i % colors.length]} strokeWidth="1.5" />
+        ))}
+      </svg>
+      <div className="muted" style={{ fontSize: '0.75rem' }}>
+        최대 {fmt(max)} · {series.slice(0, 5).map((s, i) => (
+          <span key={s.label} style={{ marginRight: '0.5rem' }}>
+            <span style={{ color: colors[i % colors.length] }}>●</span> {s.label}
+          </span>
+        ))}
+      </div>
+    </>
+  )
+}
+
+type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review' | 'observability' | 'keys'
+const TABS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토'], ['observability', '관측'], ['keys', 'API 키']]
 
 export default function ApiApp() {
   // 인증 상태: 토큰(CI용)이 있으면 즉시 'in', 없으면 세션 쿠키를 확인한다.
@@ -510,6 +588,7 @@ export default function ApiApp() {
             {tab === 'runs' && <Runs slug={slug} role={role} onChange={cmps.reload} />}
             {tab === 'approvals' && <Approvals slug={slug} role={role} />}
             {tab === 'review' && <Review slug={slug} />}
+            {tab === 'observability' && <Observability />}
             {tab === 'keys' && <ApiKeysScreen />}
           </Tabs>
         </>

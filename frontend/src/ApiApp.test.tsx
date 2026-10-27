@@ -37,6 +37,9 @@ function route(method: string, path: string) {
     return { ...d, exit_code: 1, approved: {} }
   }
   if (path === '/v1/projects/p1/datasets/ds1/approve' && method === 'POST') { approved = true; return { id: 'ds1' } }
+  // 관측(#96)
+  if (path === '/v1/observability/panels' && method === 'GET') return { configured: true, panels: [{ id: 'request_rate', title: '요청률(경로별)', unit: 'rps' }], ranges: ['15m', '1h'], default_range: '1h' }
+  if (path.startsWith('/v1/observability/panels/request_rate')) return { panel: 'request_rate', title: '요청률(경로별)', unit: 'rps', range: '1h', step: 30, series: [{ label: '/v1/projects', points: [[1000, '0.5'], [1030, '0.8']] }] }
   // 사람 검토 큐(#56) / 점수 척도(#55)
   if (path === '/v1/projects/p1/score-configs' && method === 'GET') return []
   if (path === '/v1/projects/p1/runs') return [{ id: 'run1', ref: 'head', model: 'm', prompt_id: 'p', status: 'succeeded', error: null, started_at: null, finished_at: null }]
@@ -127,19 +130,23 @@ describe('ApiApp', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('인증이 필요하다'))
   })
 
+  it('관측 탭이 패널을 Prometheus 프록시에서 받아 그린다(#96)', async () => {
+    render(<ApiApp />)
+    await userEvent.click(await screen.findByRole('tab', { name: '관측' }))
+    expect(await screen.findByRole('heading', { name: '요청률(경로별)' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: /최근 추이/ })).toBeInTheDocument())
+    expect(calls.some((c) => c.url.startsWith('/v1/observability/panels/request_rate'))).toBe(true)
+  })
+
   it('사람 검토 탭에서 큐를 만들고 실행 후보를 채운 뒤 케이스를 잡아 완료한다(#56)', async () => {
     render(<ApiApp />)
     await userEvent.click(await screen.findByRole('tab', { name: '사람 검토' }))
-    // 큐 생성
     await userEvent.type(screen.getByLabelText('새 큐 이름'), '회귀 검토')
     await userEvent.click(screen.getByRole('button', { name: '큐 만들기' }))
-    // 생성된 큐 선택
     await waitFor(() => expect(screen.getByLabelText('검토 큐')).toHaveTextContent('회귀 검토'))
     await userEvent.selectOptions(screen.getByLabelText('검토 큐'), 'q1')
-    // 실행 후보로 채우기
     await userEvent.selectOptions(await screen.findByLabelText('후보를 가져올 실행'), 'run1')
     await userEvent.click(screen.getByRole('button', { name: '채우기' }))
-    // 아이템이 보이고 claim → 완료
     await userEvent.click(await screen.findByRole('button', { name: '잡기(claim)' }))
     await userEvent.click(await screen.findByRole('button', { name: '맞음' }))
     await waitFor(() => expect(screen.getByText('완료')).toBeInTheDocument())
@@ -243,7 +250,7 @@ describe('접근성·내비게이션(#31 첫 조각)', () => {
   it('탭이 WAI-ARIA 패턴을 따른다: tablist/tab/tabpanel 연결, 선택된 탭만 Tab 키 순서에 들어간다', async () => {
     render(<ApiApp />)
     const tabs = await screen.findAllByRole('tab')
-    expect(tabs.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토', 'API 키'])
+    expect(tabs.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토', '관측', 'API 키'])
     const selected = tabs.find((t) => t.getAttribute('aria-selected') === 'true')!
     expect(selected).toHaveTextContent('비교·결정')                                 // 기본 탭은 기존 동작 그대로
     expect(tabs.filter((t) => t.tabIndex === 0)).toEqual([selected])                  // roving tabindex
