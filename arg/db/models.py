@@ -242,6 +242,39 @@ class AnnotationQueueItem(Stamped, Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class Prompt(Stamped, Base):
+    """프롬프트 레지스트리(#57). 버전별 불변 스냅샷 — 한 번 만든 버전은 수정하지 않고 새 버전을 만든다.
+
+    벤치마킹(스키마만, 런타임 의존 없음): Langfuse Prompt. body 는 프롬프트 본문(작은 텍스트라 행에 저장 — 대용량
+    산출물은 artifact_uri 로 두는 모델 원칙의 의도된 예외, API 에서 길이 상한을 둔다). config 는 모델·온도 등 부가 설정.
+    'production'/'latest' 같은 라벨은 이 행에 두지 않고 PromptLabel 로 분리한다(진실 단일화·동시성 유일성).
+    """
+    __tablename__ = "prompts"
+    __table_args__ = (UniqueConstraint("project_id", "name", "version"),)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    version: Mapped[int] = mapped_column(Integer)                       # 같은 name 안에서 1,2,3…(생성 시 max+1)
+    body: Mapped[str] = mapped_column(Text)                             # 프롬프트 본문(불변)
+    config: Mapped[dict | None] = mapped_column(JsonType, nullable=True)   # {model, temperature, ...}
+    tags: Mapped[list | None] = mapped_column(JsonType, nullable=True)     # 자유 태그(유일성 없음)
+    created_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class PromptLabel(Stamped, Base):
+    """프롬프트 라벨(#57): (project, name, label) → 특정 버전. 'production' 은 한 name 당 하나만(UC 로 DB 강제).
+
+    라벨 이동(production 재지정)은 UPDATE 한 번이고 유일성은 DB 가 보장한다(앱 레벨 검증은 동시 요청에서 뚫린다).
+    'latest' 는 저장하지 않고 max(version) 으로 계산한다. 'production' 지정/이동은 배포 전환이라 approver 권한 + 사유.
+    """
+    __tablename__ = "prompt_labels"
+    __table_args__ = (UniqueConstraint("project_id", "name", "label"),)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))                      # Prompt.name(버전 묶음)을 가리킨다
+    label: Mapped[str] = mapped_column(String(60))                      # production, staging, ...
+    prompt_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("prompts.id", ondelete="CASCADE"), index=True)
+    moved_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
 class Dataset(Stamped, Base):
     """평가 데이터셋 메타데이터. 케이스 본문은 source_uri 쪽(Git/파일/object storage)에 있고 행에는 지문만 둔다."""
     __tablename__ = "datasets"
@@ -279,7 +312,9 @@ class EvaluationRun(Stamped, Base):
     policy_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("policies.id"), nullable=True)
     ref: Mapped[RunRef] = mapped_column(Enum(RunRef, name="run_ref"), default=RunRef.adhoc)
     model: Mapped[str] = mapped_column(String(120))
-    prompt_id: Mapped[str] = mapped_column(String(120))
+    prompt_id: Mapped[str] = mapped_column(String(120))                # 표시용 라벨(하위호환; 레지스트리 연결 시 name@vN)
+    prompt_version_id: Mapped[uuid.UUID | None] = mapped_column(        # 레지스트리 버전 스냅샷(#57, nullable 하위호환)
+        ForeignKey("prompts.id"), nullable=True)
     repeats: Mapped[int] = mapped_column(Integer, default=3)
     judge: Mapped[str | None] = mapped_column(String(120), nullable=True)
     status: Mapped[RunStatus] = mapped_column(Enum(RunStatus, name="run_status"), default=RunStatus.queued, index=True)
@@ -324,5 +359,5 @@ class AuditLog(Stamped, Base):
 
 
 EXPECTED_TABLES = {"projects", "workspaces", "members", "users", "sessions", "accounts", "api_keys",
-                   "score_configs", "annotation_queues", "annotation_queue_items", "datasets", "policies",
-                   "evaluation_runs", "comparisons", "release_decisions", "audit_log"}
+                   "score_configs", "annotation_queues", "annotation_queue_items", "prompts", "prompt_labels",
+                   "datasets", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log"}

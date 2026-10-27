@@ -10,6 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import compare as cp
@@ -17,16 +18,17 @@ from .. import policy as pol
 from .. import review as rv
 from . import observability as obs
 from ..db.models import (AnnotationQueue, AnnotationQueueItem, AnnotationStatus, AuditLog, Comparison, Dataset, Decision,
-                         EvaluationRun, Executor, Member, Policy, Project, ReleaseDecision, Role, RunRef, RunStatus,
-                         ScoreConfig, ScoreDataType)
+                         EvaluationRun, Executor, Member, Policy, Project, Prompt, PromptLabel, ReleaseDecision, Role,
+                         RunRef, RunStatus, ScoreConfig, ScoreDataType)
 from ..db.scores import validate_score
 from ..executor import RunRequest
 from . import audit
-from .auth import _ensure_aware
+from .auth import _ensure_aware, has_role
 from .deps import Ctx, get_db, get_principal, project_access
 from .results import slim
 from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, ComparisonIn, DatasetIn, DecisionIn, MemberIn, OverrideIn,
-                      PolicyIn, ProjectIn, QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn, RunResultIn, ScoreConfigIn)
+                      PolicyIn, ProjectIn, PromptIn, PromptLabelIn, QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn,
+                      RunResultIn, ScoreConfigIn)
 
 router = APIRouter(prefix="/v1")
 TERMINAL = {RunStatus.succeeded, RunStatus.failed, RunStatus.cancelled, RunStatus.timed_out}
@@ -556,6 +558,90 @@ def archive_score_config(config_id: str, ctx: Ctx = Depends(project_access(Role.
     audit.record(ctx.db, ctx.principal.subject, "score_config.archive", "score_config", c.id, ctx.project.id, {"name": c.name})
     ctx.db.commit()
     return score_config_out(c)
+
+
+# ----------------------------------------------------------------------------- 영속 검토 큐 (#56)
+LOCK_TTL = dt.timedelta(minutes=30)   # 잡은 뒤 이 시간 지나면 다른 사람이 다시 claim 가능(stale 락 해제)
+
+
+def _prompt_out(p: Prompt, labels: list[str] | None = None) -> dict:
+    return {"id": str(p.id), "name": p.name, "version": p.version, "body": p.body, "config": p.config,
+            "tags": p.tags or [], "labels": labels or [], "created_by": p.created_by, "created_at": _iso(p.created_at)}
+
+
+PROTECTED_LABEL = "production"   # 이 라벨 지정/이동은 approver + 사유(배포 전환). 그 밖은 evaluator.
+
+
+@router.get("/projects/{slug}/prompts", tags=["prompts"])
+def list_prompts(ctx: Ctx = Depends(project_access(Role.viewer))):
+    """프롬프트 버전 목록(최신 버전 우선). 각 버전에 붙은 라벨을 함께 보여 준다."""
+    rows = list(ctx.db.scalars(select(Prompt).where(Prompt.project_id == ctx.project.id)
+                               .order_by(Prompt.name, Prompt.version.desc())))
+    labels = ctx.db.scalars(select(PromptLabel).where(PromptLabel.project_id == ctx.project.id))
+    by_prompt: dict[uuid.UUID, list[str]] = {}
+    for lb in labels:
+        by_prompt.setdefault(lb.prompt_id, []).append(lb.label)
+    return [_prompt_out(p, sorted(by_prompt.get(p.id, []))) for p in rows]
+
+
+@router.post("/projects/{slug}/prompts", status_code=201, tags=["prompts"])
+def create_prompt(body: PromptIn, ctx: Ctx = Depends(project_access(Role.evaluator))):
+    """새 프롬프트 버전(불변). version 은 같은 name 의 max+1. 동시 생성 경쟁은 유니크 제약으로 막고 409 로 알린다."""
+    version = (ctx.db.scalar(select(func.max(Prompt.version)).where(
+        Prompt.project_id == ctx.project.id, Prompt.name == body.name)) or 0) + 1
+    p = Prompt(project_id=ctx.project.id, name=body.name, version=version, body=body.body,
+               config=body.config, tags=body.tags, created_by=ctx.principal.subject)
+    ctx.db.add(p)
+    try:
+        ctx.db.flush()
+    except IntegrityError:
+        ctx.db.rollback()
+        raise HTTPException(409, "같은 버전이 동시에 생성됐다. 다시 시도하라")
+    audit.record(ctx.db, ctx.principal.subject, "prompt.create", "prompt", p.id, ctx.project.id,
+                 {"name": p.name, "version": version})
+    ctx.db.commit()
+    return _prompt_out(p)
+
+
+@router.get("/projects/{slug}/prompts/{name}/labels", tags=["prompts"])
+def list_prompt_labels(name: str, ctx: Ctx = Depends(project_access(Role.viewer))):
+    """이 name 의 라벨 → 버전 매핑. 'latest' 는 저장하지 않고 max(version) 으로 계산해 함께 돌려준다."""
+    rows = list(ctx.db.scalars(select(PromptLabel).where(
+        PromptLabel.project_id == ctx.project.id, PromptLabel.name == name)))
+    out = {lb.label: str(lb.prompt_id) for lb in rows}
+    latest = ctx.db.scalar(select(Prompt).where(Prompt.project_id == ctx.project.id, Prompt.name == name)
+                           .order_by(Prompt.version.desc()).limit(1))
+    return {"name": name, "labels": out, "latest_version": latest.version if latest else None,
+            "latest_id": str(latest.id) if latest else None}
+
+
+@router.put("/projects/{slug}/prompts/{name}/labels", tags=["prompts"])
+def set_prompt_label(name: str, body: PromptLabelIn, ctx: Ctx = Depends(project_access(Role.evaluator))):
+    """라벨 지정/이동: (name, label) → 특정 버전. 'production' 은 approver + 사유가 필요하다(배포 전환).
+
+    (project, name, label) 유니크라 UPDATE 한 번으로 이동하고 유일성은 DB 가 보장한다.
+    """
+    if body.label == PROTECTED_LABEL:
+        if not has_role(ctx.role, Role.approver):
+            raise HTTPException(403, f"'{PROTECTED_LABEL}' 라벨 지정은 승인자(approver) 권한이 필요하다")
+        if not (body.evidence and body.evidence.strip()):
+            raise HTTPException(422, f"'{PROTECTED_LABEL}' 라벨 이동에는 사유(evidence)가 필요하다")
+    p = ctx.db.get(Prompt, _uuid(body.prompt_id, "prompt_id"))
+    if p is None or p.project_id != ctx.project.id or p.name != name:
+        raise HTTPException(404, "이 name 의 프롬프트 버전을 찾을 수 없다")
+    existing = ctx.db.scalar(select(PromptLabel).where(
+        PromptLabel.project_id == ctx.project.id, PromptLabel.name == name, PromptLabel.label == body.label))
+    prev = str(existing.prompt_id) if existing else None
+    if existing:
+        existing.prompt_id, existing.moved_by = p.id, ctx.principal.subject
+    else:
+        ctx.db.add(PromptLabel(project_id=ctx.project.id, name=name, label=body.label,
+                               prompt_id=p.id, moved_by=ctx.principal.subject))
+    audit.record(ctx.db, ctx.principal.subject, "prompt.label", "prompt", p.id, ctx.project.id,
+                 {"name": name, "label": body.label, "to_version": p.version, "from_prompt_id": prev,
+                  "evidence": body.evidence})
+    ctx.db.commit()
+    return {"name": name, "label": body.label, "prompt_id": str(p.id), "version": p.version}
 
 
 # ----------------------------------------------------------------------------- 영속 검토 큐 (#56)
