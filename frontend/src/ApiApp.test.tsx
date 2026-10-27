@@ -1,8 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ApiApp from './ApiApp'
 import { setToken } from './api'
+
+// 사이드바 네비(#123): 화면 전환은 nav 랜드마크('화면 구역') 안의 항목 버튼으로 한다.
+// nav 로 스코프해 본문의 동명 버튼(예: '승인')과 섞이지 않게 한다. nav 는 프로젝트 로드 후에 그려지므로 기다린다.
+const navEl = () => screen.findByRole('navigation', { name: '화면 구역' })
+const goTo = async (name: string) => userEvent.click(await within(await navEl()).findByRole('button', { name }))
 
 vi.mock('virtual:pwa-register/react', () => ({
   useRegisterSW: () => ({ needRefresh: [false, vi.fn()], offlineReady: [false, vi.fn()], updateServiceWorker: vi.fn() }),
@@ -112,8 +117,12 @@ describe('ApiApp', () => {
     await waitFor(() => expect(document.querySelector('[data-decision="not_ready"]')).not.toBeNull())
     expect(screen.getByText('데이터셋 지문이 승인되지 않았다')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '예외 승인' })).not.toBeInTheDocument() // not_ready 는 예외 승인 대상이 아니다
-    await userEvent.click(screen.getByRole('tab', { name: '승인' }))
-    await userEvent.click(await screen.findByRole('button', { name: '승인' }, { timeout: 3000 }).catch(() => screen.getAllByRole('button', { name: '승인' })[0]))
+    await goTo('승인')
+    // nav 의 '승인' 항목과 본문의 승인 버튼(데이터셋·정책 각 1개)이 이름이 같으므로 본문(main)으로 스코프하고,
+    // 첫 번째(데이터셋 승인)를 집는다.
+    const mainEl = within(document.getElementById('main') as HTMLElement)
+    await waitFor(() => expect(mainEl.getAllByRole('button', { name: '승인' }).length).toBeGreaterThan(0))
+    await userEvent.click(mainEl.getAllByRole('button', { name: '승인' })[0])
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/datasets/ds1/approve'))).toBe(true))
   })
 
@@ -131,7 +140,7 @@ describe('ApiApp', () => {
 
   it('관측 탭이 패널을 Prometheus 프록시에서 받아 그린다(#96)', async () => {
     render(<ApiApp />)
-    await userEvent.click(await screen.findByRole('tab', { name: '관측' }))
+    await goTo('관측')
     expect(await screen.findByRole('heading', { name: '요청률(경로별)' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('img', { name: /최근 추이/ })).toBeInTheDocument())
     expect(calls.some((c) => c.url.startsWith('/v1/observability/panels/request_rate'))).toBe(true)
@@ -139,7 +148,7 @@ describe('ApiApp', () => {
 
   it('사람 검토 탭에서 큐를 만들고 실행 후보를 채운 뒤 케이스를 잡아 완료한다(#56)', async () => {
     render(<ApiApp />)
-    await userEvent.click(await screen.findByRole('tab', { name: '사람 검토' }))
+    await goTo('사람 검토')
     await userEvent.type(screen.getByLabelText('새 큐 이름'), '회귀 검토')
     await userEvent.click(screen.getByRole('button', { name: '큐 만들기' }))
     await waitFor(() => expect(screen.getByLabelText('검토 큐')).toHaveTextContent('회귀 검토'))
@@ -156,7 +165,7 @@ describe('ApiApp', () => {
 describe('빈 상태 안내(#20)', () => {
   it('API 키 탭이 토큰을 얻는 방법을 알려 준다(로그인 화면에서 이전됨, #113)', async () => {
     render(<ApiApp />)   // 상단 setToken('tok-123456') 로 인증된 상태
-    await userEvent.click(await screen.findByRole('tab', { name: 'API 키' }))
+    await goTo('API 키')
     expect(await screen.findByRole('heading', { name: '토큰이 없나요?' })).toBeInTheDocument()
     expect(screen.getByText(/make_dev_tokens\.py/)).toBeInTheDocument()
     expect(screen.getByText(/try_it\.py/)).toBeInTheDocument()
@@ -233,7 +242,7 @@ describe('대시보드(#15)', () => {
       decision('4', 'not_ready', { reasons: [{ rule: 'approval.dataset', enforced: true }] }),
     ], [{ id: 'r1', ref: 'head', model: 'm', prompt_id: 'p', status: 'succeeded', error: null, started_at: null, finished_at: null }])
     render(<ApiApp />)
-    await userEvent.click(await screen.findByRole('tab', { name: '대시보드' }))
+    await goTo('대시보드')
     await waitFor(() => expect(screen.getByTestId('pass-rate')).toHaveTextContent('50%'))       // (pass 1 + warn 1) / 4
     expect(screen.getByTestId('overridden')).toHaveTextContent('1건')
     expect(screen.getByText('metric.correctness')).toBeInTheDocument()
@@ -245,7 +254,7 @@ describe('대시보드(#15)', () => {
   it('결정이 없으면 0% 가 아니라 — 와 안내를 보여 준다', async () => {
     stub([], [])
     render(<ApiApp />)
-    await userEvent.click(await screen.findByRole('tab', { name: '대시보드' }))
+    await goTo('대시보드')
     await waitFor(() => expect(screen.getByTestId('pass-rate')).toHaveTextContent('—'))
     expect(screen.getByText('아직 결정이 없습니다', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByText(/강제된 위반이 없습니다/)).toBeInTheDocument()
@@ -259,41 +268,39 @@ describe('대시보드(#15)', () => {
       return { ok: true, status: 200, json: async () => (path === '/v1/projects/p1' ? { id: 'p', slug: 'p1', name: 'P', my_role: 'viewer' } : []) }
     }))
     render(<ApiApp />)
-    await userEvent.click(await screen.findByRole('tab', { name: '대시보드' }))
+    await goTo('대시보드')
     await waitFor(() => expect(screen.getAllByRole('alert').some((e) => /서버 오류/.test(e.textContent ?? ''))).toBe(true))
   })
 })
 
-describe('접근성·내비게이션(#31 첫 조각)', () => {
-  it('탭이 WAI-ARIA 패턴을 따른다: tablist/tab/tabpanel 연결, 선택된 탭만 Tab 키 순서에 들어간다', async () => {
+describe('접근성·내비게이션(#31 첫 조각, #123 사이드바)', () => {
+  it('사이드바가 nav 랜드마크 안의 항목 버튼으로 구성되고 현재 화면을 aria-current 로 표시한다', async () => {
     render(<ApiApp />)
-    const tabs = await screen.findAllByRole('tab')
-    expect(tabs.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토', '관측', 'API 키'])
-    const selected = tabs.find((t) => t.getAttribute('aria-selected') === 'true')!
-    expect(selected).toHaveTextContent('비교·결정')                                 // 기본 탭은 기존 동작 그대로
-    expect(tabs.filter((t) => t.tabIndex === 0)).toEqual([selected])                  // roving tabindex
-    const panel = screen.getByRole('tabpanel')
-    expect(panel).toHaveAttribute('aria-labelledby', selected.id)
-    expect(selected).toHaveAttribute('aria-controls', panel.id)
-    expect(screen.getByRole('navigation', { name: '화면 구역' })).toBeInTheDocument()  // role=tablist 가 nav 랜드마크를 덮어쓰지 않는다
+    const navNode = await navEl()
+    const items = await within(navNode).findAllByRole('button')
+    expect(items.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토', '관측', 'API 키'])
+    const current = items.find((t) => t.getAttribute('aria-current') === 'page')!
+    expect(current).toHaveTextContent('비교·결정')                                 // 기본 화면은 기존 동작 그대로
+    expect(navNode).toHaveAttribute('aria-label', '화면 구역')
   })
 
-  it('화살표·Home·End 키로 탭을 옮기고 포커스가 따라간다(끝에서 순환)', async () => {
+  it('위/아래 화살표·Home·End 로 항목을 옮기고 포커스가 따라간다(끝에서 순환)', async () => {
     render(<ApiApp />)
-    const first = (await screen.findAllByRole('tab'))[0]
+    const navNode = await navEl()
+    const first = (await within(navNode).findAllByRole('button'))[0]
     first.focus()
-    await userEvent.keyboard('{ArrowRight}')                                          // 대시보드 → 비교·결정
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('비교·결정')
-    expect(screen.getByRole('tab', { name: '비교·결정' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')                                          // 대시보드 → 비교·결정
+    const cur = () => within(navNode).getAllByRole('button').find((t) => t.getAttribute('aria-current') === 'page')!
+    expect(cur()).toHaveTextContent('비교·결정')
+    expect(within(navNode).getByRole('button', { name: '비교·결정' })).toHaveFocus()
     await userEvent.keyboard('{End}')
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('API 키')
-    await userEvent.keyboard('{ArrowRight}')                                          // 마지막 → 처음으로 순환
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('대시보드')
-    await userEvent.keyboard('{ArrowLeft}')                                           // 처음 → 마지막
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('API 키')
+    expect(cur()).toHaveTextContent('API 키')
+    await userEvent.keyboard('{ArrowDown}')                                          // 마지막 → 처음으로 순환
+    expect(cur()).toHaveTextContent('대시보드')
+    await userEvent.keyboard('{ArrowUp}')                                            // 처음 → 마지막
+    expect(cur()).toHaveTextContent('API 키')
     await userEvent.keyboard('{Home}')
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('대시보드')
-    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-dashboard')
+    expect(cur()).toHaveTextContent('대시보드')
   })
 
   it('본문으로 건너뛰기 링크가 main 을 가리킨다', async () => {
@@ -314,7 +321,7 @@ describe('접근성·내비게이션(#31 첫 조각)', () => {
       return { ok: true, status: 200, json: async () => [] }
     }))
     render(<ApiApp />)
-    await userEvent.click(await screen.findByRole('tab', { name: '실행' }))
+    await goTo('실행')
     expect(await screen.findAllByRole('status')).not.toHaveLength(0)
     expect(screen.getAllByRole('status')[0]).toHaveTextContent('불러오는 중…')
     release()

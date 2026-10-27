@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent } from 'react'
 import { authLogin } from './api'
 import { OnboardingGuide } from './ApiApp'
+import Brand from './Brand'
 import './index.css'
 
 export default function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
@@ -25,7 +26,7 @@ export default function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
       <div className="login-grid">
         <section className="login-intro" aria-labelledby="brand-h">
           <div className="brand">
-            <span className="brand-mark" aria-hidden="true">ARG</span>
+            <span className="brand-mark" aria-hidden="true"><Brand size={30} /></span>
             <div>
               <h1 id="brand-h">Agent Reliability Gate</h1>
               <p className="muted">AI 모델·프롬프트 변경을 품질 회귀 없이 릴리스하도록 막는 게이트</p>

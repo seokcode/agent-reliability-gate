@@ -5,6 +5,7 @@ import { ApiError, api, getToken, setToken, authMe, authLogout, type ComparisonR
 import { CasesTable, MetricsTable } from './App'
 import LoginScreen from './LoginScreen'
 import ApiKeysScreen from './ApiKeysScreen'
+import Brand from './Brand'
 import { DECISIONS, RUN_STATUSES, decisionCounts, decisionTrend, passRate, runStatusCounts, topViolations } from './dashboard'
 import type { Comparison } from './types'
 import './index.css'
@@ -44,28 +45,26 @@ export function Loading({ show }: { show: boolean }) {
   return show ? <p className="muted" role="status">불러오는 중…</p> : null
 }
 
-// WAI-ARIA 탭 패턴: tablist/tab/tabpanel, 선택된 탭만 Tab 키 순서에 들어가고(roving tabindex) 화살표·Home·End 로 이동한다.
-export function Tabs<T extends string>({ tabs, value, onChange, children }: { tabs: [T, string][]; value: T; onChange: (v: T) => void; children: React.ReactNode }) {
+// 좌측 사이드바 네비게이션(#123): 라우트성 전환이라 WAI-ARIA 탭 대신 nav + aria-current 패턴을 쓴다.
+// 접근성: 세로 방향 화살표(Up/Down)·Home·End 로 항목 사이를 이동하고 포커스가 따라간다(기존 가로 탭의 키보드 UX를 세로로 포팅).
+export function SideNav<T extends string>({ items, value, onChange }: { items: [T, string][]; value: T; onChange: (v: T) => void }) {
   const onKey = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
-    const last = tabs.length - 1
-    const next = e.key === 'ArrowRight' ? (i === last ? 0 : i + 1) : e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1
+    const last = items.length - 1
+    const next = e.key === 'ArrowDown' ? (i === last ? 0 : i + 1) : e.key === 'ArrowUp' ? (i === 0 ? last : i - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1
     if (next < 0) return
     e.preventDefault()
-    onChange(tabs[next][0])
-    document.getElementById(`tab-${tabs[next][0]}`)?.focus()
+    onChange(items[next][0])
+    document.getElementById(`nav-${items[next][0]}`)?.focus()
   }
   return (
-    <>
-      <nav aria-label="화면 구역">
-        <div role="tablist" className="filters">
-          {tabs.map(([k, label], i) => (
-            <button key={k} id={`tab-${k}`} role="tab" aria-selected={value === k} aria-controls={`panel-${k}`} tabIndex={value === k ? 0 : -1}
-              onClick={() => onChange(k)} onKeyDown={(e) => onKey(e, i)}>{label}</button>
-          ))}
-        </div>
-      </nav>
-      <div role="tabpanel" id={`panel-${value}`} aria-labelledby={`tab-${value}`}>{children}</div>
-    </>
+    <ul className="nav-list">
+      {items.map(([k, label], i) => (
+        <li key={k}>
+          <button id={`nav-${k}`} className="nav-item" aria-current={value === k ? 'page' : undefined}
+            onClick={() => onChange(k)} onKeyDown={(e) => onKey(e, i)}>{label}</button>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -616,7 +615,8 @@ function Sparklines({ series, unit }: { series: PanelData['series']; unit: strin
 }
 
 type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review' | 'observability' | 'keys'
-const TABS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토'], ['observability', '관측'], ['keys', 'API 키']]
+const NAV_ITEMS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토'], ['observability', '관측'], ['keys', 'API 키']]
+const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', approvals: '승인', review: '사람 검토', observability: '관측', keys: 'API 키' }
 
 export default function ApiApp() {
   // 인증 상태: 토큰(CI용)이 있으면 즉시 'in', 없으면 세션 쿠키를 확인한다.
@@ -642,58 +642,80 @@ export default function ApiApp() {
   if (auth === 'out') return <LoginScreen onAuthed={() => setAuth('in')} />
   const logout = async () => { setToken(''); try { await authLogout() } catch { /* 쿠키 없더라도 로그아웃 처리 */ } setSlug(''); setAuth('out') }
   const selected = cmps.data?.find((c) => c.id === cmpId) ?? cmps.data?.[0]
+  const hasProjects = (projects.data?.length ?? 0) > 0
   return (
-    <div className="app">
+    <div className="app-shell">
       <a className="skip" href="#main">본문으로 건너뛰기</a>
-      <header>
-        <div><h1>ARG · Agent Reliability Gate</h1><p className="muted">모델·프롬프트 변경의 품질·비용·지연 변화와 release 결정을 봅니다. 내 역할: <strong>{role}</strong></p></div>
-        <div className="picker">
-          {(projects.data?.length ?? 0) > 0 && (
+      <aside className="sidebar">
+        <div className="sidebar-brand">
+          <Brand size={30} title="ARG" />
+          <div className="sidebar-brand-text">
+            <strong>ARG</strong>
+            <span className="muted">Agent Reliability Gate</span>
+          </div>
+        </div>
+        {hasProjects && (
+          <div className="sidebar-project">
             <label>프로젝트 <select aria-label="프로젝트 선택" value={slug} onChange={(e) => setSlug(e.target.value)}>
               {projects.data!.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
             </select></label>
-          )}{' '}
-          <button onClick={logout}>로그아웃</button>
+          </div>
+        )}
+        {slug && (
+          <nav className="sidebar-nav" aria-label="화면 구역">
+            <SideNav items={NAV_ITEMS} value={tab} onChange={setTab} />
+          </nav>
+        )}
+        <div className="sidebar-foot">
+          <span className="role-chip" title="내 역할">{role}</span>
+          <button className="btn-ghost" onClick={logout}>로그아웃</button>
         </div>
-      </header>
-      <main id="main" tabIndex={-1}>
-      <Err msg={projects.error || proj.error} />
-      {projects.data?.length === 0 && !projects.error && <NoProjectsHelp />}
-      {projects.data?.length === 0 && !projects.error && (
-        // 프로젝트가 없어도 CI/머신용 API 키는 발급·관리할 수 있다(계정 수준 기능).
-        <details className="keys-standalone">
-          <summary>API 키 관리 (CI·자동화용)</summary>
-          <ApiKeysScreen />
-        </details>
-      )}
-      {slug && (
-        <>
-          <Tabs tabs={TABS} value={tab} onChange={setTab}>
-            {tab === 'dashboard' && <Dashboard slug={slug} />}
-            {tab === 'comparisons' && (
-              <section aria-labelledby="cmp-h">
-                <h2 id="cmp-h">비교와 release 결정</h2>
-                <Err msg={cmps.error} />
-                <Loading show={!cmps.data && !cmps.error} />
-                {cmps.data?.length === 0 && <p className="muted">비교 기록이 없습니다. 같은 데이터셋으로 base·head 실행이 모두 <strong>성공</strong>한 뒤 <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 만듭니다(실행 상태는 '실행' 탭).</p>}
-                {(cmps.data?.length ?? 0) > 0 && (
-                  <label>비교 선택 <select aria-label="비교 선택" value={selected?.id} onChange={(e) => setCmpId(e.target.value)}>
-                    {cmps.data!.map((c) => <option key={c.id} value={c.id}>{new Date(c.created_at).toLocaleString('ko-KR')} · {c.id.slice(0, 8)}</option>)}
-                  </select></label>
-                )}
-                {selected && <ComparisonView key={selected.id} slug={slug} row={selected} role={role} />}
-              </section>
-            )}
-            {tab === 'runs' && <Runs slug={slug} role={role} onChange={cmps.reload} />}
-            {tab === 'approvals' && <Approvals slug={slug} role={role} />}
-            {tab === 'review' && <Review slug={slug} />}
-            {tab === 'observability' && <Observability />}
-            {tab === 'keys' && <ApiKeysScreen />}
-          </Tabs>
-        </>
-      )}
-      </main>
-      <footer className="muted">모든 데이터는 ARG API 에서 읽습니다. 서비스 워커는 API 응답을 캐시하지 않습니다.</footer>
+      </aside>
+
+      <div className="content">
+        <header className="content-head">
+          <div>
+            <h1>{slug ? TAB_TITLE[tab] : 'ARG · Agent Reliability Gate'}</h1>
+            <p className="muted">모델·프롬프트 변경의 품질·비용·지연 변화와 release 결정. 내 역할: <strong>{role}</strong></p>
+          </div>
+        </header>
+        <main id="main" tabIndex={-1}>
+          <Err msg={projects.error || proj.error} />
+          {projects.data?.length === 0 && !projects.error && <NoProjectsHelp />}
+          {projects.data?.length === 0 && !projects.error && (
+            // 프로젝트가 없어도 CI/머신용 API 키는 발급·관리할 수 있다(계정 수준 기능).
+            <details className="keys-standalone">
+              <summary>API 키 관리 (CI·자동화용)</summary>
+              <ApiKeysScreen />
+            </details>
+          )}
+          {slug && (
+            <section aria-label={TAB_TITLE[tab]}>
+              {tab === 'dashboard' && <Dashboard slug={slug} />}
+              {tab === 'comparisons' && (
+                <section aria-labelledby="cmp-h">
+                  <h2 id="cmp-h">비교와 release 결정</h2>
+                  <Err msg={cmps.error} />
+                  <Loading show={!cmps.data && !cmps.error} />
+                  {cmps.data?.length === 0 && <p className="muted">비교 기록이 없습니다. 같은 데이터셋으로 base·head 실행이 모두 <strong>성공</strong>한 뒤 <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 만듭니다(실행 상태는 '실행' 탭).</p>}
+                  {(cmps.data?.length ?? 0) > 0 && (
+                    <label>비교 선택 <select aria-label="비교 선택" value={selected?.id} onChange={(e) => setCmpId(e.target.value)}>
+                      {cmps.data!.map((c) => <option key={c.id} value={c.id}>{new Date(c.created_at).toLocaleString('ko-KR')} · {c.id.slice(0, 8)}</option>)}
+                    </select></label>
+                  )}
+                  {selected && <ComparisonView key={selected.id} slug={slug} row={selected} role={role} />}
+                </section>
+              )}
+              {tab === 'runs' && <Runs slug={slug} role={role} onChange={cmps.reload} />}
+              {tab === 'approvals' && <Approvals slug={slug} role={role} />}
+              {tab === 'review' && <Review slug={slug} />}
+              {tab === 'observability' && <Observability />}
+              {tab === 'keys' && <ApiKeysScreen />}
+            </section>
+          )}
+        </main>
+        <footer className="muted">모든 데이터는 ARG API 에서 읽습니다. 서비스 워커는 API 응답을 캐시하지 않습니다.</footer>
+      </div>
     </div>
   )
 }
