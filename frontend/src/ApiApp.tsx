@@ -113,9 +113,9 @@ export function OnboardingGuide() {
   )
 }
 
-// 의존성 없는 SVG 흐름도: 네 단계를 화살표로 잇는다. 텍스트 대체는 aria-label 로 제공한다.
+// 의존성 없는 SVG 흐름도: 네 단계를 화살표로 잇는다. 설명은 foreignObject 안 HTML 로 실제 줄바꿈한다(글자수 자르기 금지).
 export function FlowDiagram() {
-  const W = 760, H = 120, bw = 160, bh = 56, gap = (W - bw * FLOW_STEPS.length) / (FLOW_STEPS.length - 1)
+  const W = 760, H = 150, bw = 160, bh = 58, gap = (W - bw * FLOW_STEPS.length) / (FLOW_STEPS.length - 1)
   const label = FLOW_STEPS.map(([t]) => t).join(' → ')
   return (
     <svg className="flow" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`데이터 흐름: ${label}`}>
@@ -128,13 +128,13 @@ export function FlowDiagram() {
         const x = i * (bw + gap)
         return (
           <g key={title}>
-            <rect x={x} y={20} width={bw} height={bh} rx={10} className="flow-box" />
-            <text x={x + bw / 2} y={42} textAnchor="middle" className="flow-title">{title}</text>
-            <text x={x + bw / 2} y={92} textAnchor="middle" className="flow-desc">
-              {desc.length > 22 ? desc.slice(0, 21) + '…' : desc}
-            </text>
+            <rect x={x} y={14} width={bw} height={bh} rx={10} className="flow-box" />
+            <text x={x + bw / 2} y={47} textAnchor="middle" className="flow-title">{title}</text>
+            <foreignObject x={x} y={bh + 20} width={bw} height={H - bh - 22}>
+              <div className="flow-desc">{desc}</div>
+            </foreignObject>
             {i < FLOW_STEPS.length - 1 && (
-              <line x1={x + bw + 2} y1={48} x2={x + bw + gap - 2} y2={48} className="flow-line" markerEnd="url(#flow-arrow)" />
+              <line x1={x + bw + 2} y1={43} x2={x + bw + gap - 2} y2={43} className="flow-line" markerEnd="url(#flow-arrow)" />
             )}
           </g>
         )
