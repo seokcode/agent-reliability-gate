@@ -16,6 +16,7 @@ class Settings:
     insecure_cookies: bool = False          # ARG_INSECURE_COOKIES=1: localhost HTTP 개발용. 운영 금지(Secure 해제)
     executor: str = "noop"                  # ARG_EXECUTOR: noop | local | k8s
     run_timeout_seconds: int = 3600         # ARG_RUN_TIMEOUT_SECONDS: running 이 이 시간을 넘으면 timed_out
+    prometheus_url: str = ""                # ARG_PROMETHEUS_URL: 관측 프록시(#96)가 질의할 Prometheus(비면 관측 비활성)
 
     @staticmethod
     def from_env() -> "Settings":
@@ -30,4 +31,5 @@ class Settings:
             insecure_cookies=os.environ.get("ARG_INSECURE_COOKIES") == "1",
             executor=os.environ.get("ARG_EXECUTOR", "noop"),
             run_timeout_seconds=int(os.environ.get("ARG_RUN_TIMEOUT_SECONDS", "3600")),
+            prometheus_url=os.environ.get("ARG_PROMETHEUS_URL", "").rstrip("/"),
         )

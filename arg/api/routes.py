@@ -6,6 +6,7 @@ import copy
 import datetime as dt
 import uuid
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select, update
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 from .. import compare as cp
 from .. import policy as pol
 from .. import review as rv
+from . import observability as obs
 from ..db.models import (AnnotationQueue, AnnotationQueueItem, AnnotationStatus, AuditLog, Comparison, Dataset, Decision,
                          EvaluationRun, Executor, Member, Policy, Project, ReleaseDecision, Role, RunRef, RunStatus,
                          ScoreConfig, ScoreDataType)
@@ -828,3 +830,48 @@ def revoke_key(key_id: str, principal=Depends(get_principal), db: Session = Depe
         audit.record(db, principal.subject, "apikey.revoke", "api_key", key.id)
         db.commit()
     return _apikey_out(key)
+
+
+# ----------------------------------------------------------------------------- 관측 프록시 (#96/#49)
+# Grafana 를 띄우지 않고 웹이 Prometheus 를 쓰는 경로. 임의 PromQL 을 받지 않고 고정 패널만 돌린다.
+# Prometheus 미구성(ARG_PROMETHEUS_URL 비어 있음)이면 503 으로 "관측 비활성"을 알린다.
+@router.get("/observability/panels", tags=["observability"])
+def observability_panels(request: Request, principal=Depends(get_principal)):
+    """사용 가능한 패널 목록과 기간 옵션. Prometheus 미구성이면 configured=false."""
+    configured = bool(getattr(request.app.state.settings, "prometheus_url", ""))
+    return {"configured": configured, "panels": obs.panels_catalog(),
+            "ranges": list(obs.RANGES.keys()), "default_range": obs.DEFAULT_RANGE}
+
+
+@router.get("/observability/panels/{panel_id}", tags=["observability"])
+async def observability_panel(panel_id: str, request: Request, range: str = obs.DEFAULT_RANGE, principal=Depends(get_principal)):
+    """고정 패널 하나를 Prometheus range query 로 돌려준다. PromQL·step·range 상한은 서버가 정한다."""
+    base = getattr(request.app.state.settings, "prometheus_url", "")
+    if not base:
+        raise HTTPException(503, "관측이 구성되지 않았습니다(ARG_PROMETHEUS_URL 미설정)")
+    p = obs.panel(panel_id)
+    if p is None:
+        raise HTTPException(404, "알 수 없는 패널입니다")
+    if range not in obs.RANGES:
+        raise HTTPException(422, f"range 는 {list(obs.RANGES)} 중 하나여야 합니다")
+    span, step = obs.RANGES[range]
+    end = _now()
+    start = end - dt.timedelta(seconds=span)
+    out_series = []
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        for s in p.series:
+            try:
+                r = await client.get(f"{base}/api/v1/query_range",
+                                      params={"query": s.promql, "start": start.timestamp(),
+                                              "end": end.timestamp(), "step": step})
+            except httpx.HTTPError:
+                raise HTTPException(502, "Prometheus 에 연결할 수 없습니다")
+            if r.status_code != 200:
+                raise HTTPException(502, "Prometheus 질의 실패")
+            body = r.json()
+            for res in body.get("data", {}).get("result", []):
+                metric = res.get("metric", {})
+                label = metric.get("route") or metric.get("decision") or metric.get("status") or s.key
+                points = [[float(ts), v] for ts, v in res.get("values", [])]
+                out_series.append({"label": label, "points": points})
+    return {"panel": p.id, "title": p.title, "unit": p.unit, "range": range, "step": step, "series": out_series}

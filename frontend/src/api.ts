@@ -40,6 +40,12 @@ export interface QueueItemRow {
   completed_by: string | null; completed_at: string | null; score: number | null; note: string | null
 }
 
+// 관측(#96): 고정 패널. series.points 는 [unix초, 값문자열][].
+export interface PanelMeta { id: string; title: string; unit: string }
+export interface PanelCatalog { configured: boolean; panels: PanelMeta[]; ranges: string[]; default_range: string }
+export interface PanelSeries { label: string; points: [number, string | number][] }
+export interface PanelData { panel: string; title: string; unit: string; range: string; step: number; series: PanelSeries[] }
+
 export interface ApiKeyRow {
   id: string; subject: string; masked: string; scope: string; created_by: string
   created_at: string; last_used_at: string | null; expires_at: string | null; revoked_at: string | null; active: boolean
@@ -136,6 +142,9 @@ export const api = {
   claimItem: (s: string, qid: string, iid: string) => call<QueueItemRow>('POST', `${p(s)}/queues/${qid}/items/${iid}/claim`),
   completeItem: (s: string, qid: string, iid: string, body: { config_id?: string; score_value: unknown; note?: string }) =>
     call<QueueItemRow>('POST', `${p(s)}/queues/${qid}/items/${iid}/complete`, body),
+  // 관측(#96) — 프로젝트 경계 밖(플랫폼 지표). 로그인 필요.
+  obsPanels: () => call<PanelCatalog>('GET', '/observability/panels'),
+  obsPanel: (id: string, range: string) => call<PanelData>('GET', `/observability/panels/${encodeURIComponent(id)}?range=${encodeURIComponent(range)}`),
   // API 키(#60, CI/머신 인증). 프로젝트 경계 밖, 호출자 기준.
   listKeys: () => call<ApiKeyRow[]>('GET', '/keys'),
   createKey: (body: { name: string; expires_in_days?: number }) => call<ApiKeyCreated>('POST', '/keys', body),
