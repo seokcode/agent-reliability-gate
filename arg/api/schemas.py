@@ -18,6 +18,18 @@ class MemberIn(BaseModel):
     role: Literal["viewer", "evaluator", "approver", "admin"]
 
 
+class InvitationIn(BaseModel):
+    """멤버 초대 생성(#59). email 로 초대하고 수락 시 Member 가 생긴다. 토큰 평문은 생성 응답에서 1회만 노출된다."""
+    email: str = Field(min_length=3, max_length=320, description="초대할 사람의 이메일(소문자·trim 으로 정규화 저장)")
+    role: Literal["viewer", "evaluator", "approver", "admin"]
+    expires_in_days: int = Field(default=7, ge=1, le=90, description="초대 만료일수")
+
+
+class InvitationAcceptIn(BaseModel):
+    """초대 수락. 토큰 평문은 URL 쿼리가 아니라 본문으로 받는다(로그 유출 방지)."""
+    token: str = Field(min_length=10, max_length=200)
+
+
 class DatasetIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     version: str = Field(min_length=1, max_length=64)
