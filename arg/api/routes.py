@@ -8,21 +8,23 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import compare as cp
 from .. import policy as pol
 from .. import review as rv
-from ..db.models import (AuditLog, Comparison, Dataset, Decision, EvaluationRun, Executor, Member, Policy, Project,
-                         ReleaseDecision, Role, RunRef, RunStatus)
+from ..db.models import (AnnotationQueue, AnnotationQueueItem, AnnotationStatus, AuditLog, Comparison, Dataset, Decision,
+                         EvaluationRun, Executor, Member, Policy, Project, ReleaseDecision, Role, RunRef, RunStatus,
+                         ScoreConfig)
+from ..db.scores import validate_score
 from ..executor import RunRequest
 from . import audit
 from .auth import _ensure_aware
 from .deps import Ctx, get_db, get_principal, project_access
 from .results import slim
-from .schemas import (ApiKeyIn, ApprovalIn, ComparisonIn, DatasetIn, DecisionIn, MemberIn, OverrideIn, PolicyIn, ProjectIn,
-                      ReviewIn, RunIn, RunResultIn)
+from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, ComparisonIn, DatasetIn, DecisionIn, MemberIn, OverrideIn,
+                      PolicyIn, ProjectIn, QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn, RunResultIn)
 
 router = APIRouter(prefix="/v1")
 TERMINAL = {RunStatus.succeeded, RunStatus.failed, RunStatus.cancelled, RunStatus.timed_out}
@@ -495,6 +497,208 @@ def review_case(run_id: str, case_id: str, body: ReviewIn, ctx: Ctx = Depends(pr
     audit.record(ctx.db, ctx.principal.subject, "review.score", "review", f"{run.id}:{case_id}", ctx.project.id, {"score": body.score, "note": body.note})
     ctx.db.commit()
     return {"run_id": str(run.id), "case_id": case_id, "score": body.score, "reviewer": ctx.principal.subject}
+
+
+# ----------------------------------------------------------------------------- 영속 검토 큐 (#56)
+LOCK_TTL = dt.timedelta(minutes=30)   # 잡은 뒤 이 시간 지나면 다른 사람이 다시 claim 가능(stale 락 해제)
+
+
+def _queue_out(q: AnnotationQueue) -> dict:
+    return {"id": str(q.id), "name": q.name, "description": q.description,
+            "score_config_ids": q.score_config_ids or [], "created_at": _iso(q.created_at)}
+
+
+def _item_out(it: AnnotationQueueItem) -> dict:
+    locked_active = it.locked_at is not None and _ensure_aware(it.locked_at) > _now() - LOCK_TTL
+    return {"id": str(it.id), "queue_id": str(it.queue_id), "run_id": str(it.run_id), "case_id": it.case_id,
+            "status": it.status.value, "priority": it.priority,
+            "locked_by": it.locked_by if locked_active else None, "locked_at": _iso(it.locked_at) if locked_active else None,
+            "in_progress": locked_active and it.status is AnnotationStatus.pending,
+            "completed_by": it.completed_by, "completed_at": _iso(it.completed_at),
+            "score": it.score, "note": it.note}
+
+
+def _validate_config_ids(ctx: Ctx, ids: list[str]) -> list[str]:
+    """각 id 가 같은 project 에 속하고 archived 가 아닌 ScoreConfig 인지 검증한다(신뢰 경계). 정규화된 str 목록 반환."""
+    out: list[str] = []
+    for raw in ids:
+        cfg = ctx.db.get(ScoreConfig, _uuid(raw, "score_config_id"))
+        if cfg is None or cfg.project_id != ctx.project.id:
+            raise HTTPException(404, f"점수 설정을 찾을 수 없다: {raw}")
+        if cfg.is_archived:
+            raise HTTPException(422, f"보관된(archived) 점수 설정은 큐에 쓸 수 없다: {raw}")
+        out.append(str(cfg.id))
+    return out
+
+
+@router.post("/projects/{slug}/queues", status_code=201, tags=["review"])
+def create_queue(body: AnnotationQueueIn, ctx: Ctx = Depends(project_access(Role.approver))):
+    config_ids = _validate_config_ids(ctx, body.score_config_ids)
+    if ctx.db.scalar(select(AnnotationQueue).where(AnnotationQueue.project_id == ctx.project.id, AnnotationQueue.name == body.name)):
+        raise HTTPException(409, "같은 이름의 큐가 이미 있다")
+    q = AnnotationQueue(project_id=ctx.project.id, name=body.name, description=body.description, score_config_ids=config_ids)
+    ctx.db.add(q)
+    ctx.db.flush()
+    audit.record(ctx.db, ctx.principal.subject, "queue.create", "queue", str(q.id), ctx.project.id, {"name": q.name})
+    ctx.db.commit()
+    return _queue_out(q)
+
+
+@router.get("/projects/{slug}/queues", tags=["review"])
+def list_queues(ctx: Ctx = Depends(project_access(Role.viewer))):
+    rows = ctx.db.scalars(select(AnnotationQueue).where(AnnotationQueue.project_id == ctx.project.id).order_by(AnnotationQueue.created_at))
+    out = []
+    for q in rows:
+        counts = dict(ctx.db.execute(
+            select(AnnotationQueueItem.status, func.count()).where(AnnotationQueueItem.queue_id == q.id).group_by(AnnotationQueueItem.status)).all())
+        d = _queue_out(q)
+        d["pending"] = int(counts.get(AnnotationStatus.pending, 0))
+        d["completed"] = int(counts.get(AnnotationStatus.completed, 0))
+        out.append(d)
+    return out
+
+
+def _get_queue(ctx: Ctx, queue_id: str) -> AnnotationQueue:
+    q = ctx.db.get(AnnotationQueue, _uuid(queue_id, "queue_id"))
+    if q is None or q.project_id != ctx.project.id:
+        raise HTTPException(404, "큐를 찾을 수 없다")
+    return q
+
+
+@router.post("/projects/{slug}/queues/{queue_id}/populate", tags=["review"])
+def populate_queue(queue_id: str, body: QueuePopulateIn, ctx: Ctx = Depends(project_access(Role.approver))):
+    """run 의 검토 후보(review.candidates)를 큐에 pending 아이템으로 채운다. 재실행해도 안전(중복 skip)."""
+    q = _get_queue(ctx, queue_id)
+    run = _get(ctx.db, EvaluationRun, _uuid(body.run_id, "run_id"), ctx.project, "실행")
+    if not run.result_summary:
+        raise HTTPException(409, "결과가 아직 없는 실행이다")
+    existing = {r for r in ctx.db.scalars(
+        select(AnnotationQueueItem.case_id).where(AnnotationQueueItem.queue_id == q.id, AnnotationQueueItem.run_id == run.id))}
+    added = 0
+    for cand in rv.candidates(run.result_summary, body.top):
+        if cand["case_id"] in existing:
+            continue
+        ctx.db.add(AnnotationQueueItem(queue_id=q.id, run_id=run.id, case_id=cand["case_id"],
+                                       status=AnnotationStatus.pending, priority=cand.get("priority")))
+        added += 1
+    audit.record(ctx.db, ctx.principal.subject, "queue.populate", "queue", str(q.id), ctx.project.id,
+                 {"run_id": str(run.id), "added": added})
+    ctx.db.commit()
+    return {"queue_id": str(q.id), "run_id": str(run.id), "added": added, "skipped": len(existing)}
+
+
+@router.get("/projects/{slug}/queues/{queue_id}/items", tags=["review"])
+def list_queue_items(queue_id: str, status: str | None = None, ctx: Ctx = Depends(project_access(Role.viewer))):
+    q = _get_queue(ctx, queue_id)
+    stmt = select(AnnotationQueueItem).where(AnnotationQueueItem.queue_id == q.id)
+    if status is not None:
+        try:
+            stmt = stmt.where(AnnotationQueueItem.status == AnnotationStatus(status))
+        except ValueError:
+            raise HTTPException(422, "status 는 pending 또는 completed 여야 한다")
+    stmt = stmt.order_by(AnnotationQueueItem.status, AnnotationQueueItem.priority.desc().nullslast(), AnnotationQueueItem.case_id)
+    return [_item_out(it) for it in ctx.db.scalars(stmt)]
+
+
+@router.post("/projects/{slug}/queues/{queue_id}/items/{item_id}/claim", tags=["review"])
+def claim_item(queue_id: str, item_id: str, ctx: Ctx = Depends(project_access(Role.evaluator))):
+    """원자적 조건부 UPDATE(compare-and-set)로 아이템을 잡는다. 이미 다른 사람이 유효하게 잡고 있으면 409."""
+    q = _get_queue(ctx, queue_id)
+    iid = _uuid(item_id, "item_id")
+    me, now = ctx.principal.subject, _now()
+    stale_before = now - LOCK_TTL
+    # pending 이고, (락 없음 | 만료됨 | 내가 이미 잡음) 일 때만 성공. rowcount==0 이면 경쟁에서 짐.
+    res = ctx.db.execute(
+        update(AnnotationQueueItem)
+        .where(AnnotationQueueItem.id == iid, AnnotationQueueItem.queue_id == q.id,
+               AnnotationQueueItem.status == AnnotationStatus.pending,
+               or_(AnnotationQueueItem.locked_at.is_(None),
+                   AnnotationQueueItem.locked_at < stale_before,
+                   AnnotationQueueItem.locked_by == me))
+        .values(locked_by=me, locked_at=now), execution_options={"synchronize_session": False})
+    ctx.db.commit()
+    ctx.db.expire_all()
+    it = ctx.db.get(AnnotationQueueItem, iid)
+    if it is None or it.queue_id != q.id:
+        raise HTTPException(404, "아이템을 찾을 수 없다")
+    if res.rowcount == 0:
+        if it.status is AnnotationStatus.completed:
+            raise HTTPException(409, "이미 완료된 아이템이다")
+        raise HTTPException(409, "다른 사람이 검토 중인 아이템이다")
+    return _item_out(it)
+
+
+@router.post("/projects/{slug}/queues/{queue_id}/items/{item_id}/complete", tags=["review"])
+def complete_item(queue_id: str, item_id: str, body: QueueCompleteIn, ctx: Ctx = Depends(project_access(Role.evaluator))):
+    """완료 처리. 잡은 사람(locked_by==me)만 가능. 점수는 큐의 score_config 로 검증한다.
+
+    상태 전이는 claim 과 같은 원자적 조건부 UPDATE 로 한다(check-then-write 경쟁 방지). 점수 검증은 쓰기 전에 끝낸다.
+    """
+    q = _get_queue(ctx, queue_id)
+    iid = _uuid(item_id, "item_id")
+    it = ctx.db.get(AnnotationQueueItem, iid)
+    if it is None or it.queue_id != q.id:
+        raise HTTPException(404, "아이템을 찾을 수 없다")
+    if it.status is AnnotationStatus.completed:
+        raise HTTPException(409, "이미 완료된 아이템이다")
+
+    # --- 점수 검증(쓰기 전에, 부작용 없이) ---
+    score_num: float | None = None
+    allowed = set(q.score_config_ids or [])
+    if body.config_id is not None:
+        if body.config_id not in allowed:
+            raise HTTPException(422, "이 큐에 속하지 않은 점수 설정이다")
+        cfg = ctx.db.get(ScoreConfig, _uuid(body.config_id, "config_id"))
+        if cfg is None or cfg.project_id != ctx.project.id:
+            raise HTTPException(404, "점수 설정을 찾을 수 없다")
+        try:
+            validate_score(cfg, body.score_value)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        try:
+            score_num = float(body.score_value)
+        except (TypeError, ValueError):
+            score_num = None   # 범주형 등 숫자가 아닌 점수는 audit·note 에 남는다
+    elif allowed:
+        raise HTTPException(422, "이 큐는 점수 설정을 요구한다(config_id 를 지정하라)")
+    else:
+        score_num = _as_unit_score(body.score_value)   # config 없는 큐는 0..1 숫자(기존 review 호환)
+
+    # --- 원자적 상태 전이: pending 이고 '내가 잡았거나 락이 없거나 만료됨'일 때만 완료 ---
+    me, now = ctx.principal.subject, _now()
+    stale_before = now - LOCK_TTL
+    res = ctx.db.execute(
+        update(AnnotationQueueItem)
+        .where(AnnotationQueueItem.id == iid, AnnotationQueueItem.queue_id == q.id,
+               AnnotationQueueItem.status == AnnotationStatus.pending,
+               or_(AnnotationQueueItem.locked_at.is_(None),
+                   AnnotationQueueItem.locked_at < stale_before,
+                   AnnotationQueueItem.locked_by == me))
+        .values(status=AnnotationStatus.completed, completed_by=me, completed_at=now,
+                score=score_num, note=body.note, locked_by=None, locked_at=None),
+        execution_options={"synchronize_session": False})
+    if res.rowcount == 0:
+        ctx.db.rollback()
+        cur = ctx.db.get(AnnotationQueueItem, iid)
+        if cur is not None and cur.status is AnnotationStatus.completed:
+            raise HTTPException(409, "이미 완료된 아이템이다")
+        raise HTTPException(409, "다른 사람이 검토 중인 아이템이다")
+    audit.record(ctx.db, me, "review.score", "review", f"{it.run_id}:{it.case_id}", ctx.project.id,
+                 {"queue_id": str(q.id), "item_id": str(it.id), "config_id": body.config_id,
+                  "score_value": body.score_value, "note": body.note})
+    ctx.db.commit()
+    ctx.db.expire_all()
+    return _item_out(ctx.db.get(AnnotationQueueItem, iid))
+
+
+def _as_unit_score(value) -> float:
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "점수는 0.0~1.0 숫자여야 한다")
+    if n != n or n < 0.0 or n > 1.0:
+        raise HTTPException(422, "점수는 0.0~1.0 범위여야 한다")
+    return n
 
 
 # ----------------------------------------------------------------------------- 감사 조회

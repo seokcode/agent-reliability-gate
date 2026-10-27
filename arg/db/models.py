@@ -65,6 +65,12 @@ class ScoreDataType(str, enum.Enum):
     boolean = "boolean"
 
 
+class AnnotationStatus(str, enum.Enum):
+    """영속 상태는 둘뿐이다(#56). '진행 중'은 저장하지 않고 locked_at+TTL 에서 파생한다(stale 방지, opus 리뷰)."""
+    pending = "pending"
+    completed = "completed"
+
+
 def _uuid() -> uuid.UUID:
     return uuid.uuid4()
 
@@ -197,6 +203,45 @@ class ScoreConfig(Stamped, Base):
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class AnnotationQueue(Stamped, Base):
+    """사람 검토 큐(#56). 검토 대상을 영속적으로 쌓아 여러 사람이 나눠 처리한다.
+
+    런타임 의존 금지 — Langfuse `AnnotationQueue` 스키마만 벤치마킹, ARG 소유.
+    score_config_ids 는 이 큐에서 매길 점수 척도(ScoreConfig) id 목록. 생성·수정 시 같은 project·비archived 를
+    서버가 검증한다(다른 프로젝트 config 주입 방지). 담당자 목록은 별도 테이블로 두지 않는다 — 접근 권한의 원천은
+    members 이며, 큐가 권한을 이중 관리하면 어긋날 수 있다.
+    """
+    __tablename__ = "annotation_queues"
+    __table_args__ = (UniqueConstraint("project_id", "name"),)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    score_config_ids: Mapped[list | None] = mapped_column(JsonType, nullable=True)   # [uuid str]
+
+
+class AnnotationQueueItem(Stamped, Base):
+    """큐에 쌓인 검토 케이스 하나(#56). (queue, run, case) 로 유일.
+
+    status 는 pending/completed 뿐. 잡은 사람은 locked_by/locked_at 로 표시하며 '진행 중'은 locked_at+TTL 로 파생한다.
+    claim 은 원자적 조건부 UPDATE(compare-and-set)로 동시성 경쟁을 막는다 — 앱 레벨 read-then-write 금지(opus 리뷰).
+    완료 시점에 큐의 score_config 로 점수를 검증한다(validate_score).
+    """
+    __tablename__ = "annotation_queue_items"
+    __table_args__ = (UniqueConstraint("queue_id", "run_id", "case_id"),)
+    queue_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("annotation_queues.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("evaluation_runs.id", ondelete="CASCADE"), index=True)
+    case_id: Mapped[str] = mapped_column(String(200))
+    status: Mapped[AnnotationStatus] = mapped_column(
+        Enum(AnnotationStatus, name="annotation_status"), default=AnnotationStatus.pending, index=True)
+    priority: Mapped[float | None] = mapped_column(Float, nullable=True)   # 생성 시 review.candidates 우선순위
+    locked_by: Mapped[str | None] = mapped_column(String(200), nullable=True)   # 지금 잡고 있는 사람(배정 아님)
+    locked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class Dataset(Stamped, Base):
     """평가 데이터셋 메타데이터. 케이스 본문은 source_uri 쪽(Git/파일/object storage)에 있고 행에는 지문만 둔다."""
     __tablename__ = "datasets"
@@ -279,5 +324,5 @@ class AuditLog(Stamped, Base):
 
 
 EXPECTED_TABLES = {"projects", "workspaces", "members", "users", "sessions", "accounts", "api_keys",
-                   "score_configs", "datasets", "policies", "evaluation_runs",
-                   "comparisons", "release_decisions", "audit_log"}
+                   "score_configs", "annotation_queues", "annotation_queue_items", "datasets", "policies",
+                   "evaluation_runs", "comparisons", "release_decisions", "audit_log"}

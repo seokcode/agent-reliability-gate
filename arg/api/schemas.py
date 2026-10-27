@@ -83,3 +83,26 @@ class OverrideIn(BaseModel):
 class ReviewIn(BaseModel):
     score: float = Field(ge=0.0, le=1.0)
     note: str | None = Field(default=None, max_length=1000)
+
+
+# ----------------------------------------------------------------------------- 사람 검토 큐 (#56)
+class AnnotationQueueIn(BaseModel):
+    """검토 큐 생성·수정. score_config_ids 는 서버가 같은 project·비archived 로 검증한다."""
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    score_config_ids: list[str] = Field(default_factory=list, max_length=50)
+
+
+class QueuePopulateIn(BaseModel):
+    run_id: str
+    top: float | None = Field(default=None, gt=0.0, le=1.0, description="상위 비율. 생략 시 정책 기본값")
+
+
+class QueueCompleteIn(BaseModel):
+    """큐 아이템 완료. 점수는 큐의 score_config 로 검증한다.
+
+    config_id 가 있으면 그 척도로 score_value 를 검증하고, 없으면(큐에 config 미설정) 0..1 숫자로 받는다.
+    """
+    config_id: str | None = None
+    score_value: Any = None
+    note: str | None = Field(default=None, max_length=1000)
