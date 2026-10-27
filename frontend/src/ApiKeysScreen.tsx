@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "./api";
 import type { ApiKeyRow } from "./api";
+import { TokenHelp } from "./ApiApp";
 
 const fmt = (x: string) => new Date(x).toLocaleString("ko-KR");
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -99,35 +100,22 @@ export default function ApiKeysScreen() {
   }
 
   return (
-    <section className="app">
-      <h2>API 키</h2>
+    <section aria-labelledby="keys-h">
+      <h2 id="keys-h">API 키</h2>
       <p className="muted">CI/머신 인증용 API 키를 발급하고 폐기합니다.</p>
 
-      <form onSubmit={onCreate} aria-label="API 키 생성">
-        <label>
-          이름{" "}
-          <input
-            name="name"
-            type="text"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="예: github-actions"
-          />
-        </label>{" "}
-        <label>
-          만료(일){" "}
-          <input
-            name="expires_in_days"
-            type="number"
-            min={1}
-            step={1}
-            value={days}
-            onChange={(e) => setDays(e.target.value)}
-            placeholder="비우면 만료 없음"
-          />
-        </label>{" "}
-        <button type="submit" disabled={creating || !name.trim()}>
+      <form onSubmit={onCreate} aria-label="API 키 생성" className="field-row">
+        <div className="field">
+          <label htmlFor="apikey-name">이름</label>
+          <input id="apikey-name" name="name" type="text" required value={name}
+                 onChange={(e) => setName(e.target.value)} placeholder="예: github-actions" />
+        </div>
+        <div className="field">
+          <label htmlFor="apikey-days">만료(일)</label>
+          <input id="apikey-days" name="expires_in_days" type="number" min={1} step={1} value={days}
+                 onChange={(e) => setDays(e.target.value)} placeholder="비우면 만료 없음" />
+        </div>
+        <button type="submit" className="btn-primary" disabled={creating || !name.trim()}>
           {creating ? "생성 중…" : "키 생성"}
         </button>
       </form>
@@ -224,6 +212,8 @@ export default function ApiKeysScreen() {
           </tbody>
         </table>
       )}
+
+      <TokenHelp />
     </section>
   );
 }
