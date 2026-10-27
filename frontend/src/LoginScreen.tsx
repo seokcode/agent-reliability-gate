@@ -24,29 +24,35 @@ export default function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
       <header><div><h1>ARG · Agent Reliability Gate</h1><p className="muted">계정으로 로그인하세요.</p></div></header>
       <main id="main">
         <OnboardingGuide />
-        <form onSubmit={submit} aria-describedby={error ? `${id}-err` : undefined}>
-          <p>
-            <label htmlFor={`${id}-email`}>이메일</label>{' '}
-            <input id={`${id}-email`} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          </p>
-          <p>
-            <label htmlFor={`${id}-pw`}>비밀번호</label>{' '}
-            <input id={`${id}-pw`} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-          </p>
-          {error && <p id={`${id}-err`} role="alert" className="error">{error}</p>}
-          <button type="submit" disabled={busy || !email || !password}>{busy ? '로그인 중…' : '로그인'}</button>
-        </form>
-
-        <details>
-          <summary>API 토큰으로 로그인 (CI·자동화용)</summary>
-          <p className="muted">사람 로그인이 아니라 CI/자동화가 쓰는 키입니다. 로그인 후 설정에서 발급할 수 있습니다.</p>
-          <form onSubmit={(e) => { e.preventDefault(); setToken(token); onAuthed() }}>
-            <label htmlFor={`${id}-tok`}>API 토큰</label>{' '}
-            <input id={`${id}-tok`} type="password" autoComplete="off" value={token} onChange={(e) => setTok(e.target.value)} />{' '}
-            <button type="submit" disabled={!token}>연결</button>
+        <div className="auth">
+          <form className="auth-card" onSubmit={submit} aria-describedby={error ? `${id}-err` : undefined}>
+            <div className="field">
+              <label htmlFor={`${id}-email`}>이메일</label>
+              <input id={`${id}-email`} type="email" autoComplete="username" placeholder="you@example.com" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-pw`}>비밀번호</label>
+              <input id={`${id}-pw`} type="password" autoComplete="current-password" placeholder="••••••••" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            </div>
+            {error && <p id={`${id}-err`} role="alert" className="error">{error}</p>}
+            <button type="submit" className="btn-primary" disabled={busy || !email || !password}>{busy ? '로그인 중…' : '로그인'}</button>
           </form>
-          <TokenHelp />
-        </details>
+
+          <details className="auth-alt">
+            <summary>API 토큰으로 로그인 (CI·자동화용)</summary>
+            <div className="auth-alt-body">
+              <p className="muted" style={{ marginTop: 0 }}>사람 로그인이 아니라 CI/자동화가 쓰는 키입니다. 로그인 후 설정에서 발급할 수 있습니다.</p>
+              <form onSubmit={(e) => { e.preventDefault(); setToken(token); onAuthed() }}>
+                <div className="field">
+                  <label htmlFor={`${id}-tok`}>API 토큰</label>
+                  <input id={`${id}-tok`} type="password" autoComplete="off" placeholder="arg_..." value={token} onChange={(e) => setTok(e.target.value)} />
+                </div>
+                <button type="submit" className="btn-primary" disabled={!token}>연결</button>
+              </form>
+              <TokenHelp />
+            </div>
+          </details>
+        </div>
       </main>
     </div>
   )
