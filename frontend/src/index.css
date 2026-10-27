@@ -100,6 +100,13 @@ button { cursor: pointer; }
 .help h2 { margin-top: 0; font-size: 1.05rem; }
 .help code { overflow-wrap: anywhere; }
 
+/* 온보딩 흐름도(#102): CI 평가 → API 업로드 → 웹 비교·승인 → PR 게이트 */
+.onboarding .flow { margin-top: 10px; color: var(--muted); max-width: 100%; }
+.flow .flow-box { fill: var(--surface); stroke: var(--brand); stroke-width: 1.5; }
+.flow .flow-title { fill: var(--text); font-size: 15px; font-weight: 600; }
+.flow .flow-desc { fill: var(--muted); font-size: 11px; }
+.flow .flow-line { stroke: var(--muted); stroke-width: 2; }
+
 .big { font-size: 1.8rem; font-weight: 700; margin: 4px 0; }
 .bar { display: inline-block; width: 160px; height: 8px; margin-left: 10px; background: var(--border); border-radius: 4px; vertical-align: middle; overflow: hidden; }
 .bar-fill { display: block; height: 100%; background: var(--muted); }

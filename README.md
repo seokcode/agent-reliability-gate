@@ -77,6 +77,24 @@ ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니�
 
 Docker 와 Python 3 만 있으면 `python scripts/try_it.py` 한 줄로 ARG 를 내 PC 에 띄우고, 승인 전 차단·회귀 차단·예외 승인 흐름을 20단계로 자동 점검하고 화면에서 볼 수 있습니다. 안내: [docs/demo.md](docs/demo.md). (체험용이며 Kubernetes 배포 검증이 아닙니다.)
 
+## 빠른 시작: 접속 → 로그인 → 판단 읽기
+
+ARG Web 은 **리뷰·승인 콘솔**입니다. 코드 CI 가 테스트로 머지를 막듯, ARG 는 AI 품질 회귀로 릴리스를 막습니다. 데이터는 아래 흐름으로 들어오며, 웹에서 프로젝트·데이터셋·실행을 만들거나 GitHub 레포를 연결하지는 않습니다.
+
+```
+CI 평가 → API 업로드 → 웹 비교·승인 → PR 게이트
+(GitHub    (결과 JSON    (이 콘솔에서     (PR 코멘트 +
+ Actions)   을 ARG API)   품질 변화 비교)   commit status)
+```
+
+1. **접속**: 배포된 ARG Web 주소(운영자가 안내)로 들어갑니다. 비어 있는 화면에는 "ARG 란?" 소개와 위 흐름 그림이 먼저 보입니다.
+2. **로그인**: 이메일·비밀번호로 로그인합니다. 계정은 웹에서 가입하지 않고 CLI 로 만듭니다 — 운영자가 `arg user create-admin --email you@example.com --random` 으로 발급합니다. CI·자동화는 사람 로그인 대신 API 토큰을 씁니다.
+3. **데이터 넣기**(비어 있을 때): CI 워크플로(`.github/workflows/arg.yml`)가 평가 결과를 PR 에 코멘트하고, 평가 실행·비교는 `POST /v1/projects/{slug}/runs`·`/comparisons` 로 API 에 올립니다. 한 바퀴를 바로 보려면 실행 중인 API 에 `python scripts/demo_seed.py` 로 실제 레코드를 만듭니다.
+4. **판단 읽기**: 로그인 후 프로젝트를 고르고 **비교·결정** 탭에서 release 결정 배지를 봅니다.
+   - `pass`(통과) / `warn`(경고, 차단 안 함) / `fail`(실패, 차단) / `not_ready`(판정 불가 — 데이터셋 지문과 정책 기준값이 아직 승인되지 않음).
+   - `not_ready` 는 **승인** 탭에서 데이터셋과 정책 기준값을 승인하면 벗어납니다. `fail`·`warn` 은 승인자가 사유와 함께 **예외 승인**할 수 있습니다.
+   - 자세한 순서와 예시는 **[docs/getting-started.md](docs/getting-started.md)** 를 보세요.
+
 ## 개발 시작
 
 ```bash
