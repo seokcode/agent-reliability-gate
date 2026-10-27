@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api, getToken, setToken, authMe, authLogout, type ComparisonRow, type DatasetRow, type Decision, type DecisionRow, type PolicyRow, type Project, type ReviewQueue, type RunRow } from './api'
 import { CasesTable, MetricsTable } from './App'
 import LoginScreen from './LoginScreen'
+import ApiKeysScreen from './ApiKeysScreen'
 import { DECISIONS, RUN_STATUSES, decisionCounts, decisionTrend, passRate, runStatusCounts, topViolations } from './dashboard'
 import type { Comparison } from './types'
 import './index.css'
@@ -332,8 +333,8 @@ export function Dashboard({ slug }: { slug: string }) {
   )
 }
 
-type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review'
-const TABS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토']]
+type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review' | 'keys'
+const TABS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토'], ['keys', 'API 키']]
 
 export default function ApiApp() {
   // 인증 상태: 토큰(CI용)이 있으면 즉시 'in', 없으면 세션 쿠키를 확인한다.
@@ -376,6 +377,13 @@ export default function ApiApp() {
       <main id="main" tabIndex={-1}>
       <Err msg={projects.error || proj.error} />
       {projects.data?.length === 0 && !projects.error && <NoProjectsHelp />}
+      {projects.data?.length === 0 && !projects.error && (
+        // 프로젝트가 없어도 CI/머신용 API 키는 발급·관리할 수 있다(계정 수준 기능).
+        <details className="keys-standalone">
+          <summary>API 키 관리 (CI·자동화용)</summary>
+          <ApiKeysScreen />
+        </details>
+      )}
       {slug && (
         <>
           <Tabs tabs={TABS} value={tab} onChange={setTab}>
@@ -397,6 +405,7 @@ export default function ApiApp() {
             {tab === 'runs' && <Runs slug={slug} role={role} onChange={cmps.reload} />}
             {tab === 'approvals' && <Approvals slug={slug} role={role} />}
             {tab === 'review' && <Review slug={slug} />}
+            {tab === 'keys' && <ApiKeysScreen />}
           </Tabs>
         </>
       )}

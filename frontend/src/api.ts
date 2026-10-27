@@ -19,6 +19,12 @@ export interface DecisionCreated extends DecisionRow { exit_code: number; approv
 export interface ReviewItem { case_id: string; priority?: number; reasons?: string[]; reviewed: boolean }
 export interface ReviewQueue { run_id: string; top_fraction: number; items: ReviewItem[] }
 
+export interface ApiKeyRow {
+  id: string; subject: string; masked: string; scope: string; created_by: string
+  created_at: string; last_used_at: string | null; expires_at: string | null; revoked_at: string | null; active: boolean
+}
+export interface ApiKeyCreated extends ApiKeyRow { token: string; warning: string }
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) { super(message); this.status = status }
@@ -92,4 +98,8 @@ export const api = {
   override: (s: string, did: string, reason: string) => call<DecisionRow>('POST', `${p(s)}/decisions/${did}/override`, { reason }),
   reviewQueue: (s: string, runId: string) => call<ReviewQueue>('GET', `${p(s)}/runs/${runId}/review-queue`),
   review: (s: string, runId: string, caseId: string, score: number) => call<unknown>('POST', `${p(s)}/runs/${runId}/review/${encodeURIComponent(caseId)}`, { score }),
+  // API 키(#60, CI/머신 인증). 프로젝트 경계 밖, 호출자 기준.
+  listKeys: () => call<ApiKeyRow[]>('GET', '/keys'),
+  createKey: (body: { name: string; expires_in_days?: number }) => call<ApiKeyCreated>('POST', '/keys', body),
+  revokeKey: (id: string) => call<ApiKeyRow>('POST', `/keys/${encodeURIComponent(id)}/revoke`),
 }

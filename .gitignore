@@ -53,3 +53,6 @@ arg-product-impl-plan-1025.md
 
 # deepeval 이 실행 중 만드는 로컬 상태
 .deepeval/
+
+# graphify 로컬 지식그래프(코드 탐색용, 커밋하지 않음)
+graphify-out/
