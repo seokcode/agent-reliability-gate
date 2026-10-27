@@ -79,6 +79,19 @@ api.otlpEndpoint: http://<기존-OTLP-수집기>            # 트레이스를 �
 | 트레이스 | (수집기 없으면 꺼짐) | `api.otlpEndpoint=<기존 OTLP>` |
 | 관리자 | 자동 생성(아이디 `admin`) | 동일 — 또는 `bootstrapAdmin.enabled=false` 후 `arg user create-admin` |
 
+## 이미지 플랫폼 (arm64 / amd64)
+
+- **로컬 개발**: Mac(arm64)에서 네이티브로 빌드하는 게 빠릅니다.
+- **배포**: 노드 아키텍처에 맞춰야 합니다. amd64 노드(대부분의 클라우드)에는 `--platform linux/amd64` 로 빌드·로드합니다. 플랫폼이 어긋나면 CRI 가 조용히 무시하고 레지스트리 pull 로 폴백할 수 있습니다(디버깅 어려움).
+- **레지스트리 없는 단일 노드 import**(현재 Zadara 경로): 노드 arch 에 맞춘 단일 플랫폼으로 빌드→전송→import 합니다.
+  ```sh
+  docker buildx build --platform linux/amd64 -f deploy/docker/Dockerfile --target api -t arg-api:<tag> --load .
+  docker save arg-api:<tag> | gzip > arg-api.tar.gz        # 노드로 scp
+  sudo k3s ctr -n k8s.io images import --platform linux/amd64 arg-api.tar.gz
+  ```
+  import 후 노드의 임시 tar 는 즉시 지웁니다(디스크 압박 방지).
+- 레지스트리 게시 경로(GHCR 등)는 `docker buildx` multi-arch manifest(amd64+arm64)로 push 합니다(게시 워크플로, 현재 미사용).
+
 ## 더 보기
 - 설치 후 첫 사용: [getting-started.md](getting-started.md)
 - 운영 레퍼런스(백업·장애·관측): [runbook.md](runbook.md)
