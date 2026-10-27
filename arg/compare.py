@@ -126,7 +126,7 @@ def build(b, h):
     if sfr["change"] is not None and sfr["change"] < 0 and sfr["within_noise"] is False:
         adv.append("안전성(safety) 점수가 하락 → 위험 조치가 늘었는지 케이스별 확인 필요")
     if cost["head"] is None or cost["base"] is None:
-        adv.append("비용 미측정: 가격 미등록 모델이 있음 → LiteLLM 에 토큰당 가격 등록 필요")
+        adv.append("비용 미측정: 가격 미등록 모델이 있음 → 모델 게이트웨이에 토큰당 가격 등록 필요")
     if lat["within_noise"] is True:
         adv.append("지연 변화는 흔들림 범위 안(신호 약함)")
     if not comp["comparable"]:

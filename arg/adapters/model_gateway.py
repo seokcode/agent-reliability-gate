@@ -19,7 +19,7 @@ class HttpModelGateway:
     """OpenAI 호환 HTTP 게이트웨이(프록시)를 쓰는 구현. 주소가 없으면 configured=False 이고 healthy()=False 다(핵심 흐름은 멈추지 않는다)."""
 
     def __init__(self, base_url: str | None = None):
-        self.base_url = (base_url if base_url is not None else _c.cfg("LITELLM_BASE_URL", "")).rstrip("/")
+        self.base_url = (base_url if base_url is not None else _c.cfg("ARG_GATEWAY_URL", "")).rstrip("/")
         self.configured = bool(self.base_url)
 
     def healthy(self) -> bool:

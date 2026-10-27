@@ -48,7 +48,7 @@ def test_job_injects_model_key_as_secret_ref_with_documented_name():
     # 평가 Job 이 모델 게이트웨이(LiteLLM) 를 호출할 키. 운영자 체크리스트(NOTES.txt/README)의
     # Secret 이름과 반드시 일치해야 한다. 값이 아니라 Secret 참조로만 들어간다(#10).
     env = manifest()["spec"]["template"]["spec"]["containers"][0]["env"]
-    key = next(e for e in env if e["name"] == "LITELLM_API_KEY")
+    key = next(e for e in env if e["name"] == "ARG_GATEWAY_KEY")
     assert "value" not in key
     ref = key["valueFrom"]["secretKeyRef"]
     assert ref["name"] == "arg-eval-model-key" and ref["key"] == "key"
@@ -58,7 +58,7 @@ def test_job_injects_model_key_as_secret_ref_with_documented_name():
 
 def test_job_omits_model_key_when_model_secret_disabled():
     env = manifest(model_secret=None)["spec"]["template"]["spec"]["containers"][0]["env"]
-    assert not any(e["name"] == "LITELLM_API_KEY" for e in env)
+    assert not any(e["name"] == "ARG_GATEWAY_KEY" for e in env)
 
 
 def test_kubernetes_executor_uses_default_model_secret_name():
@@ -69,7 +69,7 @@ def test_kubernetes_executor_uses_default_model_secret_name():
     ex.submit(REQ)
     _, _, body = http.calls[0]
     env = body["spec"]["template"]["spec"]["containers"][0]["env"]
-    ref = next(e for e in env if e["name"] == "LITELLM_API_KEY")["valueFrom"]["secretKeyRef"]
+    ref = next(e for e in env if e["name"] == "ARG_GATEWAY_KEY")["valueFrom"]["secretKeyRef"]
     assert ref["name"] == "arg-eval-model-key"
 
 
@@ -157,26 +157,26 @@ def test_build_and_noop():
 
 def test_job_gets_the_gateway_url_from_the_api_environment_and_never_a_secret_value(monkeypatch):
     """#23: API 에만 있던 LITELLM_BASE_URL 이 Job 에 전달되지 않으면 Job 은 로컬 기본값(127.0.0.1:4000)으로 호출해 클러스터에서 연결되지 않는다."""
-    assert "LITELLM_BASE_URL" not in {e["name"] for e in manifest()["spec"]["template"]["spec"]["containers"][0]["env"]}       # 주소가 없으면 넣지 않는다
+    assert "ARG_GATEWAY_URL" not in {e["name"] for e in manifest()["spec"]["template"]["spec"]["containers"][0]["env"]}       # 주소가 없으면 넣지 않는다
     env = {e["name"]: e for e in manifest(gateway_url="http://litellm.gateway.svc:4000")["spec"]["template"]["spec"]["containers"][0]["env"]}
-    assert env["LITELLM_BASE_URL"] == {"name": "LITELLM_BASE_URL", "value": "http://litellm.gateway.svc:4000"}
-    assert "valueFrom" in env["LITELLM_API_KEY"] and "value" not in env["LITELLM_API_KEY"]                                  # 키는 여전히 Secret 참조
+    assert env["ARG_GATEWAY_URL"] == {"name": "ARG_GATEWAY_URL", "value": "http://litellm.gateway.svc:4000"}
+    assert "valueFrom" in env["ARG_GATEWAY_KEY"] and "value" not in env["ARG_GATEWAY_KEY"]                                  # 키는 여전히 Secret 참조
     # KubernetesExecutor.submit 은 자신의 환경변수에서 주소를 읽어 매니페스트에 싣는다
-    monkeypatch.setenv("LITELLM_BASE_URL", "http://gw.example.test:4000")
+    monkeypatch.setenv("ARG_GATEWAY_URL", "http://gw.example.test:4000")
     http = FakeK8s({"POST": (201, {})})
     executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=http).submit(REQ)
     sent = http.calls[0][2]["spec"]["template"]["spec"]["containers"][0]["env"]
-    assert {"name": "LITELLM_BASE_URL", "value": "http://gw.example.test:4000"} in sent
-    monkeypatch.delenv("LITELLM_BASE_URL")
+    assert {"name": "ARG_GATEWAY_URL", "value": "http://gw.example.test:4000"} in sent
+    monkeypatch.delenv("ARG_GATEWAY_URL")
     http2 = FakeK8s({"POST": (201, {})})
     executors.KubernetesExecutor(image="img@sha256:" + "b" * 64, http=http2).submit(REQ)
-    assert "LITELLM_BASE_URL" not in {e["name"] for e in http2.calls[0][2]["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert "ARG_GATEWAY_URL" not in {e["name"] for e in http2.calls[0][2]["spec"]["template"]["spec"]["containers"][0]["env"]}
 
 
 # ---- #73: 모델 키 Secret fail-fast ----------------------------------------------------------------------------
 
 def _key_env(m):
-    return next(e for e in m["spec"]["template"]["spec"]["containers"][0]["env"] if e["name"] == "LITELLM_API_KEY")
+    return next(e for e in m["spec"]["template"]["spec"]["containers"][0]["env"] if e["name"] == "ARG_GATEWAY_KEY")
 
 
 def test_model_key_secret_is_required_not_optional_and_can_be_renamed_or_omitted():
@@ -185,7 +185,7 @@ def test_model_key_secret_is_required_not_optional_and_can_be_renamed_or_omitted
     ref2 = _key_env(manifest(model_secret=("my-key", "token")))["valueFrom"]["secretKeyRef"]
     assert ref2["name"] == "my-key" and ref2["key"] == "token" and ref2["optional"] is False
     names = {e["name"] for e in manifest(model_secret=None)["spec"]["template"]["spec"]["containers"][0]["env"]}
-    assert "LITELLM_API_KEY" not in names                                                        # 인증 없는 게이트웨이
+    assert "ARG_GATEWAY_KEY" not in names                                                        # 인증 없는 게이트웨이
 
 
 def test_model_secret_settings_come_from_environment(monkeypatch):

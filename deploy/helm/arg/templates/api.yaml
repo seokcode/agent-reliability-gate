@@ -68,11 +68,11 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- with .Values.api.upstream.litellmBaseUrl }}
-            - name: LITELLM_BASE_URL
+            - name: ARG_GATEWAY_URL
               value: {{ . | quote }}
             {{- end }}
             {{- with .Values.api.upstream.langfuseHost }}
-            - name: LANGFUSE_HOST
+            - name: ARG_TRACE_HOST
               value: {{ . | quote }}
             {{- end }}
             {{- with .Values.api.otlpEndpoint }}
