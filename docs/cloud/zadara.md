@@ -215,10 +215,10 @@ python3 scripts/e2e.py --api http://127.0.0.1:18000   # 33/33 통과 기대(결�
 
 ARG 웹을 브라우저로 쓰려면 Ingress를 켠다. 웹(`/`)과 API(`/v1`,`/docs`)가 **단일 host로 same-origin** 서빙되어 CORS가 필요 없다.
 
-- **web 이미지의 `VITE_ARG_API_URL`을 접속 host와 같게** 빌드한다. 빈 값이면 same-origin 상대경로(`/v1`,`/auth`)로 호출한다(Traefik 단일 host 서빙이면 빈 값으로 충분).
+- **web 이미지의 `VITE_ARG_API_URL`을 접속 host와 같게** 빌드한다. ⚠ **비우면 정적 데모 화면(App.tsx)으로 빌드되어 로그인·탭·관측이 없다** — 운영 콘솔(ApiApp.tsx)을 쓰려면 반드시 접속 host 를 준다(`push-images.sh` 는 `ARG_WEB_API_URL` 로 받는다).
   ```sh
   docker buildx build --platform linux/amd64 -f deploy/docker/Dockerfile.web \
-    --build-arg VITE_ARG_API_URL=http://<EIP>.nip.io -t arg-web:zadara --load .
+    --build-arg VITE_ARG_API_URL=http://<EIP>.nip.io -t arg-web:<tag> --load .
   # → save/import (5절과 동일)
   ```
 - 실 DNS가 없으면 **`<EIP>.nip.io`**(공개 와일드카드 DNS, EIP를 그대로 해석)를 host로 쓴다.
