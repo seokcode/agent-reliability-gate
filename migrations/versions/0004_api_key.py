@@ -1,6 +1,6 @@
 """api_key: 발급·만료·폐기·사용추적이 되는 CI/머신 인증 키 (#60)
 
-벤치마킹(스키마만, 런타임 의존 없음): Langfuse ApiKey, LiteLLM VerificationToken.
+설계 참고(스키마만, 런타임 의존 없음): 관측·게이트웨이 계열 도구의 API 키/검증 토큰 스키마.
 사람 웹 로그인이 아니라 CI/자동화용 인증 수단이다(웹 로그인은 별도 User/Session 경로).
 
 Revision ID: 0004

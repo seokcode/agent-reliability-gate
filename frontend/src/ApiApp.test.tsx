@@ -99,7 +99,7 @@ describe('ApiApp', () => {
     expect(sessionStorage.getItem('arg:token')).toBe('tok-abc')
   })
 
-  it('sends the bearer token and never calls LiteLLM/Langfuse directly', async () => {
+  it('sends the bearer token and never calls upstream (gateway/trace) services directly', async () => {
     render(<ApiApp />)
     await waitFor(() => expect(screen.getByText('비교와 release 결정')).toBeInTheDocument())
     expect(calls.length).toBeGreaterThan(0)

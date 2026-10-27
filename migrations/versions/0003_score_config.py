@@ -1,6 +1,6 @@
 """score_config: 점수 스키마 정의(숫자/범주/불리언) (#55)
 
-벤치마킹(스키마만, 런타임 의존 없음): Langfuse ScoreConfig.
+설계 참고(스키마만, 런타임 의존 없음): 관측 도구의 score 설정 스키마.
 
 Revision ID: 0003
 Revises: 0002

@@ -1,7 +1,7 @@
 """점수 입력 검증(#55). `ScoreConfig` 가 규정한 척도에 값이 맞는지 순수 함수로 강제한다.
 
 서버(검토 점수 기록 API)가 이 함수로 입력을 검증한다. 입력을 변형하지 않는다(immutable).
-벤치마킹(스키마만, 런타임 의존 없음): Langfuse score 유형(NUMERIC/CATEGORICAL/BOOLEAN).
+설계 참고(스키마만, 런타임 의존 없음): 관측 도구의 score 유형(NUMERIC/CATEGORICAL/BOOLEAN) 패턴.
 """
 from __future__ import annotations
 
