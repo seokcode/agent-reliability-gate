@@ -182,9 +182,13 @@ def test_upgrade_output_has_no_password_postgres(pg_url, monkeypatch):
         c.execute(text("CREATE SCHEMA public"))
     eng.dispose()
     res = admin.upgrade(to="head")
-    # URL 의 비번이 출력/대상 문자열에 새지 않는다
+    # URL 의 비번이 '자격증명 위치'(user:pw@host)로 새지 않는다.
+    # 주의: 비번이 user/dbname 과 우연히 겹칠 수 있으므로 단순 substring 이 아니라
+    # 비번이 놓이는 자리(`:<pw>@`)가 없는지로 검사한다(거짓 양성 방지).
     from urllib.parse import urlsplit
     pw = urlsplit(pg_url).password
     if pw:
-        assert pw not in res.output
-        assert pw not in res.target
+        assert f":{pw}@" not in res.output
+        assert f":{pw}@" not in res.target
+        # target 의 netloc 에 password 컴포넌트가 아예 없어야 한다
+        assert urlsplit(res.target).password is None
