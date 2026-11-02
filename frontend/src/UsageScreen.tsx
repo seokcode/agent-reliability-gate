@@ -1,0 +1,69 @@
+import { useEffect, useState } from 'react'
+import { api } from './api'
+import type { UsageGroup, UsageResponse } from './api'
+
+const GROUPS: [string, string][] = [['team,agent', '팀 · 에이전트'], ['team', '팀'], ['agent', '에이전트'], ['model', '모델']]
+const COL: Record<string, string> = { team: '팀', agent: '에이전트', model: '모델' }
+
+const num = (n: number) => n.toLocaleString('ko-KR')
+
+function costCell(g: UsageGroup) {
+  if (g.cost_usd === null) return <span className="muted" title="가격이 등록되지 않은 모델의 실행. 0원이 아닙니다.">모름</span>
+  const v = `$${g.cost_usd.toFixed(6)}`
+  return g.cost_status === 'partial' ? <span title="일부 실행의 비용을 몰라 실제 비용은 이보다 큽니다.">{v} (하한)</span> : <>{v}</>
+}
+
+/** 사용량(읽기 전용, #130): 저장된 실행 결과 요약을 팀·에이전트·모델별로 합산해 보여 준다. 한도·알림·차단은 하지 않는다. */
+export default function UsageScreen({ slug }: { slug: string }) {
+  const [group, setGroup] = useState('team,agent')
+  const [data, setData] = useState<UsageResponse | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    setData(null)
+    setError(null)
+    api.usage(slug, group)
+      .then((d) => { if (live) setData(d) })
+      .catch((e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
+    return () => { live = false }
+  }, [slug, group])
+
+  const cols = data?.group_by ?? group.split(',')
+  return (
+    <section aria-labelledby="usage-h">
+      <h2 id="usage-h">토큰·비용 사용량</h2>
+      <p className="muted">성공한 실행의 저장된 결과를 합산합니다(에이전트 호출 + 판정 호출). 읽기 전용이며 팀별 한도·알림·차단은 제공하지 않습니다.</p>
+      <label>묶는 기준 <select aria-label="묶는 기준" value={group} onChange={(e) => setGroup(e.target.value)}>
+        {GROUPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select></label>
+      {error && <p role="alert" className="err">{error}</p>}
+      {!data && !error && <p role="status" className="muted">불러오는 중…</p>}
+      {data && data.groups.length === 0 && (
+        <p className="muted">집계할 성공한 실행이 없습니다. <code>arg run --team 팀 --agent 에이전트</code> 로 태그를 붙이면 팀·에이전트별로 묶입니다.</p>
+      )}
+      {data && data.groups.length > 0 && (
+        <>
+          <table className="metrics">
+            <thead><tr>{cols.map((c) => <th key={c} scope="col">{COL[c] ?? c}</th>)}<th scope="col">실행</th><th scope="col">호출</th><th scope="col">토큰</th><th scope="col">비용</th></tr></thead>
+            <tbody>
+              {data.groups.map((g) => (
+                <tr key={cols.map((c) => g.key[c]).join('|')}>
+                  {cols.map((c) => <td key={c}>{g.key[c]}</td>)}
+                  <td>{num(g.runs)}</td>
+                  <td>{num(g.calls)}</td>
+                  <td>{g.tokens === null ? <span className="muted">모름</span> : num(g.tokens)}</td>
+                  <td>{costCell(g)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted">
+            최근 성공 실행 {num(data.runs_considered)}건 기준{data.runs_considered >= data.limit ? ` (상한 ${num(data.limit)}건에서 잘림)` : ''}
+            {data.skipped_runs > 0 ? ` · 형식을 읽지 못해 건너뛴 실행 ${num(data.skipped_runs)}건` : ''}. {data.groups.some((g) => g.cost_status !== 'measured') ? "비용이 '모름' 또는 '(하한)'인 행에는 가격이 등록되지 않은 모델의 실행이 섞여 있습니다." : ''}
+          </p>
+        </>
+      )}
+    </section>
+  )
+}

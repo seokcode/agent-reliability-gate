@@ -366,6 +366,34 @@ def list_runs(request: Request, limit: int = 50, offset: int = 0, ctx: Ctx = Dep
     return [run_out(r) for r in runs]
 
 
+@router.get("/projects/{slug}/usage", tags=["usage"])
+def project_usage(group: str = "team,agent", since: str | None = None, until: str | None = None, limit: int = 500,
+                  ctx: Ctx = Depends(project_access(Role.viewer))):
+    """성공한 실행의 저장된 결과 요약을 팀·에이전트·모델별로 합산한다(읽기 전용, DB 변경 없음, #130).
+    비용은 가격을 모르면 0 이 아니라 null/partial 이다. 최근 limit(최대 1000)건만 본다."""
+    from .. import usage as us
+    try:
+        group_by = tuple(g for g in group.split(",") if g) or ("team", "agent")
+        t_since, t_until = us.parse_iso(since) if since else None, us.parse_iso(until) if until else None
+        if (since and t_since is None) or (until and t_until is None):
+            raise us.UsageError("since/until 은 ISO 날짜(예: 2026-11-01)")
+        n = max(1, min(limit, 1000))
+        q = (select(EvaluationRun).where(EvaluationRun.project_id == ctx.project.id, EvaluationRun.status == RunStatus.succeeded,
+                                         EvaluationRun.result_summary.is_not(None))
+             .order_by(EvaluationRun.created_at.desc()).limit(n))
+        runs, skipped = [], 0
+        for r in ctx.db.scalars(q):
+            try:
+                runs.append(us.run_record(r.result_summary, f"run:{r.id}"))
+            except (KeyError, TypeError, AttributeError):
+                skipped += 1
+        rows = us.aggregate(runs, group_by, t_since, t_until)
+    except us.UsageError as e:
+        raise HTTPException(422, str(e))
+    return {"group_by": list(group_by), "groups": rows, "runs_considered": len(runs), "skipped_runs": skipped, "limit": n,
+            "note": "저장된 결과 요약 기준. 비용이 '모름'이면 가격이 등록되지 않은 모델의 실행이 있다(0원이 아님)."}
+
+
 @router.get("/projects/{slug}/runs/{run_id}", tags=["runs"])
 def get_run(run_id: str, request: Request, include_result: bool = False, ctx: Ctx = Depends(project_access(Role.viewer))):
     run = _get(ctx.db, EvaluationRun, _uuid(run_id, "run_id"), ctx.project, "실행")

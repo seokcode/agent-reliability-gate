@@ -23,6 +23,10 @@ rules:
     max_increase_pct: 50
     severity: warn
     optional: true
+  - metric: tokens             # 호출당 토큰이 50% 넘게 늘면 경고(차단 아님). 토큰 미터링(#130)
+    max_increase_pct: 50
+    severity: warn
+    optional: true
   - metric: evidence_combined  # 근거 약함 임계값(arg/evidence_weights.json 의 weak_threshold)
     min_value: 0.20
     severity: warn

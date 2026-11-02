@@ -278,7 +278,7 @@ describe('접근성·내비게이션(#31 첫 조각, #123 사이드바)', () => 
     render(<ApiApp />)
     const navNode = await navEl()
     const items = await within(navNode).findAllByRole('button')
-    expect(items.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토', '관측', 'API 키'])
+    expect(items.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토', '관측', '사용량', 'API 키'])
     const current = items.find((t) => t.getAttribute('aria-current') === 'page')!
     expect(current).toHaveTextContent('비교·결정')                                 // 기본 화면은 기존 동작 그대로
     expect(navNode).toHaveAttribute('aria-label', '화면 구역')

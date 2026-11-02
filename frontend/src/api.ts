@@ -52,6 +52,13 @@ export interface ApiKeyRow {
 }
 export interface ApiKeyCreated extends ApiKeyRow { token: string; warning: string }
 
+// 사용량(#130): 저장된 실행 결과 요약의 읽기 전용 집계. 비용은 가격을 모르면 null(0 아님).
+export interface UsageGroup {
+  key: Record<string, string>; runs: number; calls: number; tokens: number | null
+  cost_usd: number | null; cost_status: 'measured' | 'partial' | 'unknown'; cost_unknown_runs: number
+}
+export interface UsageResponse { group_by: string[]; groups: UsageGroup[]; runs_considered: number; skipped_runs: number; limit: number; note: string }
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) { super(message); this.status = status }
@@ -145,6 +152,7 @@ export const api = {
   // 관측(#96) — 프로젝트 경계 밖(플랫폼 지표). 로그인 필요.
   obsPanels: () => call<PanelCatalog>('GET', '/observability/panels'),
   obsPanel: (id: string, range: string) => call<PanelData>('GET', `/observability/panels/${encodeURIComponent(id)}?range=${encodeURIComponent(range)}`),
+  usage: (s: string, group = 'team,agent') => call<UsageResponse>('GET', `${p(s)}/usage?group=${encodeURIComponent(group)}`),
   // API 키(#60, CI/머신 인증). 프로젝트 경계 밖, 호출자 기준.
   listKeys: () => call<ApiKeyRow[]>('GET', '/keys'),
   createKey: (body: { name: string; expires_in_days?: number }) => call<ApiKeyCreated>('POST', '/keys', body),
