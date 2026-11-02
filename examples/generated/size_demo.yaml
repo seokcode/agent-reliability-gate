@@ -1,0 +1,19 @@
+# 생성형 평가 명세 예시 (docs/generated-eval.md). 형식은 예시이며 컬럼 수에 제한이 없다.
+version: 1
+name: size_demo
+seed: 7
+count: 50
+columns:
+  - {name: n, type: int, min: 1, max: 1000}
+  - {name: m, type: int, min: 1, max: n}
+  - {name: kind, type: choice, values: [a, b, c], weights: [5, 3, 1]}
+  - {name: tag, type: str, length: [2, 5]}
+constraints: ["m <= n"]
+render: "n={n} m={m} kind={kind} tag={tag}"
+labels: [small, big]
+oracle: {kind: expr, expr: "'big' if n > 500 else 'small'"}
+oracle_alt: {kind: expr, expr: "'small' if not (n > 500) else 'big'"}
+known:
+  - {input: {n: 501, m: 1, kind: a, tag: xx}, expected: big}
+  - {input: {n: 500, m: 1, kind: a, tag: xx}, expected: small}
+properties: ["output in ['small', 'big']"]

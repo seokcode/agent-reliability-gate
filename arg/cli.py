@@ -7,6 +7,7 @@
   arg publish out/cmp.json --to frontend/public/data                                화면용 정적 JSON 복사
   arg gate    out/cmp.json --policy policies/default.yaml [--allow-not-ready]     release 결정(pass/warn/fail/not_ready), 종료 코드로 CI 를 차단
   arg push-scores --run out/head.json                                               케이스별 점수를 trace 에 score 로 적재(멱등)
+  arg gen build|verify|synth|import                                                   생성형 평가 케이스 만들기(#129)
   arg db current                                                                    현재 alembic 리비전 + 테이블 drift(없음/누락/초과)
   arg db upgrade [--to head]                                                        alembic upgrade 를 프로그램적으로 실행
   arg db check                                                                      연결 + 스키마 head 검사(exit 0/1/2, CI·헬스체크용)
@@ -396,6 +397,84 @@ def cmd_db_check(a):
     return res.exit_code
 
 
+# ---------------------------------------------------------------- gen (생성형 평가, #129)
+def _gen_fail(msg, code=2):
+    print("arg gen:", msg, file=sys.stderr)
+    return code
+
+
+def _gen_report(res, p):
+    m, rep = res["meta"], res["report"]
+    print(f"wrote {p} | cases={m['count']} | labels={len(res['labels'])} | 검증 {'통과' if rep['ok'] else '실패'} "
+          f"{rep['checked']} | 분포 {m['label_distribution']}")
+    for w in m.get("warnings", []):
+        print("경고:", w)
+
+
+def cmd_gen_build(a):
+    from .gen import build as gb, spec as gs, oracle as go
+    try:
+        sp = gs.load(a.spec)
+        res = gb.build(sp, allow_exec=a.allow_exec)
+        p = gb.write(res, a.out_dir, sp.name)
+    except (gs.SpecError, go.OracleError) as e:
+        return _gen_fail(e)
+    _gen_report(res, p)
+    return 0
+
+
+def cmd_gen_synth(a):
+    from .gen import build as gb, spec as gs, synth
+    tiers = None
+    if a.tiers:
+        try:
+            tiers = {k: float(v) for k, v in (kv.split("=") for kv in a.tiers.split(","))}
+        except ValueError:
+            return _gen_fail("--tiers 는 easy=0.4,mixed=0.35,decoy=0.25 형식")
+    try:
+        res = synth.synthesize(a.seed, a.count, tiers, a.name)
+        p = gb.write(res, a.out_dir, a.name)
+    except (gs.SpecError, ValueError) as e:
+        return _gen_fail(e)
+    _gen_report(res, p)
+    print("난이도 분포:", res["meta"]["tiers"])
+    return 0
+
+
+def cmd_gen_import(a):
+    from .gen import build as gb, importer, spec as gs
+    labels = _r(a.labels) if a.labels else None
+    try:
+        res = importer.import_jsonl(a.file, a.name, labels)
+        p = gb.write(res, a.out_dir, a.name)
+    except (gs.SpecError, OSError, ValueError) as e:
+        return _gen_fail(e)
+    _gen_report(res, p)
+    return 0
+
+
+def cmd_gen_verify(a):
+    """명세로 다시 만들어 파일과 바이트 단위로 같은지(결정성) 확인하고 오라클 자동 검증을 다시 한다. 다르면 종료 코드 1."""
+    from .gen import build as gb, spec as gs, oracle as go
+    import json as _j, tempfile
+    try:
+        sp = gs.load(a.spec)
+        res = gb.build(sp, allow_exec=a.allow_exec)
+    except (gs.SpecError, go.OracleError) as e:
+        return _gen_fail(e)
+    if not res["report"]["ok"]:
+        print("자동 검증 실패:", _j.dumps(res["report"]["failures"][:3], ensure_ascii=False), file=sys.stderr)
+        return 1
+    target = pathlib.Path(a.cases)
+    with tempfile.TemporaryDirectory() as td:
+        fresh = gb.write(res, td, sp.name).read_bytes()
+    if not target.exists() or target.read_bytes() != fresh:
+        print(f"{target} 이(가) 명세({sp.digest})에서 다시 만든 결과와 다르다", file=sys.stderr)
+        return 1
+    print(f"OK {target}: 명세 {sp.digest} 로 재생성한 결과와 같고 자동 검증을 통과했다 ({res['report']['checked']})")
+    return 0
+
+
 def main(argv=None):
     _stdout()
     ap = argparse.ArgumentParser(prog="arg", description="ARG: 모델·프롬프트 변경 전후(base/head) 비교 (v0.1 report-only)")
@@ -456,6 +535,23 @@ def main(argv=None):
     ca.add_argument("--password-env", help="이 환경변수에서 비밀번호를 읽는다(argv 노출 금지용, bootstrap Job 에서 사용)")
     ca.add_argument("--if-not-exists", action="store_true", help="이미 있으면 비번을 바꾸지 않고 건너뛴다(멱등, 부트스트랩용)")
     ca.set_defaults(fn=cmd_user_create_admin)
+
+    gn = sub.add_parser("gen", help="생성형 평가(#129): 명세+시드로 케이스를 만들고 오라클이 정답을 확정")
+    gn_sub = gn.add_subparsers(dest="gen_cmd", required=True)
+    gb_ = gn_sub.add_parser("build", help="명세(YAML/JSON)로 케이스·labels.json·meta 를 만든다. 자동 검증 실패 시 쓰지 않음(exit 2)")
+    gb_.add_argument("spec"); gb_.add_argument("--out-dir", default="out/generated")
+    gb_.add_argument("--allow-exec", action="store_true", help="python/cmd 오라클 실행 허용(사용자 자기 CI 러너에서만)")
+    gb_.set_defaults(fn=cmd_gen_build)
+    gv = gn_sub.add_parser("verify", help="명세로 재생성해 파일과 같은지 + 자동 검증(exit 0/1/2)")
+    gv.add_argument("spec"); gv.add_argument("--cases", required=True)
+    gv.add_argument("--allow-exec", action="store_true"); gv.set_defaults(fn=cmd_gen_verify)
+    gs_ = gn_sub.add_parser("synth", help="정답 먼저 CI 실패 로그 합성(난이도 3층, 독립 판독기로 검증)")
+    gs_.add_argument("--seed", type=int, required=True); gs_.add_argument("--count", type=int, default=200)
+    gs_.add_argument("--name", default="synth_ci"); gs_.add_argument("--out-dir", default="out/generated")
+    gs_.add_argument("--tiers", help="easy=0.4,mixed=0.35,decoy=0.25"); gs_.set_defaults(fn=cmd_gen_synth)
+    gi = gn_sub.add_parser("import", help="정답 라벨이 붙은 JSONL 가져오기(코드 없음, 외부 라벨은 검증되지 않음)")
+    gi.add_argument("file"); gi.add_argument("--name", required=True); gi.add_argument("--labels", help="닫힌 라벨 집합 JSON 파일")
+    gi.add_argument("--out-dir", default="out/generated"); gi.set_defaults(fn=cmd_gen_import)
 
     a = ap.parse_args(argv)
     return a.fn(a) or 0
