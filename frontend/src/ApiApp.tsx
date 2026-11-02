@@ -5,6 +5,7 @@ import { ApiError, api, getToken, setToken, authMe, authLogout, type ComparisonR
 import { CasesTable, MetricsTable } from './App'
 import LoginScreen from './LoginScreen'
 import ApiKeysScreen from './ApiKeysScreen'
+import UsageScreen from './UsageScreen'
 import Brand from './Brand'
 import { DECISIONS, RUN_STATUSES, decisionCounts, decisionTrend, passRate, runStatusCounts, topViolations } from './dashboard'
 import type { Comparison } from './types'
@@ -614,9 +615,9 @@ function Sparklines({ series, unit }: { series: PanelData['series']; unit: strin
   )
 }
 
-type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review' | 'observability' | 'keys'
-const NAV_ITEMS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토'], ['observability', '관측'], ['keys', 'API 키']]
-const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', approvals: '승인', review: '사람 검토', observability: '관측', keys: 'API 키' }
+type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review' | 'observability' | 'usage' | 'keys'
+const NAV_ITEMS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토'], ['observability', '관측'], ['usage', '사용량'], ['keys', 'API 키']]
+const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', approvals: '승인', review: '사람 검토', observability: '관측', usage: '사용량', keys: 'API 키' }
 
 export default function ApiApp() {
   // 인증 상태: 토큰(CI용)이 있으면 즉시 'in', 없으면 세션 쿠키를 확인한다.
@@ -710,6 +711,7 @@ export default function ApiApp() {
               {tab === 'approvals' && <Approvals slug={slug} role={role} />}
               {tab === 'review' && <Review slug={slug} />}
               {tab === 'observability' && <Observability />}
+              {tab === 'usage' && <UsageScreen slug={slug} />}
               {tab === 'keys' && <ApiKeysScreen />}
             </section>
           )}

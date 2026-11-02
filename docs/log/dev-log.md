@@ -95,12 +95,14 @@
 - 정책: `tokens` 규칙(경고, 기본 정책), `budget`(head 총 사용량 상한, 비용 모름은 `not_ready`). `arg gate --out` 에 `compared` 기록.
 - 실행: `arg run --team --agent --max-total-tokens --max-cost-usd`(`arg/budget.py`).
 - 집계: `arg usage`(팀·에이전트·모델별 합산, 기간 필터, 게이트 통과 비교의 호출당 차이, 예산 파일 검사 `--check`).
-- 시험 `tests/test_metering.py`, `docs/metering.md`, `examples/budgets.example.yaml`.
+- 웹: `GET /v1/projects/{slug}/usage`(저장된 결과 요약 집계, 읽기 전용, DB 변경 없음) + 사이드바 '사용량' 화면(`UsageScreen`).
+- 시험 `tests/test_metering.py`, `tests/api/test_usage_endpoint.py`, `frontend/src/UsageScreen.test.tsx`, `docs/metering.md`, `examples/budgets.example.yaml`.
 
 ### 건드리지 않은 것
 `arg/db/models.py`, `migrations/versions`, `arg/api/auth.py`. 새 테이블·마이그레이션 없음. #22/#24/#45/#48(DB·키·게이트웨이 영구 예산)은 그대로 열려 있다.
 
 ### 하지 못한 것 / 미검증
 - 실제 모델 호출로 end-to-end 확인 안 함(합성 raw·기존 fixture 시험). 가격 등록은 인프라 쪽.
-- 웹 화면 사용량 보기 없음. 실시간 차단은 하지 않는다(실행 상한은 병렬 호출로 조금 넘길 수 있음, 판정 호출은 세지 않음).
+- 이 PC에서는 `frontend/src/ApiKeysScreen.test.tsx` 가 변경 전에도 `virtual:pwa-register` 경로 오류로 실패한다(Windows 경로 문제로 보이며 이번 변경과 무관, CI 는 Linux). 브라우저에서 사용량 화면을 눈으로 확인하지는 않았다.
+- 실시간 차단은 하지 않는다(실행 상한은 병렬 호출로 조금 넘길 수 있음, 판정 호출은 세지 않음).
 - 월간 절감액은 가정한 호출 수에 의존하는 단순 곱셈.

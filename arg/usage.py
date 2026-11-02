@@ -250,3 +250,12 @@ def table(rows, group_by) -> str:
     if any(r["cost_status"] != "measured" for r in rows):
         L += ["", "_비용이 '모름' 또는 '(하한)'인 행은 가격이 등록되지 않은 모델의 실행이 섞여 있다. 0원이 아니다._"]
     return "\n".join(L)
+
+
+# ----------------------------------------------------------------------------- 공개 이름(API 가 저장된 결과 요약에서 같은 집계를 낸다)
+def run_record(doc: dict, source: str = "db") -> dict:
+    """결과 문서(또는 DB 에 저장된 요약)에서 집계용 기록 하나를 만든다. 형식이 맞지 않으면 KeyError/TypeError."""
+    return _run_record(doc, source)
+
+
+parse_iso = _parse_ts
