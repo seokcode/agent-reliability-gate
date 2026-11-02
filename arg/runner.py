@@ -32,7 +32,7 @@ def load_prompt(name, prompts_dir=None):
 
 
 def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
-        limit=0, run_id="local", ref="local", prompts_dir=None, log=print):
+        limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None):
     from deepeval import evaluate
     from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig
     from deepeval.metrics import BaseMetric, GEval
@@ -101,6 +101,9 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     cases = load_cases(cases_path, limit)
     tmpl = load_prompt(prompt, prompts_dir)
     priced = ac.price_registered(model)
+    if guard is not None and guard.max_cost is not None and not priced:
+        from .budget import BudgetExceeded
+        raise BudgetExceeded(f"모델 {model!r} 의 가격이 등록돼 있지 않아 비용 상한을 쓸 수 없다(비용을 0원으로 보지 않는다)")
 
     def run_agent(job):
         case, rep = job
@@ -108,9 +111,13 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         # 대신 호출마다 고유한 generation_name 을 주고, 실행 뒤 Langfuse 에서 이름으로 실제 trace id 를 찾는다.
         gen = f"agent-{case['id']}-r{rep}"
         t0 = time.time()
+        if guard is not None:
+            guard.check()
         r = ac.call_llm(model, tmpl.replace("{evidence}", case["evidence"]), temperature, max_tokens,
                         metadata={"trace_name": f"arg-{ref}", "generation_name": gen,
                                   "tags": ["arg", ref, run_id], "session_id": run_id})
+        if guard is not None:
+            guard.add(r["prompt_tokens"], r["completion_tokens"], r["cost_header"])
         label, evid = ac.parse_label(r["text"], labels)
         r.update({"case_id": case["id"], "rep": rep, "label": label, "evidence_text": evid, "gen_name": gen,
                   "case_latency_ms": (time.time() - t0) * 1000.0})
@@ -145,5 +152,6 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                        "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt,
                        "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,
                        "agent_price_registered": priced, "runner": "deepeval", "run_id": run_id, "ref": ref,
+                       **({"tags": tags} if tags else {}),
                        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
             "calls": calls, "judge_usage": judge_llm.usage}

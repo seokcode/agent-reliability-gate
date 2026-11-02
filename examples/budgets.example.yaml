@@ -1,0 +1,6 @@
+# arg usage --budgets 예시 (docs/metering.md). 기간은 UTC 기준 현재 day | week(월요일 시작) | month.
+# team/agent/model 은 선택(생략하면 전체). max_tokens, max_cost_usd 중 하나 이상. 값은 예시이며 팀이 정한다.
+version: 1
+budgets:
+  - {name: platform-monthly, team: platform, agent: triage, period: month, max_tokens: 10000000, max_cost_usd: 50}
+  - {name: all-weekly, period: week, max_tokens: 5000000}

@@ -7,6 +7,7 @@
   arg publish out/cmp.json --to frontend/public/data                                화면용 정적 JSON 복사
   arg gate    out/cmp.json --policy policies/default.yaml [--allow-not-ready]     release 결정(pass/warn/fail/not_ready), 종료 코드로 CI 를 차단
   arg push-scores --run out/head.json                                               케이스별 점수를 trace 에 score 로 적재(멱등)
+  arg usage PATH... [--group team,agent] [--budgets b.yaml --check]                  토큰·비용 집계·예산 검사(읽기 전용, #130)
   arg gen build|verify|synth|import                                                   생성형 평가 케이스 만들기(#129)
   arg db current                                                                    현재 alembic 리비전 + 테이블 drift(없음/누락/초과)
   arg db upgrade [--to head]                                                        alembic upgrade 를 프로그램적으로 실행
@@ -40,10 +41,30 @@ def cmd_run(a):
     from . import adapter, langfuse as lf, runner
     out = pathlib.Path(a.out) if a.out else ac.out_dir() / f"{a.ref}.json"
     run_id = a.run_id or a.ref
+    import re as _re
+    tags = {}
+    for k in ("team", "agent"):
+        v = getattr(a, k, None)
+        if v:
+            if not _re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", v):
+                print(f"--{k} 는 소문자 영숫자·_- 1~64자여야 한다: {v!r}", file=sys.stderr)
+                return 2
+            tags[k] = v
+    from .budget import BudgetGuard, BudgetExceeded
+    try:
+        guard = BudgetGuard(a.max_cost_usd, a.max_total_tokens)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
     cases = a.cases or str(ac.data_dir() / "ci_failure_cases.jsonl")
     t0 = time.time()
-    raw = runner.run(a.model, a.prompt, cases, a.repeats, a.workers, a.judge, a.max_tokens, a.temperature, a.limit,
-                     run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True))
+    try:
+        raw = runner.run(a.model, a.prompt, cases, a.repeats, a.workers, a.judge, a.max_tokens, a.temperature, a.limit,
+                         run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True),
+                         tags=tags or None, guard=guard if guard.active else None)
+    except BudgetExceeded as e:
+        print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
+        return 1
     _w(out.with_suffix(".raw.json"), raw)
     checker = None
     if not a.no_trace:
@@ -118,6 +139,10 @@ def cmd_gate(a):
         print(f"정책 또는 입력 오류: {e}", file=sys.stderr)
         return 2
     out = pol.decide(res, policy)
+    try:       # `arg usage` 가 결정과 비교를 이어 붙일 수 있도록 어느 실행 쌍의 결정인지 남긴다
+        out["compared"] = {"base_run_id": res["base"]["run_id"], "head_run_id": res["head"]["run_id"]}
+    except (KeyError, TypeError):
+        pass
     print(pol.markdown(out))
     if a.out:
         _w(a.out, out)
@@ -151,21 +176,24 @@ def cmd_compare(a):
     return 0  # report-only
 
 
-def _md_from_cmp(res, links=True, max_cases=10):
+def _md_from_cmp(res, links=True, max_cases=10, decision=None):
     from . import compare as cp
     b = {"run": {"dataset": res["base"]["dataset"], "repeats": res["base"]["repeats"], "ref": res["base"]["ref"],
                  "agent": res["base"]["agent"], "evaluator": res["base"]["evaluator"]}}
     h = {"run": {"dataset": res["head"]["dataset"], "repeats": res["head"]["repeats"], "ref": res["head"]["ref"],
                  "agent": res["head"]["agent"], "evaluator": res["head"]["evaluator"]}}
-    return cp.markdown(b, h, res["comparison"], res["cases_diff"], trace_links=links, max_cases=max_cases)
+    return cp.markdown(b, h, res["comparison"], res["cases_diff"], trace_links=links, max_cases=max_cases, decision=decision)
 
 
 def cmd_report(a):
     _stdout()
     res = _r(a.cmp)
+    decision = None
+    if getattr(a, "gate", None):
+        decision = _r(a.gate).get("decision")
     marker = "<!-- arg-report -->"
     if a.format == "github":
-        md = marker + "\n" + _md_from_cmp(res, a.links, 10)
+        md = marker + "\n" + _md_from_cmp(res, a.links, 10, decision)
         s = res["summary"]
         md += f"\n\n<details><summary>상세: 바뀐 케이스 {s['changed_cases']}건 (악화 {s['worse']}, 개선 {s['better']})</summary>\n\n"
         for d in res["cases_diff"]:
@@ -173,7 +201,7 @@ def cmd_report(a):
                 md += f"- `{d['case_id']}`: {d['base_label']} → {d['head_label']} ({d['base_correct_rate']:.0%} → {d['head_correct_rate']:.0%})\n"
         md += "\n</details>"
     else:
-        md = _md_from_cmp(res, False, 5)
+        md = _md_from_cmp(res, False, 5, decision)
     print(md)
     if a.out:
         pathlib.Path(a.out).write_text(md, encoding="utf-8")
@@ -475,6 +503,60 @@ def cmd_gen_verify(a):
     return 0
 
 
+# ---------------------------------------------------------------- usage (토큰·비용 집계, 읽기 전용, #130)
+def cmd_usage(a):
+    """저장된 결과 파일을 읽어 팀·에이전트·모델별 토큰·비용을 합산한다. 파일만 읽는다(DB·네트워크 없음).
+    --check 와 --budgets 를 함께 주면 현재 기간의 사용량을 예산 파일과 비교해, 초과·확인 불가면 종료 코드 1."""
+    import datetime as dt
+    from . import usage as us
+    _stdout()
+    try:
+        group_by = tuple(g for g in a.group.split(",") if g)
+        runs, cmps, gates, skipped = us.load(a.paths)
+        since = us._parse_ts(a.since) if a.since else None
+        until = us._parse_ts(a.until) if a.until else None
+        if (a.since and since is None) or (a.until and until is None):
+            raise us.UsageError("--since/--until 은 ISO 날짜(예: 2026-11-01 또는 2026-11-01T00:00:00Z)")
+        rows = us.aggregate(runs, group_by, since, until)
+        sav = us.savings(cmps, gates, a.monthly_calls)
+        checks = None
+        if a.check:
+            if not a.budgets:
+                raise us.UsageError("--check 에는 --budgets 파일이 필요하다")
+            now = us._parse_ts(a.now) if a.now else dt.datetime.now(dt.timezone.utc)
+            if now is None:
+                raise us.UsageError("--now 는 ISO 날짜")
+            checks = us.check_budgets(runs, us.load_budgets(a.budgets), now)
+    except us.UsageError as e:
+        print(f"arg usage: {e}", file=sys.stderr)
+        return 2
+    if a.format == "json":
+        print(json.dumps({"groups": rows, "savings": sav, "budgets": checks, "skipped": skipped}, ensure_ascii=False, indent=1))
+    else:
+        print(us.table(rows, group_by))
+        if sav:
+            print("\n**게이트 통과(pass/warn) 비교의 호출당 차이** (음수 = 줄어듦)")
+            for s in sav:
+                tail = ""
+                if "monthly_tokens_delta" in s:
+                    tail = f" | 월 {s['assumed_monthly_calls']:,}회 가정 시 토큰 {s['monthly_tokens_delta']:+,.0f}" if s["monthly_tokens_delta"] is not None else ""
+                    tail += f", 비용 ${s['monthly_cost_delta']:+.4f}(가정)" if s.get("monthly_cost_delta") is not None else ", 비용 모름"
+                td, cdv = s["tokens_per_call_delta"], s["cost_per_call_delta"]
+                print(f"- {s['team']}/{s['agent']} {s['base']}→{s['head']} ({s['decision']}): 토큰 "
+                      + (f"{td:+,.0f}/호출" if td is not None else "미측정") + ", 비용 "
+                      + (f"{cdv:+.2e}$/호출" if cdv is not None else "모름") + tail)
+        if checks is not None:
+            print("\n**예산 검사**")
+            for c in checks:
+                print(f"- [{c['status'].upper()}] {c['name']} ({c['period']}, 실행 {c['runs']}건): 토큰 {c['tokens']:,}, 아는 비용 ${c['cost_usd_known_part']:.6f}"
+                      + (" — " + "; ".join(c["reasons"]) if c["reasons"] else ""))
+        for f, why in skipped:
+            print(f"건너뜀: {f} ({why})", file=sys.stderr)
+    if checks is not None and any(c["status"] != "ok" for c in checks):
+        return 1
+    return 0
+
+
 def main(argv=None):
     _stdout()
     ap = argparse.ArgumentParser(prog="arg", description="ARG: 모델·프롬프트 변경 전후(base/head) 비교 (v0.1 report-only)")
@@ -490,6 +572,10 @@ def main(argv=None):
     r.add_argument("--no-trace", "--no-langfuse", dest="no_trace", action="store_true", help="trace(관측) 확인·큐 적재 건너뜀(--no-langfuse 는 하위호환 별칭)")
     r.add_argument("--queue", action="store_true", help="사람 검토 대상을 trace 큐(human-review)에 추가")
     r.add_argument("--flush-wait", type=int, default=15, help="trace 수집 대기(초)")
+    r.add_argument("--team", help="집계용 팀 태그(소문자 영숫자·_-, 결과 파일에만 저장)")
+    r.add_argument("--agent", help="집계용 에이전트 태그")
+    r.add_argument("--max-cost-usd", type=float, help="이 실행의 에이전트 호출 비용 상한(USD). 가격 미등록 모델이면 거부. 병렬 호출로 조금 넘길 수 있음")
+    r.add_argument("--max-total-tokens", type=int, help="이 실행의 에이전트 호출 토큰 상한(입력+출력)")
     r.set_defaults(fn=cmd_run)
 
     c = sub.add_parser("convert"); c.add_argument("--raw", required=True); c.add_argument("--out", required=True)
@@ -499,6 +585,7 @@ def main(argv=None):
     k.add_argument("--out-dir"); k.add_argument("--name"); k.set_defaults(fn=cmd_compare)
 
     p = sub.add_parser("report"); p.add_argument("cmp"); p.add_argument("--format", choices=["github", "summary"], default="github")
+    p.add_argument("--gate", help="arg gate --out 결정 JSON. 주면 한 줄 요약에 판정을 넣는다")
     p.add_argument("--out"); p.add_argument("--links", action="store_true", help="trace 링크 포함(로컬 trace 주소는 CI 에서 열 수 없어 기본은 제외)")
     p.set_defaults(fn=cmd_report)
 
@@ -509,6 +596,15 @@ def main(argv=None):
     g = sub.add_parser("gate"); g.add_argument("cmp"); g.add_argument("--policy", required=True)
     g.add_argument("--out"); g.add_argument("--allow-not-ready", action="store_true")
     g.set_defaults(fn=cmd_gate)
+
+    us_ = sub.add_parser("usage", help="저장된 결과 파일의 토큰·비용 합산(읽기 전용, #130)")
+    us_.add_argument("paths", nargs="+", help="결과·비교·결정 JSON 파일 또는 폴더")
+    us_.add_argument("--group", default="team,agent", help="묶는 기준(쉼표): team,agent,model")
+    us_.add_argument("--since"); us_.add_argument("--until", help="ISO 날짜. until 은 포함하지 않음")
+    us_.add_argument("--monthly-calls", type=int, help="월 호출 수 가정(있을 때만 월간 차이 계산, 가정으로 표시)")
+    us_.add_argument("--budgets", help="예산 파일(YAML, version 1)"); us_.add_argument("--check", action="store_true", help="예산 검사(초과·확인 불가면 exit 1)")
+    us_.add_argument("--now", help="기간 기준 시각(ISO, 기본 지금 UTC)"); us_.add_argument("--format", choices=["table", "json"], default="table")
+    us_.set_defaults(fn=cmd_usage)
 
     ps = sub.add_parser("push-scores"); ps.add_argument("--run", required=True); ps.add_argument("--metrics", help="쉼표 구분(기본: correctness,evidence,safety,human_correct)")
     ps.set_defaults(fn=cmd_push_scores)

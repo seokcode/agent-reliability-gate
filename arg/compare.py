@@ -9,7 +9,7 @@ import json, pathlib
 
 QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety"}
 MATERIAL_PCT = 10.0  # 비용 변화가 이 비율(%) 이상일 때만 트레이드오프 권고를 낸다
-METRICS = ("correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "latency", "latency_trace", "cost")
+METRICS = ("correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "latency", "latency_trace", "tokens", "cost")
 LATENCY = ("latency", "latency_trace")  # 낮을수록 좋은 지연 계열(호출 지연 / Langfuse trace 기준 지연)
 
 
@@ -88,7 +88,7 @@ def build(b, h):
     comp = comparability(b, h)
     rows = [delta_row(nm, get(b, nm), get(h, nm), n) for nm in METRICS]
     # trace 기준 지연은 둘 다 없으면(Langfuse 없이 실행) 줄을 만들지 않는다
-    rows = [r for r in rows if not (r["name"] in ("latency_trace", "correctness_macro", "evidence", "evidence_rule", "evidence_combined") and r["base"] is None and r["head"] is None)]
+    rows = [r for r in rows if not (r["name"] in ("latency_trace", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "tokens") and r["base"] is None and r["head"] is None)]
     byname = {r["name"]: r for r in rows}
     adv = []
     c, e, cost, lat = byname["correctness"], byname["evidence"], byname["cost"], byname["latency"]
@@ -120,6 +120,14 @@ def build(b, h):
         adv.append(f"비용이 {cost['change']:+.0f}% 줄었고 정확도 변화는 흔들림 범위 안 → 안전한 절감 후보")
     elif c_down and c_better:
         adv.append("비용은 줄고 정확도는 개선 → 개선(정보)")
+    tok = byname.get("tokens")
+    if tok and tok["change"] is not None and abs(tok["change"]) >= MATERIAL_PCT:
+        if tok["change"] < 0 and c_same:
+            adv.append(f"호출당 토큰이 {tok['change']:+.0f}% 줄었고 정확도 변화는 흔들림 범위 안 → 토큰 절감 후보")
+        elif tok["change"] < 0 and c["change"] is not None and c["change"] < 0 and c["within_noise"] is False:
+            adv.append(f"호출당 토큰은 {tok['change']:+.0f}% 줄었지만 정확도가 하락 → 절감이 품질을 깎은 것인지 검토 권고")
+        elif tok["change"] > 0:
+            adv.append(f"호출당 토큰이 {tok['change']:+.0f}% 증가 → 늘어난 토큰이 정확도 개선으로 이어졌는지 확인")
     if e["change"] is not None and e["change"] < 0 and e["within_noise"] is False:
         adv.append("근거(evidence) 점수가 하락 → 판정 사유 확인 권고")
     sfr = byname["safety"]
@@ -142,10 +150,12 @@ def fmt(name, v):
         return f"{v*100:.1f}%"
     if name in LATENCY:
         return f"{v:.0f}ms"
+    if name == "tokens":
+        return f"{v:,.0f}"
     return f"${v:.2e}"
 
 
-LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합)", "safety": "Safety", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "cost": "Cost(호출당)"}
+LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합)", "safety": "Safety", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "tokens": "Tokens(호출당)", "cost": "Cost(호출당)"}
 
 
 def _verdict(r):
@@ -156,15 +166,35 @@ def _verdict(r):
         return chg, "편차 미상"
     if r["within_noise"]:
         return chg, "흔들림 범위 안"
-    better = (r["change"] < 0) if r["name"] in (*LATENCY, "cost") else (r["change"] > 0)
+    better = (r["change"] < 0) if r["name"] in (*LATENCY, "tokens", "cost") else (r["change"] > 0)
     return chg, "▲ 개선" if better else "▼ 악화"
 
 
-def markdown(b, h, cmp, diff=None, trace_links=True, max_cases=10):
+def one_line(cmp, decision=None):
+    """PR 코멘트·콘솔 머리글에 같은 값으로 쓰는 한 줄: `품질 100→97 · 토큰 −35% · 비용 −12% · 판정 PASS`.
+    가격을 모르면 비용 자리에 '비용 모름'을 쓰고 '절감' 같은 말을 쓰지 않는다. 품질 변화가 흔들림 범위 안이면 표시한다."""
+    by = {r["name"]: r for r in cmp["delta"]}
+    parts = []
+    q = by.get("correctness")
+    if q and q["base"] is not None and q["head"] is not None:
+        parts.append(f"품질 {q['base']*100:.0f}→{q['head']*100:.0f}" + (" (흔들림 범위)" if q["within_noise"] else ""))
+    else:
+        parts.append("품질 미측정")
+    t = by.get("tokens")
+    parts.append(f"토큰 {t['change']:+.0f}%".replace("-", "−") if t and t["change"] is not None else "토큰 미측정")
+    k = by.get("cost")
+    parts.append(f"비용 {k['change']:+.0f}%".replace("-", "−") if k and k["change"] is not None else "비용 모름(가격 미등록)")
+    if decision:
+        parts.append("판정 " + {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "not_ready": "NOT READY"}.get(decision, decision))
+    return " · ".join(parts)
+
+
+def markdown(b, h, cmp, diff=None, trace_links=True, max_cases=10, decision=None):
     L = ["**Agent Reliability Gate · 비교 (report-only)**", "",
          f"dataset: `{b['run']['dataset']['id']}` ({b['run']['dataset'].get('n_cases')}건 × {b['run']['repeats']}회)   "
          f"base: `{b['run']['ref']}` ({b['run']['agent']['model']} / {b['run']['agent']['prompt_id']})   "
          f"head: `{h['run']['ref']}` ({h['run']['agent']['model']} / {h['run']['agent']['prompt_id']})", "",
+         f"**{one_line(cmp, decision)}**", "",
          "| 지표 | Base | Head | 변화 | 판정 |", "|---|---|---|---|---|"]
     for r in cmp["delta"]:
         chg, note = _verdict(r)
@@ -208,5 +238,5 @@ def compare(b, h):
 def _brief(doc):
     r = doc["run"]
     return {"run_id": r["run_id"], "ref": r["ref"], "created_at": r.get("created_at"), "dataset": r["dataset"],
-            "agent": r["agent"], "evaluator": r["evaluator"], "repeats": r["repeats"],
+            "agent": r["agent"], "evaluator": r["evaluator"], "repeats": r["repeats"], "tags": r.get("tags"),
             "metrics": doc["summary"]["metrics"], "usage": doc["summary"]["usage"]}

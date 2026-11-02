@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import yaml
 
 QUALITY_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety"}
-ALL_METRICS = QUALITY_METRICS | {"latency", "latency_trace", "cost"}
+ALL_METRICS = QUALITY_METRICS | {"latency", "latency_trace", "tokens", "cost"}
 THRESHOLD_KEYS = ("max_drop_pp", "max_increase_pct", "min_value", "max_value")
 SEVERITIES = ("warn", "fail")
 PRECEDENCE = {"pass": 0, "warn": 1, "not_ready": 2, "fail": 3}
@@ -46,6 +46,7 @@ class Policy:
     rules: list[Rule]
     approval: dict
     raw: dict = field(default_factory=dict)
+    budget: dict = field(default_factory=dict)       # 선택: head 실행 총 사용량 상한(max_run_tokens, max_run_cost_usd, severity)
 
     @property
     def thresholds_approved(self) -> bool:
@@ -90,7 +91,15 @@ def load(path_or_dict) -> Policy:
         if sev not in SEVERITIES:
             raise PolicyError(f"rules[{i}].severity 는 {SEVERITIES} 중 하나")
         rules.append(Rule(metric, k, float(r[k]), sev, bool(r.get("optional", False))))
-    return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data)
+    budget = data.get("budget") or {}
+    if not isinstance(budget, dict) or set(budget) - {"max_run_tokens", "max_run_cost_usd", "severity"}:
+        raise PolicyError("budget 은 max_run_tokens, max_run_cost_usd, severity 만 가진 매핑이어야 한다")
+    for k in ("max_run_tokens", "max_run_cost_usd"):
+        if k in budget and (isinstance(budget[k], bool) or not isinstance(budget[k], (int, float)) or budget[k] <= 0):
+            raise PolicyError(f"budget.{k} 는 0 보다 큰 숫자여야 한다")
+    if budget.get("severity", "fail") not in SEVERITIES:
+        raise PolicyError(f"budget.severity 는 {SEVERITIES} 중 하나")
+    return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data, dict(budget))
 
 
 def _row(res: dict, name: str):
@@ -151,7 +160,41 @@ def decide(res: dict, policy: Policy) -> dict:
         msg = _violation(rule, row)
         if msg:
             add(f"metric.{rule.metric}", rule.severity, msg, enforced=approved)
+    _budget_check(res, policy, reasons, approved)
     return _finish(policy, reasons, approved)
+
+
+def _budget_check(res: dict, policy: Policy, reasons: list, approved: bool) -> None:
+    """head 실행의 총 사용량(에이전트 + 판정)이 상한을 넘었나. 비용을 모르면 통과시키지 않고 not_ready 로 남긴다(0원으로 보지 않음)."""
+    b = policy.budget
+    if not b:
+        return
+    sev = b.get("severity", "fail")
+    head = res.get("head") or {}
+    usage, ev = head.get("usage") or {}, head.get("evaluator") or {}
+    if "max_run_tokens" in b:
+        agent_t = usage.get("total_tokens")
+        if agent_t is None:
+            reasons.append({"rule": "budget.run_tokens", "severity": "not_ready", "enforced": True,
+                            "message": "토큰 상한이 있는데 head 실행의 토큰 합계가 없다(미측정)"})
+        else:
+            judge_t = ev.get("judge_tokens") or 0
+            total = agent_t + judge_t
+            if total > b["max_run_tokens"]:
+                reasons.append({"rule": "budget.run_tokens", "severity": sev, "enforced": approved,
+                                "message": f"head 실행 토큰 {total:,} > 상한 {b['max_run_tokens']:,} (에이전트 {agent_t:,} + 판정 {judge_t:,})"})
+    if "max_run_cost_usd" in b:
+        agent_c = usage.get("total_cost")
+        judge_c = ev.get("judge_cost_usd")
+        judge_known = judge_c is not None or not ev.get("judge_calls")
+        if agent_c is None or not judge_known:
+            reasons.append({"rule": "budget.run_cost", "severity": "not_ready", "enforced": True,
+                            "message": "비용 상한이 있는데 head 실행 비용을 알 수 없다(가격 미등록 모델). 0원이 아니라 '모름'이므로 통과시키지 않는다"})
+        else:
+            total = agent_c + (judge_c or 0.0)
+            if total > b["max_run_cost_usd"]:
+                reasons.append({"rule": "budget.run_cost", "severity": sev, "enforced": approved,
+                                "message": f"head 실행 비용 ${total:.6f} > 상한 ${b['max_run_cost_usd']:g} (에이전트 ${agent_c:.6f} + 판정 ${(judge_c or 0.0):.6f})"})
 
 
 def _finish(policy: Policy, reasons: list[dict], approved_dataset: bool = False, approved: bool | None = None) -> dict:

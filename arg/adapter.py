@@ -77,6 +77,8 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             {"name": "latency_trace", "domain": "operations", "value": c.get("trace_latency_ms"), "unit": "ms", "direction": "lower_is_better",
              "source": "langfuse_trace", "availability": "measured" if c.get("trace_latency_ms") is not None else "missing",
              "reason": "" if c.get("trace_latency_ms") is not None else "trace 를 찾지 못했거나 --no-trace"},
+            {"name": "tokens", "domain": "operations", "value": c["prompt_tokens"] + c["completion_tokens"], "unit": "count",
+             "direction": "lower_is_better", "source": "gateway", "availability": "measured"},
             {"name": "cost", "domain": "operations", "value": cost, "unit": "usd", "direction": "lower_is_better",
              "source": "gateway", "availability": "measured" if cost is not None else "missing"},
         ]
@@ -139,6 +141,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         met("latency", "ms", "lower_is_better", "gateway", lambda c: c["latency_ms"]),
         met("latency_case", "ms", "lower_is_better", "runner", lambda c: c.get("case_latency_ms", c["latency_ms"])),
         met("latency_trace", "ms", "lower_is_better", "langfuse_trace", lambda c: c.get("trace_latency_ms")),
+        met("tokens", "count", "lower_is_better", "gateway", lambda c: c["prompt_tokens"] + c["completion_tokens"]),
         met("cost", "usd", "lower_is_better", "gateway", cost_fn),
     ], "usage": {
         "avg_cost_per_call": _mean([c["cost_header"] for c in calls]) if priced else None,
@@ -146,7 +149,14 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         "cost_status": "measured" if priced else "unknown_price",
         "avg_latency_ms": _mean([c["latency_ms"] for c in calls]),
         "latency_stddev_ms": _std(per_rep(lambda c: c["latency_ms"])),
-        "total_tokens": sum(c["prompt_tokens"] + c["completion_tokens"] for c in calls)}}
+        "total_tokens": sum(c["prompt_tokens"] + c["completion_tokens"] for c in calls),
+        "total_prompt_tokens": sum(c["prompt_tokens"] for c in calls),
+        "total_completion_tokens": sum(c["completion_tokens"] for c in calls),
+        "avg_prompt_tokens": _mean([c["prompt_tokens"] for c in calls]),
+        "avg_completion_tokens": _mean([c["completion_tokens"] for c in calls]),
+        "n_calls": len(calls),
+        # 가격을 모르면 0 이 아니라 null. 호출 중 하나라도 비용 헤더가 없으면 합계도 모른다.
+        "total_cost": (sum(c["cost_header"] for c in calls) if priced and all(c["cost_header"] is not None for c in calls) else None)}}
     return {
         "schema_version": "0.1-draft",
         "run": {"run_id": run_id, "ref": ref, "created_at": cfg["created_at"],
@@ -155,8 +165,10 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                           "params": {"temperature": cfg["temperature"], "max_tokens": cfg["max_tokens"]}},
                 "evaluator": {"runner": cfg["runner"], "judge_model": cfg["judge_model"], "judge_calls": ju["calls"],
                               "judge_cost_usd": round(ju["cost"], 8) if ju["cost_known"] else None,
+                              # 예전 원본(raw)에는 판정 토큰 필드가 없을 수 있다 -> 0 이 아니라 null(모름)
+                              "judge_tokens": (ju["prompt_tokens"] + ju["completion_tokens"]) if "prompt_tokens" in ju and "completion_tokens" in ju else None,
                               "judge_cost_status": "measured" if ju["cost_known"] else "unknown_price"},
-                "repeats": cfg["repeats"]},
+                "repeats": cfg["repeats"], **({"tags": cfg["tags"]} if cfg.get("tags") else {})},
         "cases": cases, "summary": dict(summary, metrics=[m for m in summary["metrics"] if m])}
 
 

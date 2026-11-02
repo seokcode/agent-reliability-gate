@@ -83,3 +83,24 @@
 - 사용자 코드 격리는 프로세스 분리·제한 시간·환경변수 정리까지다(샌드박스 아님). 서버에서 쓰면 안 된다.
 - 합성 데이터는 실제 업무 분포를 대표하지 않는다. 자동 검증은 일관성만 본다.
 - C++ 실물과의 수열 대조는 하지 않았다(표준이 명시한 값으로만 확인).
+
+## 토큰 미터링 측정·집계·예산 검사 (2026-11-03, #130)
+
+### 왜
+1차 검증 피드백("토큰을 너무 많이 쓰고 있다 → 미터링 중요"). 토큰은 이미 케이스별로 기록됐지만 비교·정책·PR 요약에는 없었다. 은총 지시(11/3)로 v0.1 이후로 미루려던 부분도 **DB 스키마 변경 없이** 가능한 범위까지 구현한다.
+
+### 한 일
+- 결과 스키마: `tokens` 지표(단위 count), `run.tags{team,agent}`, `summary.usage` 에 토큰 합계·`n_calls`·`total_cost`, `evaluator.judge_tokens`.
+- 비교: `tokens` 행과 권고, 전후 한 줄 `compare.one_line`(가격 모르면 "비용 모름", "절감" 금지). `arg report --gate` 로 판정 포함.
+- 정책: `tokens` 규칙(경고, 기본 정책), `budget`(head 총 사용량 상한, 비용 모름은 `not_ready`). `arg gate --out` 에 `compared` 기록.
+- 실행: `arg run --team --agent --max-total-tokens --max-cost-usd`(`arg/budget.py`).
+- 집계: `arg usage`(팀·에이전트·모델별 합산, 기간 필터, 게이트 통과 비교의 호출당 차이, 예산 파일 검사 `--check`).
+- 시험 `tests/test_metering.py`, `docs/metering.md`, `examples/budgets.example.yaml`.
+
+### 건드리지 않은 것
+`arg/db/models.py`, `migrations/versions`, `arg/api/auth.py`. 새 테이블·마이그레이션 없음. #22/#24/#45/#48(DB·키·게이트웨이 영구 예산)은 그대로 열려 있다.
+
+### 하지 못한 것 / 미검증
+- 실제 모델 호출로 end-to-end 확인 안 함(합성 raw·기존 fixture 시험). 가격 등록은 인프라 쪽.
+- 웹 화면 사용량 보기 없음. 실시간 차단은 하지 않는다(실행 상한은 병렬 호출로 조금 넘길 수 있음, 판정 호출은 세지 않음).
+- 월간 절감액은 가정한 호출 수에 의존하는 단순 곱셈.

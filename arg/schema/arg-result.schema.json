@@ -34,6 +34,15 @@
           "type": "string",
           "description": "commit 또는 브랜치(예: main, pr-1). 로컬 실행이면 'local'"
         },
+        "tags": {
+          "type": "object",
+          "description": "집계용 태그(선택). team=이 실행을 쓴 팀, agent=평가한 에이전트 이름. 소문자 영숫자·_-, 최대 64자. DB 변경 없이 결과 파일에만 둔다",
+          "additionalProperties": false,
+          "properties": {
+            "team": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+            "agent": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+          }
+        },
         "created_at": {
           "type": "string",
           "format": "date-time"
@@ -114,6 +123,10 @@
               ],
               "description": "판정 모델 호출 비용 합계(USD). 가격을 모르면 null. DeepEval 은 판정 비용을 알려 주지 않아 어댑터가 LiteLLM 에서 합산한다."
             },
+            "judge_tokens": {
+              "type": ["integer", "null"],
+              "description": "판정 모델 호출의 입력+출력 토큰 합계(어댑터가 합산)"
+            },
             "judge_cost_status": {
               "enum": [
                 "measured",
@@ -181,6 +194,7 @@
             "latency",
             "latency_case",
             "latency_trace",
+            "tokens",
             "cost",
             "human_correct"
           ]
@@ -522,7 +536,13 @@
             "integer",
             "null"
           ]
-        }
+        },
+        "total_prompt_tokens": {"type": ["integer", "null"]},
+        "total_completion_tokens": {"type": ["integer", "null"]},
+        "avg_prompt_tokens": {"type": ["number", "null"]},
+        "avg_completion_tokens": {"type": ["number", "null"]},
+        "n_calls": {"type": ["integer", "null"], "description": "에이전트 호출 횟수(케이스 x 반복)"},
+        "total_cost": {"type": ["number", "null"], "description": "에이전트 호출 비용 합계(USD). 가격을 모르면 null(0 아님)"}
       }
     },
     "comparison": {
