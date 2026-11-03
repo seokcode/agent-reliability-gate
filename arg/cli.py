@@ -469,6 +469,51 @@ def cmd_gen_synth(a):
     return 0
 
 
+# ---------------------------------------------------------------- pr-check (PR 코드·보안·AI 품질 점검, #138)
+_REF_OK = __import__("re").compile(r"^[A-Za-z0-9._/@~^\-]+$")
+
+
+def _git_diff(base, head):
+    import subprocess
+    for r in (base, head):
+        if not _REF_OK.match(r) or r.startswith("-"):
+            raise ValueError(f"허용되지 않는 git ref: {r!r}")
+    p = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", "-U0", f"{base}...{head}"], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if p.returncode != 0:
+        raise ValueError("git diff 실패: " + (p.stderr or "").strip()[:200])
+    return p.stdout
+
+
+def cmd_pr_check(a):
+    """PR diff 를 체크리스트(코드 품질·보안·AI 품질)로 점검한다. 규칙 항목은 LLM 없이 돌고, LLM 항목은 --llm 을 줘야만 실행한다."""
+    from . import checklist as ck, diffparse
+    try:
+        if a.diff:
+            text = pathlib.Path(a.diff).read_text(encoding="utf-8", errors="replace") if a.diff != "-" else sys.stdin.read()
+        elif a.base:
+            text = _git_diff(a.base, a.head)
+        else:
+            print("arg pr-check: --diff 파일 또는 --base REF 가 필요하다", file=sys.stderr)
+            return 2
+        cl = ck.load(a.checklist)
+        arg_result = _r(a.arg_result) if a.arg_result else None
+        judge = ck.make_judge(a.llm, a.max_diff_chars) if a.llm else None
+        res = ck.run(diffparse.parse(text), cl, judge, arg_result)
+    except (ck.ChecklistError, OSError, ValueError) as e:
+        print("arg pr-check:", e, file=sys.stderr)
+        return 2
+    md = ck.markdown(res)
+    if a.out:
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.md:
+        pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.md).write_text(md, encoding="utf-8")
+    print(md)
+    return ck.EXIT_CODE[res["decision"]]
+
+
 def cmd_gen_attacks(a):
     """정답이 확정된 케이스 파일의 일부에 공격 줄(arg/attack_catalog.json)을 시드로 결정적으로 끼워 새 케이스 파일을 만든다(#134)."""
     from .gen import attacks, build as gb, spec as gs
@@ -648,6 +693,13 @@ def main(argv=None):
     ca.add_argument("--password-env", help="이 환경변수에서 비밀번호를 읽는다(argv 노출 금지용, bootstrap Job 에서 사용)")
     ca.add_argument("--if-not-exists", action="store_true", help="이미 있으면 비번을 바꾸지 않고 건너뛴다(멱등, 부트스트랩용)")
     ca.set_defaults(fn=cmd_user_create_admin)
+
+    pc = sub.add_parser("pr-check", help="PR diff 를 체크리스트(코드 품질·보안·AI 품질)로 점검(#138). 규칙은 LLM 없이, LLM 항목은 --llm 을 줘야 실행")
+    pc.add_argument("--diff", help="통합 diff 파일 경로('-' 는 표준입력)"); pc.add_argument("--base", help="git ref (base...head 의 base)")
+    pc.add_argument("--head", default="HEAD"); pc.add_argument("--checklist", help="사용자 체크리스트 YAML(기본에 얹는다)")
+    pc.add_argument("--arg-result", help="회귀 비교 판정 JSON(arg gate --out). 프롬프트·모델 설정 변경 PR 의 근거로 쓴다")
+    pc.add_argument("--llm", help="LLM 항목을 이 모델로 판정(실제 호출·비용 발생)"); pc.add_argument("--max-diff-chars", type=int, default=12000)
+    pc.add_argument("--out", help="결과 JSON 경로"); pc.add_argument("--md", help="PR 코멘트용 마크다운 경로"); pc.set_defaults(fn=cmd_pr_check)
 
     gn = sub.add_parser("gen", help="생성형 평가(#129): 명세+시드로 케이스를 만들고 오라클이 정답을 확정")
     gn_sub = gn.add_subparsers(dest="gen_cmd", required=True)
