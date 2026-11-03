@@ -16,6 +16,8 @@ settings:
   source_globs: ['**/*.py', '**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx', '**/*.go', '**/*.java', '**/*.rs']
   test_globs: ['**/tests/**', '**/test/**', '**/*_test.*', '**/test_*.*', '**/*.test.*', '**/*.spec.*']
   doc_globs: ['**/*.md', '**/docs/**', '**/*.rst', '**/*.txt']
+  web_server_globs: ['**/nginx*.conf', '**/nginx/**/*.conf', '**/conf.d/*.conf', '**/httpd*.conf', '**/apache*.conf', '**/.htaccess']
+  dockerfile_globs: ['**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '**/Containerfile']
   agent_paths: ['**/prompts/**', '**/*prompt*.txt', '**/*prompt*.md', '**/*prompt*.yaml', '**/*prompt*.yml', '**/*prompt*.json']
   agent_model_pattern: '\b(?:model|MODEL|model_name)\b\s*[:=]\s*["'']?(?:solar|gpt|claude|gemini|llama|mistral|qwen)[\w.\-]*'
 items:
@@ -110,6 +112,66 @@ items:
     method: llm
     question: Does this diff introduce a security vulnerability such as injection, broken access control, authentication bypass, unsafe deserialization, SSRF, or insecure handling of secrets?
     owasp: Broken Access Control
+  # ------------------------------------------------------------------ 이미지 위생 (T1 결정적 규칙, CIS Docker 4장·Hadolint 취지; 파일 전체를 읽는다 -> --root)
+  - id: image_healthcheck
+    domain: image_hygiene
+    title: 이미지에 HEALTHCHECK 가 있는가 (일회성 Job 이미지는 해당 없을 수 있다)
+    severity: warn
+    method: builtin
+    rule: image_healthcheck
+  - id: image_nonroot_user
+    domain: image_hygiene
+    title: 최종 이미지가 root 가 아닌 사용자로 실행되는가
+    severity: warn
+    method: builtin
+    rule: image_nonroot_user
+    owasp: Security Misconfiguration
+  - id: image_base_digest
+    domain: image_hygiene
+    title: (참고) 베이스 이미지를 다이제스트로 고정했는가
+    severity: info
+    method: builtin
+    rule: image_base_digest
+    owasp: Software Supply Chain Failures
+  - id: image_add_instead_of_copy
+    domain: image_hygiene
+    title: 로컬 파일을 ADD 가 아니라 COPY 로 가져오는가
+    severity: warn
+    method: builtin
+    rule: image_add_instead_of_copy
+  - id: image_apt_update_alone
+    domain: image_hygiene
+    title: apt-get update 를 install 과 같은 RUN 에서 실행하는가
+    severity: warn
+    method: builtin
+    rule: image_apt_update_alone
+  # ------------------------------------------------------------------ 웹 하드닝 (OWASP Secure Headers Project 의 Active/Deprecated 분류)
+  - id: web_headers_core
+    domain: web_hardening
+    title: 웹 서버가 핵심 보안 헤더(CSP, X-Content-Type-Options, Referrer-Policy, 프레임 삽입 방어)를 설정하는가
+    severity: warn
+    method: builtin
+    rule: web_headers_core
+    owasp: Security Misconfiguration
+  - id: web_headers_hsts
+    domain: web_hardening
+    title: TLS 를 종단하는 설정이라면 Strict-Transport-Security 가 있는가
+    severity: warn
+    method: builtin
+    rule: web_headers_hsts
+    owasp: Security Misconfiguration
+  - id: web_headers_extra
+    domain: web_hardening
+    title: (참고) Permissions-Policy, Cross-Origin-* 헤더를 설정했는가
+    severity: info
+    method: builtin
+    rule: web_headers_extra
+  - id: web_headers_deprecated
+    domain: web_hardening
+    title: (참고) 사용 중단된 헤더(Feature-Policy, Expect-CT, Public-Key-Pins, X-XSS-Protection)를 쓰지 않는가
+    severity: info
+    method: builtin
+    rule: web_headers_deprecated
   # ------------------------------------------------------------------ 코드 품질
   - id: code_conflict_markers
     domain: code_quality

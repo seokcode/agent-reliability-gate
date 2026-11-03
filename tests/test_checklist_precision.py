@@ -20,7 +20,10 @@ def test_corpus_item_fires_exactly_when_expected(iid, path, line, expect):
 def test_corpus_covers_most_rule_items():
     covered = {c[0] for c in CORPUS}
     rule_items = {i["id"] for i in CL["items"] if i["method"] != "llm" and i["id"] not in
-                  {"code_large_change", "code_source_without_tests", "code_todo_markers", "ai_regression_evidence"}}
+                  {"code_large_change", "code_source_without_tests", "code_todo_markers", "ai_regression_evidence",
+                   # 파일 전체를 보는 이미지·웹 규칙은 한 줄 코퍼스에 맞지 않아 tests/test_checklist_infra.py 가 파일 단위로 시험한다
+                   "image_healthcheck", "image_nonroot_user", "image_base_digest", "image_add_instead_of_copy", "image_apt_update_alone",
+                   "web_headers_core", "web_headers_hsts", "web_headers_extra", "web_headers_deprecated"}}
     assert rule_items - covered == set(), f"코퍼스에 없는 규칙 항목: {sorted(rule_items - covered)}"
 
 

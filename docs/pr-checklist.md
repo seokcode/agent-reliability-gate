@@ -14,7 +14,7 @@ PR 의 변경(diff)을 **체크리스트**로 점검해 `pass / warn / fail / no
 | 용어 | 뜻 |
 |---|---|
 | 항목(item) | 점검 한 가지. 영역(domain), 심각도(severity), 방식(method)을 가진다 |
-| 영역 | `code_quality`(코드 품질) / `security`(보안) / `ai_quality`(AI 품질) |
+| 영역 | `code_quality`(코드 품질) / `security`(보안) / `ai_quality`(AI 품질) / `image_hygiene`(이미지 위생) / `web_hardening`(웹 하드닝) |
 | 심각도 | `fail`(차단) / `warn`(경고) / `info`(참고, 판정에 영향 없음) |
 | 방식 | `builtin`(내장 규칙, 결정적) / `pattern`(추가된 줄에 정규식) / `llm`(LLM 이 YES/NO 로 판정) |
 | `not_run` | 실행하지 못한 항목. **통과가 아니다.** 커버리지에 그대로 드러난다 |
@@ -26,8 +26,8 @@ PR 의 변경(diff)을 **체크리스트**로 점검해 `pass / warn / fail / no
 ```bash
 # PR 의 diff 점검 (git 필요) — 규칙 항목만 돌고 LLM 호출 없음
 arg pr-check --base origin/main --head HEAD --out out/pr-check.json --md out/pr-check.md
-# diff 파일 / 표준입력
-arg pr-check --diff change.diff        # 또는 --diff -
+# diff 파일 / 표준입력 (이미지·웹 설정처럼 파일 전체를 읽는 규칙은 --root 안에서만 읽는다)
+arg pr-check --diff change.diff --root .        # 또는 --diff -
 # 프롬프트·모델 설정을 바꾼 PR: 회귀 비교 판정을 같이 준다(arg gate --out 의 JSON)
 arg pr-check --base origin/main --arg-result out/gate.json
 # 사용자 체크리스트(기본에 얹는다)
@@ -60,6 +60,27 @@ arg pr-check --diff change.diff --llm solar-pro4 --max-diff-chars 12000
 | 코드 | (LLM) 처리되지 않는 오류 경로·무시되는 반환값 | llm | warn | — |
 | AI | 프롬프트·모델 설정 변경에 회귀 비교 근거가 있는가 | builtin | warn (게이트 fail 이면 fail) | — |
 | AI | (LLM) 프롬프트 출력 형식 약속이 깨지지 않는가 | llm | warn | — |
+
+### 이미지 위생 · 웹 하드닝 (T1 결정적 규칙, 이슈 #148)
+
+PR 이 Dockerfile 이나 웹 서버 설정을 바꿨을 때, **모델 호출 없이** 표준에서 따온 규칙으로 점검한다. 우리 저장소의 `deploy/docker/` 파일에 돌리면 예전에는 모두 PASS 였지만 지금은 아래를 지적한다 — `Dockerfile.web` 에 HEALTHCHECK 없음, `nginx.conf` 에 CSP·프레임 삽입 방어 없음, 베이스 이미지 다이제스트 미고정(참고).
+
+| 영역 | 항목 | 심각도 | 근거(취지만 따랐고 코드는 가져오지 않았다) |
+|---|---|---|---|
+| 이미지 위생 | `image_healthcheck` HEALTHCHECK 가 있는가 | warn | CIS Docker 4장(HEALTHCHECK), 일회성 Job 이미지는 해당 없을 수 있다 |
+| 이미지 위생 | `image_nonroot_user` 최종 이미지가 비루트로 실행되는가 | warn | CIS Docker 4장(컨테이너용 사용자). 단계 간 `USER` 상속, `COPY --from` 빌더 단계 제외, `unprivileged`/`nonroot` 베이스 인정 |
+| 이미지 위생 | `image_base_digest` 베이스를 다이제스트로 고정했는가 | info | 공급망(재현성). 태그 고정만으로도 통과는 아니지만 차단하지 않는다 |
+| 이미지 위생 | `image_add_instead_of_copy` 로컬 파일에 ADD 를 쓰지 않는가 | warn | CIS Docker 4장(COPY 우선), Hadolint 계열 규칙. URL·압축 파일 ADD 는 허용 |
+| 이미지 위생 | `image_apt_update_alone` `apt-get update` 를 install 과 같은 RUN 에서 | warn | CIS Docker 4장(update 단독 금지). 줄 이음(`\`)을 한 명령으로 본다 |
+| 웹 하드닝 | `web_headers_core` CSP, X-Content-Type-Options, Referrer-Policy, 프레임 삽입 방어(X-Frame-Options 또는 CSP `frame-ancestors`) | warn | [OWASP Secure Headers Project](https://secure-headers-project.owasp.org/response-headers/) 의 Active 헤더 |
+| 웹 하드닝 | `web_headers_hsts` TLS 를 종단하는 설정이면 Strict-Transport-Security | warn | HSTS 는 HTTPS 에서만 의미가 있어 `listen … ssl`/`443`/`ssl_certificate` 가 보일 때만 요구한다 |
+| 웹 하드닝 | `web_headers_extra` Permissions-Policy, Cross-Origin-Opener/Resource/Embedder-Policy | info | 같은 문서(Permissions-Policy 는 working draft 로 표시됨) |
+| 웹 하드닝 | `web_headers_deprecated` Feature-Policy, Expect-CT, Public-Key-Pins, X-XSS-Protection | info | 같은 문서의 Deprecated 분류 |
+
+- **지원 형식:** nginx(`add_header`), Apache(`Header [always] set/add/append/merge`), Dockerfile·Containerfile. 주석 처리된 줄은 세지 않는다. 적용 파일은 `settings.web_server_globs`/`dockerfile_globs` 로 바꾼다.
+- **파일 전체를 읽는다 → `--root`:** `arg pr-check --root .` (기본값은 현재 폴더). diff 의 추가 줄만으로는 "이 파일에 헤더가 없다"를 알 수 없어서다. 새 파일은 root 없이도 diff 로 복원한다. **수정된 파일을 전체로 읽지 못하면 통과가 아니라 `not_run`** 으로 드러난다.
+- **안전:** diff 의 경로는 PR 작성자가 정한 문자열이다. root 밖(`../secret`, 절대 경로)은 읽지 않고 1MB 를 넘는 파일은 건너뛴다(시험으로 확인).
+- **한계:** 파일 하나만 본다 — `include`, 상위 컨텍스트(`http {}` 에서 상속되는 헤더), 빌드 인자로 정해지는 값은 보지 못한다. 헤더가 있어도 값이 적절한지(특히 CSP 정책 내용)는 판단하지 않는다(T3). 헤더 목록은 OWASP 문서 중 일부가 요약본으로만 확인됐다.
 
 ### OWASP 분류에 대해
 - 보안 항목의 분류 이름은 **OWASP Top 10** 의 최신 판(2025) 이름을 따랐다. Google Cloud 의 Web Security Scanner 문서도 탐지 항목을 OWASP Top 10 에 대응시킨 표를 싣는다(공식 문서 확인, 표 내용은 읽지 못함).
