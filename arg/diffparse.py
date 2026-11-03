@@ -16,6 +16,7 @@ class FileDiff:
     status: str = "modified"                       # added | deleted | modified | renamed | binary
     added: list[tuple[int, str]] = field(default_factory=list)      # (새 파일 줄 번호, 줄 내용)
     removed: int = 0
+    raw: list[str] = field(default_factory=list)   # 헝크 머리글 + 본문(문맥 줄 포함). LLM 판정기에 맥락을 주려고 보관한다
 
 
 def _clean_path(p: str) -> str:
@@ -36,6 +37,8 @@ def parse(text: str) -> list[FileDiff]:
         ln = lines[i]
         i += 1
         if old_left > 0 or new_left > 0:                         # 헝크 본문: 줄 수로 경계를 정한다
+            if cur is not None:
+                cur.raw.append(ln)
             if ln.startswith("\\"):                              # "\ No newline at end of file"
                 continue
             tag, body = (ln[:1], ln[1:])
@@ -79,6 +82,7 @@ def parse(text: str) -> list[FileDiff]:
         else:
             m = _HUNK.match(ln)
             if m and cur is not None:
+                cur.raw.append(ln)
                 old_left = int(m.group(2)) if m.group(2) is not None else 1
                 new_left = int(m.group(4)) if m.group(4) is not None else 1
                 new_no = int(m.group(3))

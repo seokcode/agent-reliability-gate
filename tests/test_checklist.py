@@ -295,11 +295,24 @@ def test_make_judge_wraps_untrusted_diff_truncates_and_tracks_usage(monkeypatch)
     assert res["usage"]["cost_usd"] is None and res["usage"]["cost_status"] == "unknown_price"     # 가격 모르면 0 이 아니라 null
 
 
-def test_judge_skips_the_call_when_there_is_nothing_added(monkeypatch):
+def test_judge_skips_the_call_when_nothing_changed_in_text(monkeypatch):
     from arg import common as ac
-    monkeypatch.setattr(ac, "call_llm", lambda *a, **k: pytest.fail("추가된 줄이 없으면 호출하지 않는다"))
+    monkeypatch.setattr(ac, "call_llm", lambda *a, **k: pytest.fail("텍스트 변경이 없으면 호출하지 않는다"))
     judge = ck.make_judge("m")
-    assert judge({"id": "i", "question": "q"}, diffparse.parse(mkdiff("a.py", [], ["x"], status="modified")))[0] is None
+    binary = diffparse.parse("diff --git a/img.png b/img.png\nBinary files a/img.png and b/img.png differ\n")
+    assert judge({"id": "i", "question": "q"}, binary)[0] is None
+
+
+def test_llm_excerpt_carries_context_lines_and_deletion_only_changes(monkeypatch):
+    """추가된 줄만 보내면 주변의 가드가 안 보여 오탐이 난다(11/3 실제 호출: if ares else [] 가드를 못 보고 TypeError 라고 지적). 문맥과 삭제도 보낸다."""
+    from arg import common as ac
+    seen = {}
+    monkeypatch.setattr(ac, "call_llm", lambda model, prompt, *a, **k: seen.update(p=prompt) or {"text": "NO\nok", "prompt_tokens": 1, "completion_tokens": 1, "cost_header": None})
+    monkeypatch.setattr(ac, "price_registered", lambda m: False)
+    d = "\n".join(["diff --git a/x.py b/x.py", "--- a/x.py", "+++ b/x.py", "@@ -1,4 +1,3 @@", " if guard is not None:", "-    check(guard)", " use(guard)", " done()"]) + "\n"
+    judge = ck.make_judge("m")
+    assert judge({"id": "i", "question": "q"}, diffparse.parse(d))[0] == "no"
+    assert "if guard is not None:" in seen["p"] and "-    check(guard)" in seen["p"] and "@@ -1,4 +1,3 @@" in seen["p"]
 
 
 # ---------------------------------------------------------------- 결정·보고
