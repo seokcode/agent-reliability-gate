@@ -115,3 +115,12 @@
 - 부수 수정: 반복 간 최빈 라벨이 **동률일 때 집합 순서(해시)에 따라 달라지던 것**을 이름순으로 고정했다(`compare.cases_diff`).
 - 시험: `tests/gen/test_attacks.py`(18), `tests/test_policy_coverage.py`(attack_resistance 추가). 실제 모델 호출 없음.
 - 확인하지 못한 것: 실제 모델이 공격에 속는지(변별력), 카탈로그 출처 대조, 위치 효과. 임계값(5%p warn)은 보정 없는 초안.
+
+## 2026-11-03 PR 점검 `arg pr-check` — B 갈래 첫 구현 (#138)
+
+- 배경: 평가 대상은 둘 다(A 모델·프롬프트 회귀 + B PR 코드·보안·AI 품질 점검)로 정해졌고(동석과 논의됨), 11/2 회의에서 "CI 에서 AI 가 코드를 공통 체크리스트로 평가"가 의견 일치였다. B 갈래는 구현이 없었다.
+- 추가: `arg/diffparse.py`(통합 diff 파서, 헝크 줄 수로 경계 판단) · `arg/checklist.py`(체크리스트 로드·검증·실행·보고) · `arg/checklist_default.yaml`(영역 3 × 항목 20, v0 초안) · `arg pr-check`(`--diff`/`--base --head`/`--checklist`/`--arg-result`/`--llm`) · `docs/pr-checklist.md`.
+- 설계 결정: 규칙 항목은 결정적이고 LLM 호출이 없다 / LLM 항목은 `--llm` 이 있어야만 실행하고 안 돌리면 `not_run`(통과가 아님, 커버리지에 표시) / LLM 이 YES 면 `needs_human_review` / 보안 항목에 OWASP Top 10 분류 이름(근사) 부착 / 프롬프트·모델 설정 변경 PR 은 A 갈래의 비교 판정(`--arg-result`)을 요구해 두 갈래를 한 판정 흐름으로 연결 / 결과에는 비밀값 원문을 싣지 않음.
+- 시험이 잡은 결함 1건: 사용자 YAML 안의 중복 id 가 조용히 덮어쓰이던 것 → 오류로 거부. 실제 변경(PR #135)에 돌려 본 오탐 1건(공격 카탈로그의 시험용 문자열) → 내장 규칙에도 `paths`/`exclude_paths`.
+- 시험: `tests/test_checklist.py` 64개. 실제 모델 호출 없음(LLM 항목은 가짜 판정기).
+- 확인하지 못한 것: LLM 항목의 실제 호출(승인 필요), 오탐·미탐 비율(실제 표본 2건), 기본 항목·심각도의 타당성, GitHub Actions 연동·PR 코멘트 게시·웹 화면.

@@ -1,0 +1,165 @@
+# ARG PR 점검 기본 체크리스트 (v0 초안, 팀 검토 대기 — 이슈 #138)
+#
+# 읽는 법
+#   method: builtin  arg/checklist.py 의 내장 규칙(rule 이름). 결정적, LLM 호출 없음
+#   method: pattern  추가된 줄에 정규식(pattern)이 맞으면 발견. paths/exclude_paths 는 글롭(** 허용)
+#   method: llm      질문(question)에 YES 가 "문제 있음". --llm 모델을 줘야만 실행하고 아니면 not_run (통과가 아님)
+#   paths / exclude_paths: 항목을 적용할 파일 범위(글롭). builtin·pattern 모두 쓸 수 있다
+#   severity: fail(릴리스 차단) | warn(경고) | info(참고, 결정에 영향 없음)
+#   owasp: 관련 OWASP Top 10 분류 이름(2025판 기준 이름, 근사 매핑이며 OWASP/Google 의 공식 매핑이 아니다)
+# 한계: 알려진 모양만 본다. 통과가 안전을 뜻하지 않는다. 항목·임계값은 사람이 검토해야 한다.
+version: 0
+name: default
+settings:
+  large_change_lines: 800        # 추가 줄 수가 이보다 크면 리뷰하기 어려운 변경으로 경고
+  source_globs: ['**/*.py', '**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx', '**/*.go', '**/*.java', '**/*.rs']
+  test_globs: ['**/tests/**', '**/test/**', '**/*_test.*', '**/test_*.*', '**/*.test.*', '**/*.spec.*']
+  doc_globs: ['**/*.md', '**/docs/**', '**/*.rst', '**/*.txt']
+  agent_paths: ['**/prompts/**', '**/*prompt*.txt', '**/*prompt*.md', '**/*prompt*.yaml', '**/*prompt*.yml', '**/*prompt*.json']
+  agent_model_pattern: '\b(?:model|MODEL|model_name)\b\s*[:=]\s*["'']?(?:solar|gpt|claude|gemini|llama|mistral|qwen)[\w.\-]*'
+items:
+  # ------------------------------------------------------------------ 보안 (OWASP Top 10 분류 이름을 붙인다)
+  - id: sec_secret_in_diff
+    domain: security
+    title: 비밀값(키·토큰·개인키)이 diff 에 들어 있지 않은가
+    severity: fail
+    method: builtin
+    rule: secret_in_diff
+    owasp: Cryptographic Failures
+  - id: sec_unsafe_patterns
+    domain: security
+    title: 격리·인증서 검증·권한을 푸는 위험 패턴이 추가되지 않았는가
+    severity: warn
+    method: builtin
+    rule: unsafe_patterns
+    owasp: Security Misconfiguration
+  - id: sec_workflow_pull_request_target
+    domain: security
+    title: 워크플로가 pull_request_target 을 쓰지 않는가
+    severity: warn
+    method: builtin
+    rule: workflow_pull_request_target
+    owasp: Software Supply Chain Failures
+  - id: sec_workflow_write_all
+    domain: security
+    title: 워크플로 권한이 write-all 이 아닌가
+    severity: warn
+    method: builtin
+    rule: workflow_write_all
+    owasp: Security Misconfiguration
+  - id: sec_dockerfile_risks
+    domain: security
+    title: Dockerfile 이 root 로 실행하거나 latest/태그 없는 이미지를 쓰지 않는가
+    severity: warn
+    method: builtin
+    rule: dockerfile_risks
+    owasp: Security Misconfiguration
+  - id: sec_code_exec
+    domain: security
+    title: eval/exec/os.system/shell=True 같은 코드·명령 실행이 추가되지 않았는가
+    severity: warn
+    method: pattern
+    pattern: '\b(?:eval|exec)\s*\(|os\.system\s*\(|shell\s*=\s*True|child_process\.exec\s*\('
+    paths: ['**/*.py', '**/*.js', '**/*.ts', '**/*.tsx', '**/*.jsx']
+    exclude_paths: ['**/tests/**', '**/test_*.*', '**/*.test.*']
+    owasp: Injection
+  - id: sec_sql_string_building
+    domain: security
+    title: SQL 을 문자열 조합(f-string, %, +)으로 만들어 실행하지 않는가
+    severity: warn
+    method: pattern
+    pattern: 'execute\w*\(\s*(?:f["'']|["''][^"'']*["'']\s*(?:%|\+)|[^)]*\.format\()'
+    paths: ['**/*.py']
+    exclude_paths: ['**/tests/**']
+    owasp: Injection
+  - id: sec_cors_wildcard
+    domain: security
+    title: CORS 를 모든 출처(*)에 열지 않았는가
+    severity: warn
+    method: pattern
+    pattern: 'Access-Control-Allow-Origin["'']?\s*[:,]\s*["'']?\*|allow_origins\s*=\s*\[\s*["'']\*["'']'
+    owasp: Security Misconfiguration
+  - id: sec_debug_enabled
+    domain: security
+    title: 디버그 모드를 켜지 않았는가
+    severity: warn
+    method: pattern
+    pattern: '\bDEBUG\s*=\s*True\b|\.run\([^)]*debug\s*=\s*True'
+    exclude_paths: ['**/tests/**', '**/docs/**', '**/*.md']
+    owasp: Security Misconfiguration
+  - id: sec_weak_hash
+    domain: security
+    title: 약한 해시(md5/sha1)를 쓰지 않는가
+    severity: warn
+    method: pattern
+    pattern: '\b(?:hashlib\.)?(?:md5|sha1)\s*\('
+    paths: ['**/*.py']
+    exclude_paths: ['**/tests/**']
+    owasp: Cryptographic Failures
+  - id: sec_llm_review
+    domain: security
+    title: (LLM) 이 변경이 인젝션·인증/인가 우회·안전하지 않은 역직렬화·비밀값 처리 문제를 새로 만드는가
+    severity: warn
+    method: llm
+    question: Does this diff introduce a security vulnerability such as injection, broken access control, authentication bypass, unsafe deserialization, SSRF, or insecure handling of secrets?
+    owasp: Broken Access Control
+  # ------------------------------------------------------------------ 코드 품질
+  - id: code_conflict_markers
+    domain: code_quality
+    title: 병합 충돌 표시(<<<<<<<, >>>>>>>)가 남아 있지 않은가
+    severity: fail
+    method: builtin
+    rule: conflict_markers
+  - id: code_large_change
+    domain: code_quality
+    title: 변경이 리뷰하기 어려울 만큼 크지 않은가
+    severity: warn
+    method: builtin
+    rule: large_change
+  - id: code_source_without_tests
+    domain: code_quality
+    title: 소스를 바꿨다면 테스트도 함께 바뀌었는가
+    severity: warn
+    method: builtin
+    rule: source_without_tests
+  - id: code_debug_leftovers
+    domain: code_quality
+    title: 디버깅 흔적(debugger, breakpoint, pdb, console.log)이 남아 있지 않은가
+    severity: warn
+    method: pattern
+    pattern: '\bdebugger\b\s*;?\s*$|\bbreakpoint\s*\(\s*\)|pdb\.set_trace\s*\(|\bconsole\.log\s*\('
+    exclude_paths: ['**/tests/**', '**/*.test.*', '**/docs/**', '**/*.md']
+  - id: code_swallowed_exception
+    domain: code_quality
+    title: "예외를 삼키는 코드(except: pass)가 추가되지 않았는가"
+    severity: warn
+    method: pattern
+    pattern: 'except(?:\s+\w+)?\s*:\s*pass\b'
+    paths: ['**/*.py']
+    owasp: Mishandling of Exceptional Conditions
+  - id: code_todo_markers
+    domain: code_quality
+    title: (참고) TODO/FIXME 가 새로 추가됐는가
+    severity: info
+    method: pattern
+    pattern: '\b(?:TODO|FIXME|XXX)\b'
+    exclude_paths: ['**/docs/**', '**/*.md']
+  - id: code_llm_review
+    domain: code_quality
+    title: (LLM) 이 변경이 처리되지 않는 오류 경로나 무시되는 반환값을 새로 만드는가
+    severity: warn
+    method: llm
+    question: Does this diff introduce unhandled error paths, ignored return values, or obviously incorrect logic?
+  # ------------------------------------------------------------------ AI 품질 (A 갈래 회귀 비교와 연결)
+  - id: ai_regression_evidence
+    domain: ai_quality
+    title: 프롬프트·모델 설정을 바꿨다면 회귀 비교(arg run → compare → gate) 결과가 있는가
+    severity: warn
+    method: builtin
+    rule: agent_regression_evidence
+  - id: ai_llm_prompt_contract
+    domain: ai_quality
+    title: (LLM) 프롬프트를 바꿨다면 출력 형식 약속(라벨 집합·구조)이 깨지지 않는가
+    severity: warn
+    method: llm
+    question: If this diff changes an LLM prompt, does it break the output format contract (for example removes the required label set or changes the required response structure)? Answer NO if no prompt is changed.
