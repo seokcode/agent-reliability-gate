@@ -23,6 +23,7 @@ def build(spec: Spec, allow_exec: bool = False) -> dict:
         cases.append({"id": f"gen_{spec.name}_{g['index']:05d}", "category": label, "expected_root_cause": label,
                       "evidence": generator.render(spec, g["input"]), "input": g["input"], "mode": g["mode"],
                       "source": "generated", "ambiguous": False, "environment_sensitive": False, "status": "generated",
+                      "evidence_applicable": False,          # 한 단어 답 과제: 근거(Evidence) 지표가 해당 없다(여러 줄 응답을 인용으로 오인해 0점을 주던 것을 막는다)
                       "generator": {"spec": spec.name, "spec_digest": spec.digest, "seed": spec.seed, "index": g["index"],
                                     "version": generator.GEN_VERSION}})
     labels = list(spec.labels) if spec.labels is not None else sorted({c["expected_root_cause"] for c in cases})

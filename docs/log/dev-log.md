@@ -146,3 +146,10 @@
 - 추가: `arg matrix`(여러 실행을 한 표로, 기준 대비 변화·형식 준수·토큰·잘림 경고), `examples/github-actions/arg-pr-check.yml`(PR 점검을 PR 코멘트로 게시하는 예제, 활성화하지 않음).
 - 관찰: 같은 프롬프트 변경이 Solar mini4 에서는 −11%p, Claude 에서는 +5%p. 공격 저항은 Solar mini4 71.7~81.7%, Claude 100%(수정 후 채점).
 - 한계: 모델당 반복 1~2회, 합성 데이터, OpenAI 모델은 가짜 서버 시험뿐, 비용은 측정하지 못함.
+
+## 2026-11-03 OpenAI 연결 + 근거 지표 해당 없음 표시 (#146 중 범용 수정만)
+
+- OpenAI 키로 `GET /v1/models`(134개 조회), `gpt-5.4-nano`/`gpt-5.4-mini` 로 CI 로그 분류를 실제 호출(800호출). ARG 가 `max_tokens` 거부를 감지해 `max_completion_tokens` 로 바꿔 재시도하는 것을 실제로 확인. 추가 본문 필드는 `ARG_EXTRA_BODY`(JSON)로 넘긴다.
+- 케이스에 `evidence_applicable: false` 가 있으면 근거(Evidence) 지표를 0점이 아니라 "측정 불가"로 둔다(여러 줄 응답의 둘째 줄부터를 인용으로 오인해 `evidence_combined=0` 이 되고 정책 경고가 가짜로 발동하던 결함). 백준식(`arg gen build`) 케이스는 이 표시를 달고, CI 로그 합성은 달지 않는다.
+- 문서 정정: "같은 프롬프트 변경이 모델마다 반대 방향"은 2개 모델만 보고 쓴 과장이었다. 4개 모델 중 Solar mini4 만 반대(악화), 나머지 3개는 개선.
+- **SQL 오라클(text-to-SQL)은 CI/CD 중심에서 벗어난 확장이라 main 에 올리지 않고 `exp/sql-oracle` 브랜치에 보존만 했다.**

@@ -105,6 +105,15 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
             "temperature": temperature, "max_tokens": max_tokens}
     if metadata:
         body["metadata"] = metadata
+    extra = cfg("ARG_EXTRA_BODY", "")        # JSON 객체. 요청 본문에 추가로 넣을 필드(예: {"reasoning_effort": "low"}). 이미 있는 필드는 덮어쓰지 않는다
+    if extra:
+        try:
+            extra_d = json.loads(extra)
+            assert isinstance(extra_d, dict)
+        except (ValueError, AssertionError):
+            raise ValueError("ARG_EXTRA_BODY 는 JSON 객체여야 한다(예: {\"reasoning_effort\": \"low\"})") from None
+        for k, v in extra_d.items():
+            body.setdefault(k, v)
     learned = _LEARNED.setdefault((gateway_url(), model), set())
     tweaks = 0
     # Upstage 는 모델별 분당 요청 한도(예: solar-pro4 100 RPM)가 있어 429 가 날 수 있다 -> 대기 후 재시도(최대 20회, 대기 4초씩 늘려 최대 30초).

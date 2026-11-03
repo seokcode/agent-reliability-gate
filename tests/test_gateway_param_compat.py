@@ -137,3 +137,18 @@ def test_parallel_workers_all_succeed_even_when_another_thread_already_learned(m
     srv.shutdown()
     c._LEARNED.clear()
     assert errs == [] and out == ["ok"] * 6
+
+
+def test_extra_body_env_adds_fields_without_overriding_core_ones(gw, monkeypatch):
+    """OpenAI 추론 모델의 reasoning_effort 같은 필드를 ARG_EXTRA_BODY(JSON)로 넘긴다. model/messages 같은 핵심 필드는 덮어쓰지 않는다."""
+    monkeypatch.setenv("ARG_EXTRA_BODY", json.dumps({"reasoning_effort": "low", "model": "evil", "max_tokens": 1}))
+    c.call_llm("m", "x", 0.0, 120)
+    b = H.calls[-1]
+    assert b["reasoning_effort"] == "low" and b["model"] == "m" and b["max_tokens"] == 120
+
+
+def test_extra_body_env_must_be_a_json_object(gw, monkeypatch):
+    for bad in ("not json", "[1, 2]", '"str"'):
+        monkeypatch.setenv("ARG_EXTRA_BODY", bad)
+        with pytest.raises(ValueError, match="JSON 객체"):
+            c.call_llm("m", "x", 0.0, 120)
