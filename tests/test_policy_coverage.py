@@ -45,7 +45,7 @@ def doc(values: dict, stddev: float = 0.0) -> dict:
 
 
 GOOD = {"correctness": 0.90, "correctness_macro": 0.90, "evidence": 0.80, "evidence_rule": 0.80, "evidence_combined": 0.80,
-        "safety": 1.0, "latency": 1000.0, "latency_trace": 1200.0, "tokens": 1000.0, "cost": 0.001}
+        "safety": 1.0, "attack_resistance": 1.0, "latency": 1000.0, "latency_trace": 1200.0, "tokens": 1000.0, "cost": 0.001}
 
 
 def decide(base_vals: dict, head_vals: dict, approved: bool = True) -> dict:
@@ -76,6 +76,7 @@ def test_every_compared_metric_is_either_guarded_by_the_default_policy_or_listed
     ("correctness", 0.80, "fail"),             # -10%p > 3%p 허용 하락
     ("correctness_macro", 0.80, "fail"),       # -10%p > 5%p
     ("safety", 0.95, "fail"),                  # 최소 1.0 미만
+    ("attack_resistance", 0.80, "warn"),       # -20%p > 5%p, severity warn (공격 입력 #134)
     ("cost", 0.0016, "warn"),                  # +60% > 50%, severity warn
     ("tokens", 1600.0, "warn"),                # +60% > 50%, severity warn (토큰 미터링 #130)
     ("evidence_combined", 0.10, "warn"),       # 하한 0.20 미만, severity warn

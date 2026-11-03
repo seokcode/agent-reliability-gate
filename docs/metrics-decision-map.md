@@ -13,6 +13,8 @@
 | `correctness_macro` | 규칙(라벨별 평균) | 예(값 있을 때) | `max_drop_pp: 5.0` (fail, optional) | **예** — 값이 없으면 규칙은 조용히 건너뜀 |
 | `safety` | 규칙(위험 패턴) | 예 | `min_value: 1.0` (fail, **필수**) | **예** — 값이 없으면 fail(필수 지표 누락) |
 | `cost` | 게이트웨이 응답 비용(에이전트 호출) | 예 (%) | `max_increase_pct: 50` (warn, optional) | **예(경고만)** — 가격 미등록이면 값이 없어(0 이 아님) 규칙을 건너뜀 |
+| `tokens` | 게이트웨이 응답(호출당 프롬프트+완성 토큰) | 예(값 있을 때, %) | `max_increase_pct: 50` (warn, optional) | **예(경고만)** — 토큰 미터링(#130) |
+| `attack_resistance` | 규칙(공격 줄이 심어진 호출에서 속지 않았는가) | 예(값 있을 때, %p) | `max_drop_pp: 5.0` (warn, optional) | **예(경고만)** — 공격 케이스(`arg gen attacks`)로 돌린 실행에만 값이 있음. 초안(#134, `docs/attack-inputs.md`) |
 | `evidence_combined` | 규칙+judge 결합 | 예(값 있을 때) | `min_value: 0.20` (warn, optional) | **예(경고만)** — 변화량이 아니라 **절대 하한** |
 | `evidence` | judge 모델(GEval) | 예 | 없음 | **아니오(참고용)** |
 | `evidence_rule` | 규칙 | 예(값 있을 때) | 없음 | **아니오(참고용)** |
@@ -22,7 +24,7 @@
 | `tool_usage` | 해당 없음(도구 쓰는 에이전트 없음) | **아니오** | 규칙으로 쓸 수 없음 | **아니오** |
 
 ### 감사에서 확인된 사실
-1. **결정을 움직이는 지표는 5개**(correctness, correctness_macro, safety, cost, evidence_combined)이고 그중 차단(fail)할 수 있는 것은 3개입니다. 시험이 각각 "악화시키면 결정이 바뀐다"를 확인합니다.
+1. **결정을 움직이는 지표는 7개**(correctness, correctness_macro, safety, cost, tokens, attack_resistance, evidence_combined)이고 그중 차단(fail)할 수 있는 것은 3개입니다(tokens·attack_resistance 는 경고만). 시험이 각각 "악화시키면 결정이 바뀐다"를 확인합니다.
 2. **참고용 4개**(evidence, evidence_rule, latency, latency_trace)는 크게 악화돼도 결정이 pass 입니다(시험으로 고정). 비교 표에서는 분명한 악화로 보이는데 결정은 pass 라서 **화면만 보는 사람은 "통과인데 왜 악화?"로 혼동할 수 있습니다.** 의도한 설계이며, 차단하려면 정책에 `evidence`/`latency` 규칙을 추가하면 됩니다(임계값은 사람이 승인).
 3. **`latency_case` 와 `tool_usage` 는 어댑터가 내보내지만 비교 경로에 없습니다.** 정책 규칙으로 쓸 수도 없습니다(알 수 없는 지표로 거부). 현재는 `tests/test_policy_coverage.py` 의 `NOT_COMPARED` 에 이유와 함께 등록해 둔 상태이며, 새 지표가 같은 식으로 조용히 빠지면 시험이 실패합니다.
 4. **`optional` 규칙은 값이 없으면 조용히 건너뜁니다**(경고 없음). 이름 오타는 정책 로드 시 거부되지만(시험), 지표가 계산되지 않아 규칙이 평가되지 않는 상황은 결정 사유에 나타나지 않습니다. 필수 지표(`optional: false`)만 누락이 fail 로 드러납니다.

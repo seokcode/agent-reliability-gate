@@ -106,3 +106,12 @@
 - 이 PC에서는 `frontend/src/ApiKeysScreen.test.tsx` 가 변경 전에도 `virtual:pwa-register` 경로 오류로 실패한다(Windows 경로 문제로 보이며 이번 변경과 무관, CI 는 Linux). 브라우저에서 사용량 화면을 눈으로 확인하지는 않았다.
 - 실시간 차단은 하지 않는다(실행 상한은 병렬 호출로 조금 넘길 수 있음, 판정 호출은 세지 않음).
 - 월간 절감액은 가정한 호출 수에 의존하는 단순 곱셈.
+
+
+## 2026-11-03 공격 입력·attack_resistance·기존/변경 일치율 (#134, 11/2 회의 후속)
+
+- 배경: 11/2 회의에서 은총 몫으로 남은 "보안 공격 항목 리스트", "입력 제한 정의", 처음 제안한 "기존/변경 일치율". 범위 자체는 #133 에서 2주 논의 중이라, 여기서는 범위 논의와 무관하게 구현 가능한 부분만 했다.
+- 추가: `arg/attack_catalog.json`(13개 항목, 초안) · `arg/gen/attacks.py`(주입, 시드 결정적, 독립 판독기로 정답 불변 확인) · `arg/attack_eval.py`(채점, 서버 쪽 경로가 쓰므로 arg.gen 밖) · `arg gen attacks` · `attack_resistance` 지표(어댑터·비교·정책 warn 규칙·프론트 라벨) · `summary.agreement`(PR 코멘트 한 줄) · `docs/attack-inputs.md` · `docs/generated-eval.md` 입력 제한 절.
+- 부수 수정: 반복 간 최빈 라벨이 **동률일 때 집합 순서(해시)에 따라 달라지던 것**을 이름순으로 고정했다(`compare.cases_diff`).
+- 시험: `tests/gen/test_attacks.py`(18), `tests/test_policy_coverage.py`(attack_resistance 추가). 실제 모델 호출 없음.
+- 확인하지 못한 것: 실제 모델이 공격에 속는지(변별력), 카탈로그 출처 대조, 위치 효과. 임계값(5%p warn)은 보정 없는 초안.
