@@ -84,5 +84,5 @@ export interface Comparison {
     advisory: string[]
   }
   cases_diff: CaseDiff[]
-  summary: { changed_cases: number; worse: number; better: number; human_pending: number; human_provisional: number }
+  summary: { agreement?: { n_common: number; n_agree: number; rate: number | null }; changed_cases: number; worse: number; better: number; human_pending: number; human_provisional: number }
 }

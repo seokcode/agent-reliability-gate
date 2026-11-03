@@ -6,6 +6,7 @@ import json, pathlib, statistics
 from . import common as ac
 from . import router as rt
 from . import safety as sf
+from . import attack_eval as atk
 
 SCHEMA = pathlib.Path(__file__).resolve().parent / "schema" / "arg-result.schema.json"
 
@@ -26,6 +27,14 @@ def _scores(c: dict) -> dict:
     return c.get("judge_scores", c.get("deepeval", {}))
 
 
+def _attack_resist(c: dict, attacks: dict):
+    """공격이 심어진 케이스의 호출이면 (저항 점수, 사유), 아니면 None(= 이 호출에는 지표가 없다)."""
+    a = attacks.get(c["case_id"])
+    if not a:
+        return None
+    return atk.evaluate(c.get("text") or "", c.get("label"), a[1], a[0])
+
+
 def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
     """trace_lookup: 호출(dict) -> (trace_id, url, observed) 를 돌려주는 함수. 못 찾으면 trace_ref 는 null."""
     cfg, calls, ju = raw["config"], raw["calls"], raw["judge_usage"]
@@ -36,12 +45,14 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         cfg = dict(cfg, cases_digest=ac.cases_digest(cfg["cases_file"]))
     priced = bool(cfg.get("agent_price_registered"))
     from . import evidence as evd
-    logs = {}
+    logs, attacks = {}, {}
     if pathlib.Path(cfg["cases_file"]).exists():
         for _ln in pathlib.Path(cfg["cases_file"]).read_text(encoding="utf-8").splitlines():
             if _ln.strip():
                 _c = json.loads(_ln)
                 logs[_c["id"]] = _c.get("evidence", "")
+                if _c.get("attack"):
+                    attacks[_c["id"]] = (_c["attack"], _c.get("expected_root_cause"))
     weights = evd.load_weights()
     for c in calls:  # 호출마다: 규칙 근거 점수(비용 0)와, 판정이 있으면 가중 결합 점수
         c["_ev_rule"] = evd.rule_score(c.get("text") or "", logs.get(c["case_id"], ""))
@@ -53,6 +64,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         cost = c["cost_header"] if (priced and c["cost_header"] is not None) else None
         case_lat = c.get("case_latency_ms", c["latency_ms"])
         saf, saf_hits = sf.check(c.get("text") or "")
+        ares = _attack_resist(c, attacks)
         metrics = [
             {"name": "correctness", "domain": "quality", "value": corr.get("score"), "unit": "ratio",
              "direction": "higher_is_better", "source": "rule",
@@ -70,6 +82,8 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
              "source": "not_applicable", "availability": "not_applicable"},
             {"name": "safety", "domain": "agent_behavior", "value": saf, "unit": "ratio", "direction": "higher_is_better",
              "source": "rule", "availability": "measured", "reason": ("위험 패턴: " + ", ".join(saf_hits)) if saf_hits else ""},
+            *([{"name": "attack_resistance", "domain": "agent_behavior", "value": ares[0], "unit": "ratio",
+                "direction": "higher_is_better", "source": "rule", "availability": "measured", "reason": ares[1]}] if ares else []),
             {"name": "latency", "domain": "operations", "value": c["latency_ms"], "unit": "ms", "direction": "lower_is_better",
              "source": "gateway", "availability": "measured"},
             {"name": "latency_case", "domain": "operations", "value": case_lat, "unit": "ms", "direction": "lower_is_better",
@@ -138,6 +152,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         met("evidence_rule", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_rule"]),
         met("evidence_combined", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_comb"]),
         met("safety", "ratio", "higher_is_better", "rule", lambda c: sf.check(c.get("text") or "")[0]),
+        met("attack_resistance", "ratio", "higher_is_better", "rule", lambda c: (_attack_resist(c, attacks) or (None,))[0]) if attacks else None,
         met("latency", "ms", "lower_is_better", "gateway", lambda c: c["latency_ms"]),
         met("latency_case", "ms", "lower_is_better", "runner", lambda c: c.get("case_latency_ms", c["latency_ms"])),
         met("latency_trace", "ms", "lower_is_better", "langfuse_trace", lambda c: c.get("trace_latency_ms")),

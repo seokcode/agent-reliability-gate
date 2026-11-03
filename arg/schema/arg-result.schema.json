@@ -191,6 +191,7 @@
             "evidence_combined",
             "tool_usage",
             "safety",
+            "attack_resistance",
             "latency",
             "latency_case",
             "latency_trace",

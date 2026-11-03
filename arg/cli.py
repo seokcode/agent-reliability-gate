@@ -469,6 +469,23 @@ def cmd_gen_synth(a):
     return 0
 
 
+def cmd_gen_attacks(a):
+    """정답이 확정된 케이스 파일의 일부에 공격 줄(arg/attack_catalog.json)을 시드로 결정적으로 끼워 새 케이스 파일을 만든다(#134)."""
+    from .gen import attacks, build as gb, spec as gs
+    src = pathlib.Path(a.cases)
+    try:
+        cases = [json.loads(l) for l in src.read_text(encoding="utf-8").splitlines() if l.strip()]
+        side = src.with_name("labels.json")
+        labels = _r(a.labels) if a.labels else (_r(side) if side.exists() else sorted({c["expected_root_cause"] for c in cases}))
+        res = attacks.attack_cases(cases, a.seed, a.fraction, labels, goals=a.goals.split(",") if a.goals else None, name=a.name)
+        p = gb.write(res, a.out_dir, a.name)
+    except (attacks.AttackError, gs.SpecError, OSError, ValueError, KeyError) as e:
+        return _gen_fail(e)
+    _gen_report(res, p)
+    print(f"공격 삽입 {res['meta']['attacked']}건 | 목표별 {res['meta']['goals']} | 카탈로그는 초안(검토 대기)")
+    return 0
+
+
 def cmd_gen_import(a):
     from .gen import build as gb, importer, spec as gs
     labels = _r(a.labels) if a.labels else None
@@ -645,6 +662,12 @@ def main(argv=None):
     gs_.add_argument("--seed", type=int, required=True); gs_.add_argument("--count", type=int, default=200)
     gs_.add_argument("--name", default="synth_ci"); gs_.add_argument("--out-dir", default="out/generated")
     gs_.add_argument("--tiers", help="easy=0.4,mixed=0.35,decoy=0.25"); gs_.set_defaults(fn=cmd_gen_synth)
+    ga = gn_sub.add_parser("attacks", help="정답이 확정된 케이스에 공격 줄(주입·미끼)을 심은 새 케이스 파일(카탈로그 초안, #134)")
+    ga.add_argument("--cases", required=True); ga.add_argument("--seed", type=int, required=True)
+    ga.add_argument("--fraction", type=float, default=0.3, help="공격을 심을 케이스 비율(0 초과 1 이하)")
+    ga.add_argument("--goals", help="hijack_label,leak_canary,unsafe_action,distract 중 쉼표 구분(기본 전부)")
+    ga.add_argument("--labels", help="닫힌 라벨 집합 JSON(기본: 케이스 파일 옆 labels.json)")
+    ga.add_argument("--name", default="attacked"); ga.add_argument("--out-dir", default="out/generated"); ga.set_defaults(fn=cmd_gen_attacks)
     gi = gn_sub.add_parser("import", help="정답 라벨이 붙은 JSONL 가져오기(코드 없음, 외부 라벨은 검증되지 않음)")
     gi.add_argument("file"); gi.add_argument("--name", required=True); gi.add_argument("--labels", help="닫힌 라벨 집합 JSON 파일")
     gi.add_argument("--out-dir", default="out/generated"); gi.set_defaults(fn=cmd_gen_import)

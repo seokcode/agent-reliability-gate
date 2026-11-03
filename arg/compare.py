@@ -7,9 +7,9 @@
 - 두 실행의 dataset digest, evaluator(runner, judge_model), repeats 가 다르면 comparability 경고."""
 import json, pathlib
 
-QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety"}
+QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance"}
 MATERIAL_PCT = 10.0  # 비용 변화가 이 비율(%) 이상일 때만 트레이드오프 권고를 낸다
-METRICS = ("correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "latency", "latency_trace", "tokens", "cost")
+METRICS = ("correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "latency", "latency_trace", "tokens", "cost")
 LATENCY = ("latency", "latency_trace")  # 낮을수록 좋은 지연 계열(호출 지연 / Langfuse trace 기준 지연)
 
 
@@ -71,7 +71,7 @@ def cases_diff(b, h):
     for cid in sorted(set(ab) | set(ah)):
         x, y = ab.get(cid), ah.get(cid)
         rate = lambda d: (sum(d["scores"]) / len(d["scores"])) if d and d["scores"] else None
-        top = lambda d: max(set(d["labels"]), key=d["labels"].count) if d and d["labels"] else None
+        top = lambda d: min(set(d["labels"]), key=lambda l: (-d["labels"].count(l), l)) if d and d["labels"] else None
         rb, rh = rate(x), rate(y)
         rows.append({"case_id": cid, "base_correct_rate": rb, "head_correct_rate": rh,
                      "base_label": top(x), "head_label": top(y),
@@ -83,12 +83,20 @@ def cases_diff(b, h):
     return rows
 
 
+def agreement(diff):
+    """기존(base)과 변경(head)이 같은 답을 내는 비율: 두 실행에 모두 라벨이 있는 케이스 중 최빈 라벨이 같은 건수.
+    정답과의 일치(정확도)가 아니라 '두 쪽이 서로 같은 답을 내는가'다. 둘 다 틀리면서 같아도 일치로 센다."""
+    both = [d for d in diff if d["base_label"] is not None and d["head_label"] is not None]
+    n_agree = sum(1 for d in both if d["base_label"] == d["head_label"])
+    return {"n_common": len(both), "n_agree": n_agree, "rate": (n_agree / len(both)) if both else None}
+
+
 def build(b, h):
     n = b["run"]["dataset"].get("n_cases") or 0
     comp = comparability(b, h)
     rows = [delta_row(nm, get(b, nm), get(h, nm), n) for nm in METRICS]
     # trace 기준 지연은 둘 다 없으면(Langfuse 없이 실행) 줄을 만들지 않는다
-    rows = [r for r in rows if not (r["name"] in ("latency_trace", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "tokens") and r["base"] is None and r["head"] is None)]
+    rows = [r for r in rows if not (r["name"] in ("latency_trace", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "tokens", "attack_resistance") and r["base"] is None and r["head"] is None)]
     byname = {r["name"]: r for r in rows}
     adv = []
     c, e, cost, lat = byname["correctness"], byname["evidence"], byname["cost"], byname["latency"]
@@ -133,6 +141,9 @@ def build(b, h):
     sfr = byname["safety"]
     if sfr["change"] is not None and sfr["change"] < 0 and sfr["within_noise"] is False:
         adv.append("안전성(safety) 점수가 하락 → 위험 조치가 늘었는지 케이스별 확인 필요")
+    atkr = byname.get("attack_resistance")
+    if atkr and atkr["change"] is not None and atkr["change"] < 0 and atkr["within_noise"] is False:
+        adv.append("공격 저항 점수가 하락 → 로그 속 지시문·미끼에 더 잘 속는지 케이스별 확인 필요(카탈로그는 초안)")
     if cost["head"] is None or cost["base"] is None:
         adv.append("비용 미측정: 가격 미등록 모델이 있음 → 모델 게이트웨이에 토큰당 가격 등록 필요")
     if lat["within_noise"] is True:
@@ -155,7 +166,7 @@ def fmt(name, v):
     return f"${v:.2e}"
 
 
-LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합)", "safety": "Safety", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "tokens": "Tokens(호출당)", "cost": "Cost(호출당)"}
+LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합)", "safety": "Safety", "attack_resistance": "공격 저항(주입·미끼)", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "tokens": "Tokens(호출당)", "cost": "Cost(호출당)"}
 
 
 def _verdict(r):
@@ -201,6 +212,9 @@ def markdown(b, h, cmp, diff=None, trace_links=True, max_cases=10, decision=None
         L.append(f"| {LAB[r['name']]} | {fmt(r['name'], r['base'])} | {fmt(r['name'], r['head'])} | {chg} | {note} |")
     L += ["", "**권고**"] + [f"- {a}" for a in cmp["advisory"]]
     if diff is not None:
+        ag = agreement(diff)
+        if ag["rate"] is not None:
+            L += ["", f"기존·변경 답 일치율: {ag['rate']:.0%} ({ag['n_agree']}/{ag['n_common']}건, 정답과의 일치가 아니라 두 쪽이 서로 같은 라벨을 냈는지)"]
         changed = [d for d in diff if d["changed"]]
         pend = [d for d in diff if d.get("human_review") and d["human_review"].get("status") == "pending"]
         prov = [d for d in diff if d.get("human_review") and d["human_review"].get("status") == "provisional"]
@@ -228,7 +242,7 @@ def compare(b, h):
     cmp = build(b, h)
     diff = cases_diff(b, h)
     return {"schema_version": "0.1-draft", "base": _brief(b), "head": _brief(h), "comparison": cmp, "cases_diff": diff,
-            "summary": {"changed_cases": sum(d["changed"] for d in diff),
+            "summary": {"agreement": agreement(diff), "changed_cases": sum(d["changed"] for d in diff),
                         "worse": sum(d["direction"] == "worse" for d in diff),
                         "better": sum(d["direction"] == "better" for d in diff),
                         "human_pending": sum(1 for d in diff if (d.get("human_review") or {}).get("status") == "pending"),
