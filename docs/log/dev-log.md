@@ -160,3 +160,11 @@
 - 추가: `arg/infra_rules.py`(Dockerfile 파서·nginx/Apache 헤더 규칙), 영역 2개(`image_hygiene`, `web_hardening`)와 항목 9개, `arg pr-check --root`. 같은 파일에 돌리면 이제 WARN(HEALTHCHECK 없음, CSP·프레임 삽입 방어 없음, 다이제스트 미고정 참고).
 - 설계 결정: 파일 전체를 읽는 규칙은 root 안에서만 읽는다(diff 경로는 신뢰할 수 없는 입력) / 수정된 파일을 전체로 못 읽으면 통과가 아니라 `not_run` / HSTS 는 TLS 종단 설정일 때만 요구 / 빌더 단계(`COPY --from`)와 `unprivileged` 베이스는 비루트 판단에서 처리 / 규칙은 도구 코드를 가져오지 않고 취지만 구현.
 - 확인: 시험 `tests/test_checklist_infra.py`. 확인하지 못한 것: include·상위 컨텍스트로 정해지는 헤더, CSP 정책 내용의 적정성, Trivy 문서의 스캔 논리 페이지(404).
+
+## 2026-11-03 취약점 스캐너 어댑터 (#150)
+
+- Trivy v0.76.1(승인받아 내려받음, 체크섬 확인)을 선택 외부 도구로 붙였다: `arg scan`(명시 경로·셸 없이 실행), `arg scan-compare`(base/head 변화 판정), `arg pr-check --scan-result`, 영역 `supply_chain`.
+- 실행해서 드러난 것: `requirements.lock` 은 `--file-patterns` 없이는 조용히 무시된다 → 기본 패턴 + 인식 못 한 파일 not_ready. DB 는 압축 해제 약 1.6 GB(사전 안내 "수백 MB 일 수 있다"는 부정확했음).
+- 실제 시나리오: base→head_add WARN(새 취약점 13, HIGH 7), base→head_fix PASS(CRITICAL certifi 해소). 같은 DB 시점으로 비교.
+- 설계 결정: 모르면 통과시키지 않는다(스캐너 버전·DB 시점·생태계 손실·0패키지는 not_ready) / 새로 생긴 것만 PR 책임.
+- 한계: 이미지 스캔 미실행(Docker 꺼짐), sigstore 서명 미검증, Trivy 로직 문서 404. 우리 `requirements.lock` 의 certifi CRITICAL 은 개발 담당 판단 사항.

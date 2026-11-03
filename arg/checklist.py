@@ -18,7 +18,7 @@ import yaml
 from . import diffparse, infra_rules, safety
 
 DEFAULT_PATH = pathlib.Path(__file__).with_name("checklist_default.yaml")
-DOMAINS = ("code_quality", "security", "ai_quality", "image_hygiene", "web_hardening")
+DOMAINS = ("code_quality", "security", "ai_quality", "image_hygiene", "web_hardening", "supply_chain")
 SEVERITIES = ("fail", "warn", "info")
 METHODS = ("builtin", "pattern", "llm")
 PRECEDENCE = {"pass": 0, "warn": 1, "not_ready": 2, "fail": 3}
@@ -266,7 +266,7 @@ def _validate(cl: dict) -> dict:
             raise ChecklistError(f"{it['id']}: severity 는 {SEVERITIES} 중 하나")
         if it["method"] not in METHODS:
             raise ChecklistError(f"{it['id']}: method 는 {METHODS} 중 하나")
-        if it["method"] == "builtin" and it.get("rule") not in RULES and it.get("rule") != "agent_regression_evidence":
+        if it["method"] == "builtin" and it.get("rule") not in RULES and it.get("rule") not in ("agent_regression_evidence", "scan_result_evidence"):
             raise ChecklistError(f"{it['id']}: 알 수 없는 내장 규칙 {it.get('rule')!r}")
         if it["method"] == "pattern":
             try:
@@ -387,7 +387,27 @@ def _agent_regression(files, st, arg_result):
     return "fail", fl, f"회귀 비교 판정 {d} (승인 전이거나 비교할 수 없음)", None
 
 
-def run(files, checklist=None, judge=None, arg_result=None, root=None) -> dict:
+def _scan_evidence(files, st, scan_result):
+    """의존성·Dockerfile 이 바뀐 PR 은 취약점 스캔 비교 결과(arg scan-compare --out)가 있어야 한다. 없으면 경고, 있으면 그 판정을 반영한다."""
+    touched = [f for f in files if f.status != "deleted" and match(f.path, st["dependency_globs"])]
+    fl = [{"file": f.path, "line": 0, "excerpt": "의존성·이미지 파일 변경"} for f in touched[:5]]
+    if scan_result is None:
+        if not touched:
+            return "na", [], "의존성·이미지 파일 변경 없음", None
+        return "fail", fl, "취약점 스캔 비교 결과(--scan-result)가 없다 — arg scan 으로 base/head 를 스캔하고 arg scan-compare --out 을 먼저 돌릴 것", None
+    d = scan_result.get("decision")
+    new = (scan_result.get("delta") or {}).get("new_by_severity") or {}
+    detail = ", ".join(f"{k} {v}" for k, v in new.items() if v) or "새 취약점 없음"
+    if d == "pass":
+        return "pass", fl, f"취약점 스캔 비교 판정 pass ({detail})", None
+    if d == "warn":
+        return "fail", fl, f"취약점 스캔 비교 판정 warn ({detail})", None
+    if d == "fail":
+        return "fail", fl, f"취약점 스캔 비교 판정 fail ({detail})", "fail"
+    return "fail", fl, f"취약점 스캔 비교 판정 {d} — 스캐너가 보지 못한 것이 있거나 비교할 수 없음: " + "; ".join((scan_result.get("reasons") or [])[:3]), None
+
+
+def run(files, checklist=None, judge=None, arg_result=None, root=None, scan_result=None) -> dict:
     cl = checklist or load()
     st = dict(cl["settings"], _root=root)          # root: 파일 전체를 읽는 규칙(이미지·웹 설정)이 저장소 안에서만 읽도록 한정한다
     items, notes = [], []
@@ -398,6 +418,10 @@ def run(files, checklist=None, judge=None, arg_result=None, root=None) -> dict:
             res["owasp"] = it["owasp"]
         if it["method"] == "builtin" and it["rule"] == "agent_regression_evidence":
             res["status"], res["findings"], res["note"], sev = _agent_regression(files, st, arg_result)
+            if sev:
+                res["severity"] = sev
+        elif it["method"] == "builtin" and it["rule"] == "scan_result_evidence":
+            res["status"], res["findings"], res["note"], sev = _scan_evidence(files, st, scan_result)
             if sev:
                 res["severity"] = sev
         elif it["method"] == "builtin":
@@ -446,7 +470,8 @@ def run(files, checklist=None, judge=None, arg_result=None, root=None) -> dict:
     out = {"schema_version": "0.1-draft", "checklist": {"name": cl["name"], "version": cl.get("version")}, "decision": decision,
            "stats": diffparse.stats(files), "coverage": {"total": len(items), "evaluated": len(evaluated), "not_applicable": len(na), "not_run": not_run},
            "domains": domains, "items": items, "needs_human_review": [i["id"] for i in items if i["needs_human_review"]],
-           "arg_result": ({"decision": arg_result.get("decision")} if arg_result else None), "notes": notes}
+           "arg_result": ({"decision": arg_result.get("decision")} if arg_result else None),
+           "scan_result": ({"decision": scan_result.get("decision")} if scan_result else None), "notes": notes}
     if judge is not None and hasattr(judge, "usage"):
         u = judge.usage
         out["usage"] = {"calls": u["calls"], "prompt_tokens": u["prompt_tokens"], "completion_tokens": u["completion_tokens"],
@@ -467,7 +492,7 @@ def decide(items) -> str:
 
 
 # ------------------------------------------------------------------ 보고
-_LABEL = {"code_quality": "코드 품질", "security": "보안", "ai_quality": "AI 품질", "image_hygiene": "이미지 위생", "web_hardening": "웹 하드닝"}
+_LABEL = {"code_quality": "코드 품질", "security": "보안", "ai_quality": "AI 품질", "image_hygiene": "이미지 위생", "web_hardening": "웹 하드닝", "supply_chain": "공급망"}
 _DEC = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "not_ready": "NOT READY"}
 
 

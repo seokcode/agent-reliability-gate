@@ -70,7 +70,7 @@ def test_parser_handles_empty_and_garbage_input():
 def test_default_checklist_is_valid_and_covers_three_domains():
     cl = ck.load()
     assert {i["domain"] for i in cl["items"]} == set(ck.DOMAINS)
-    assert all(i["rule"] in ck.RULES or i["rule"] == "agent_regression_evidence" for i in cl["items"] if i["method"] == "builtin")
+    assert all(i["rule"] in ck.RULES or i["rule"] in ("agent_regression_evidence", "scan_result_evidence") for i in cl["items"] if i["method"] == "builtin")
     assert len({i["id"] for i in cl["items"]}) == len(cl["items"])
     assert {i["method"] for i in cl["items"]} == set(ck.METHODS)
     assert any(i.get("owasp") for i in cl["items"] if i["domain"] == "security")
