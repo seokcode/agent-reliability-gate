@@ -9,6 +9,7 @@ import json
 import pathlib
 
 from . import compare as cp
+from .mdutil import md_cell
 
 
 class MatrixError(ValueError):
@@ -100,7 +101,7 @@ def markdown(res: dict) -> str:
         std = f" ±{r['correctness_std'] * 100:.1f}" if r.get("correctness_std") else ""
         tok = "—" if r["tokens"] is None else f"{r['tokens']:.0f}" + (f" ({r['tokens_change_pct']:+.0f}%)" if r.get("tokens_change_pct") is not None else "")
         cost = "모름" if r["cost"] is None else f"${r['cost']:.2e}"
-        L.append(f"| `{r['run_id']}` | {r['model']} / {r['prompt']} | {_pct(r['correctness'])}{std} | {chg} | {_pct(r['format_compliance'])} | {tok} | {cost} | {_pct(r['attack_resistance'])} | {r['repeats']} |")
+        L.append(f"| `{md_cell(r['run_id'])}` | {md_cell(r['model'])} / {md_cell(r['prompt'])} | {_pct(r['correctness'])}{std} | {chg} | {_pct(r['format_compliance'])} | {tok} | {cost} | {_pct(r['attack_resistance'])} | {r['repeats']} |")
     if res["notes"]:
         L += ["", "**주의**"] + [f"- {n}" for n in res["notes"]]
     L += ["", "_허용 오차 = 반복 편차 2배 또는 케이스 1건 분량 중 큰 값. 반복이 1회면 편차를 모르므로 케이스 1건 분량만 쓴다._"]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { caseLabel, filterCases, fmtValue, verdict } from './format'
+import { caseLabel, filterCases, fmtValue, paginate, verdict } from './format'
 import type { CaseDiff, DeltaRow } from './types'
 
 const row = (o: Partial<DeltaRow>): DeltaRow => ({ name: 'correctness', base: 0.9, head: 0.8, change: -10, change_kind: 'pp', within_noise: false, ...o })
@@ -46,5 +46,23 @@ describe('caseLabel', () => {
     expect(caseLabel('test_failure_001')).toBe('test_failure')
     expect(caseLabel('compile_error_T008')).toBe('compile_error')
     expect(caseLabel('missing_secret_or_config_112')).toBe('missing_secret_or_config')
+  })
+})
+
+describe('paginate', () => {
+  const rows = Array.from({ length: 25 }, (_, i) => i + 1)
+  it('splits into pages of 10 with 1-based display range', () => {
+    const p0 = paginate(rows, 0)
+    expect(p0).toMatchObject({ page: 0, pages: 3, from: 1, to: 10, total: 25 })
+    expect(p0.items).toEqual(rows.slice(0, 10))
+    expect(paginate(rows, 2)).toMatchObject({ page: 2, from: 21, to: 25 })
+    expect(paginate(rows, 2).items).toHaveLength(5)
+  })
+  it('clamps out-of-range pages and handles empty and exact multiples', () => {
+    expect(paginate(rows, 99).page).toBe(2)
+    expect(paginate(rows, -3).page).toBe(0)
+    expect(paginate(rows, Number.NaN).page).toBe(0)
+    expect(paginate([], 4)).toMatchObject({ page: 0, pages: 1, from: 0, to: 0, total: 0, items: [] })
+    expect(paginate(rows.slice(0, 20), 1)).toMatchObject({ pages: 2, from: 11, to: 20 })
   })
 })

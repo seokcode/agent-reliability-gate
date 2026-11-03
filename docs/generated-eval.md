@@ -110,6 +110,9 @@ arg gen synth --seed 20261109 --count 200 --name synth_ci --out-dir out/generate
 arg run --ref head --model <모델> --prompt <프롬프트> --cases out/generated/synth_ci.jsonl --no-trace
 ```
 
+**케이스 수가 많을 때:** `count` 에 상한은 없다. 100,000건을 넘으면 오류가 아니라 경고하고 한 번 더 확인한다(`arg gen build/verify/synth`). 대화형이면 `[y/N]`, CI 같은 비대화형이면 `--yes` 가 있어야 진행한다. 호출 수는 케이스 수 × 반복 횟수이므로 비용·시간을 먼저 어림할 것.
+
+
 보고용 시드는 **결과를 보기 전에** 정하고 기록한다. 시드를 바꿔 가며 잘 나온 것만 고르면 평가가 아니라 튜닝이다.
 
 ## 실제 모델로 검증한 것 (2026-11-03)

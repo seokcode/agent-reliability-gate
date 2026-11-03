@@ -12,6 +12,8 @@ import datetime as dt
 import json
 import pathlib
 
+from .mdutil import md_cell
+
 GROUPS = ("team", "agent", "model")
 PERIODS = ("day", "week", "month")
 
@@ -246,7 +248,7 @@ def _fmt_cost(r):
 def table(rows, group_by) -> str:
     L = ["| " + " | ".join(group_by) + " | 실행 | 호출 | 토큰 | 비용 |", "|" + "---|" * (len(group_by) + 4)]
     for r in rows:
-        L.append("| " + " | ".join(str(r["key"][g]) for g in group_by) + f" | {r['runs']} | {r['calls']:,} | "
+        L.append("| " + " | ".join(md_cell(r["key"][g]) for g in group_by) + f" | {r['runs']} | {r['calls']:,} | "
                  + (f"{r['tokens']:,}" if r["tokens"] is not None else "모름") + f" | {_fmt_cost(r)} |")
     if any(r["cost_status"] != "measured" for r in rows):
         L += ["", "_비용이 '모름' 또는 '(하한)'인 행은 가격이 등록되지 않은 모델의 실행이 섞여 있다. 0원이 아니다._"]

@@ -7,6 +7,8 @@
 - 두 실행의 dataset digest, evaluator(runner, judge_model), repeats 가 다르면 comparability 경고."""
 import json, pathlib
 
+from .mdutil import md_cell
+
 QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance"}
 TRUNC_WARN = 0.05   # 응답이 상한에 잘린 비율이 이 이상이면 경고
 WEAK_BASE = 0.70   # 기준(base) 정확도가 이보다 낮으면 변경 효과가 가려질 수 있다는 경고를 낸다(임의의 초안 기준값)
@@ -17,6 +19,21 @@ LATENCY = ("latency", "latency_trace")  # 낮을수록 좋은 지연 계열(호�
 
 def get(doc, name):
     return next((m for m in doc["summary"]["metrics"] if m["name"] == name), None)
+
+
+def prompt_notes(b, h) -> list[str]:
+    """프롬프트 이름과 내용 해시(#159)를 견줘 알린다. 비교를 막지는 않는다 — 같은 이름의 파일을 PR 에서 고쳐 쓰는 것이 정상 사용이다."""
+    bp, hp = b["run"]["agent"], h["run"]["agent"]
+    bn, hn, bd, hd = bp.get("prompt_id"), hp.get("prompt_id"), bp.get("prompt_digest"), hp.get("prompt_digest")
+    if bd and hd:
+        if bn == hn and bd != hd:
+            return [f"프롬프트 `{bn}` 는 이름이 같지만 내용이 바뀌었다(해시 {bd} → {hd}) — 이 비교는 같은 이름의 서로 다른 내용을 견준 것이다"]
+        if bn != hn and bd == hd:
+            return [f"프롬프트 이름이 `{bn}` → `{hn}` 로 다르지만 내용은 같다 — 프롬프트 변경 효과가 아니다"]
+        return []
+    if bn == hn and (bd or hd):
+        return ["한쪽 결과에만 프롬프트 해시가 있어 같은 이름의 프롬프트가 같은 내용인지 알 수 없다"]
+    return []
 
 
 def comparability(b, h):
@@ -165,6 +182,7 @@ def build(b, h):
         adv.append("지연 변화는 흔들림 범위 안(신호 약함)")
     if not comp["comparable"]:
         adv.append("비교 조건 경고: " + "; ".join(comp["reasons"]))
+    adv += prompt_notes(b, h)
     return {"base_run_id": b["run"]["run_id"], "head_run_id": h["run"]["run_id"], "comparability": comp,
             "delta": rows, "report_mode": "report_only", "advisory": adv}
 
@@ -224,7 +242,7 @@ def markdown(b, h, cmp, diff=None, trace_links=True, max_cases=10, decision=None
          "| 지표 | Base | Head | 변화 | 판정 |", "|---|---|---|---|---|"]
     for r in cmp["delta"]:
         chg, note = _verdict(r)
-        L.append(f"| {LAB[r['name']]} | {fmt(r['name'], r['base'])} | {fmt(r['name'], r['head'])} | {chg} | {note} |")
+        L.append(f"| {LAB[r['name']]} | {fmt(r['name'], r['base'])} | {fmt(r['name'], r['head'])} | {md_cell(chg)} | {md_cell(note)} |")
     L += ["", "**권고**"] + [f"- {a}" for a in cmp["advisory"]]
     if diff is not None:
         ag = agreement(diff)
@@ -242,7 +260,7 @@ def markdown(b, h, cmp, diff=None, trace_links=True, max_cases=10, decision=None
             for d in changed[:max_cases]:
                 def lk(t, tag):
                     return f"[{tag}]({t['url']})" if trace_links and t and t.get("url") else ""
-                L.append(f"| `{d['case_id']}` | {d['base_label']} ({d['base_correct_rate']:.0%}) | {d['head_label']} ({d['head_correct_rate']:.0%}) "
+                L.append(f"| `{md_cell(d['case_id'])}` | {md_cell(d['base_label'])} ({d['base_correct_rate']:.0%}) | {md_cell(d['head_label'])} ({d['head_correct_rate']:.0%}) "
                          f"| {'▼ 악화' if d['direction'] == 'worse' else '▲ 개선'} | {lk(d['trace_base'], 'base')} {lk(d['trace_head'], 'head')} |")
             if len(changed) > max_cases:
                 L.append(f"\n_… 외 {len(changed) - max_cases}건은 화면에서 확인_")

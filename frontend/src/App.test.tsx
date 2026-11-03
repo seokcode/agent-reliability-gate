@@ -49,6 +49,36 @@ describe('MetricsTable', () => {
   })
 })
 
+describe('App case paging', () => {
+  const many = Array.from({ length: 23 }, (_, i) => ({
+    case_id: `test_failure_${String(i + 1).padStart(3, '0')}`, base_correct_rate: 1, head_correct_rate: 0, base_label: 'a', head_label: 'b',
+    changed: true, direction: 'worse' as const, trace_base: null, trace_head: null, human_review: null,
+  }))
+  it('moves 10 cases at a time with previous/next and resets to page 1 when the filter changes', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => (url.endsWith('index.json')
+        ? { comparisons: [{ id: 'cmp', file: 'cmp.json', title: 't', created_at: '', base: '', head: '' }] }
+        : { ...DATA, cases_diff: many }),
+    })))
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('test_failure_001')).toBeInTheDocument())
+    expect(screen.getByText(/1–10 \/ 23건 · 1\/3쪽/)).toBeInTheDocument()
+    expect(screen.queryByText('test_failure_011')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '이전 10건' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: '다음 10건' }))
+    expect(screen.getByText('test_failure_011')).toBeInTheDocument()
+    expect(screen.queryByText('test_failure_001')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '다음 10건' }))
+    expect(screen.getByText(/21–23 \/ 23건 · 3\/3쪽/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '다음 10건' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: '이전 10건' }))
+    expect(screen.getByText('test_failure_011')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('케이스 필터'), 'all')
+    expect(screen.getByText(/1–10 \/ 23건 · 1\/3쪽/)).toBeInTheDocument()
+  })
+})
+
 describe('App', () => {
   it('loads the comparison, lists advisory, and shows changed cases first with trace links', async () => {
     render(<App />)

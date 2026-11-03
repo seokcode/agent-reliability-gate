@@ -16,7 +16,7 @@ from . import expr
 SPEC_VERSION = 1
 TYPES = ("int", "float", "bool", "choice", "str")
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-MAX_COUNT = 100_000
+WARN_COUNT = 100_000      # 이 값을 넘으면 오류가 아니라 경고 + 재확인(CLI). 한도를 정하는 것은 사용자다(#160)
 DEFAULT_MODES = {"random": 0.8, "edge": 0.2}
 
 
@@ -92,8 +92,8 @@ def load(path_or_dict) -> Spec:
     seed, count = data.get("seed"), data.get("count")
     if not isinstance(seed, int) or isinstance(seed, bool) or not (0 <= seed <= 0xFFFFFFFF):
         raise SpecError("seed 는 0~4294967295 정수여야 한다(32비트 MT19937 시드)")
-    if not isinstance(count, int) or isinstance(count, bool) or not (1 <= count <= MAX_COUNT):
-        raise SpecError(f"count 는 1~{MAX_COUNT} 정수여야 한다")
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        raise SpecError("count 는 1 이상의 정수여야 한다")
     cols_raw = data.get("columns")
     if not isinstance(cols_raw, list) or not cols_raw:
         raise SpecError("columns 는 비어 있지 않은 목록이어야 한다(개수 제한은 없다)")

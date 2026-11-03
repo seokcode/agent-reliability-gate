@@ -198,6 +198,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         "run": {"run_id": run_id, "ref": ref, "created_at": cfg["created_at"],
                 "dataset": {"id": cfg["dataset_id"], "version": "draft", "digest": cfg["cases_digest"], "n_cases": cfg["n_cases"]},
                 "agent": {"model": cfg["model"], "prompt_id": cfg["prompt"],
+                          **({"prompt_digest": cfg["prompt_digest"]} if cfg.get("prompt_digest") else {}),
                           "params": {"temperature": cfg["temperature"], "max_tokens": cfg["max_tokens"]}},
                 "evaluator": {"runner": cfg["runner"], "judge_model": cfg["judge_model"], "judge_calls": ju["calls"],
                               "judge_cost_usd": round(ju["cost"], 8) if ju["cost_known"] else None,

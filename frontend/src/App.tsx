@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { lastFetched, loadComparison, loadIndex } from './data'
-import { caseLabel, filterCases, fmtValue, humanStatusLabel, METRIC_LABEL, pct, verdict, type CaseFilter } from './format'
+import { caseLabel, filterCases, paginate, fmtValue, humanStatusLabel, METRIC_LABEL, pct, verdict, type CaseFilter } from './format'
 import type { CaseDiff, Comparison, IndexEntry, TraceRef } from './types'
 import './index.css'
 
@@ -68,14 +68,18 @@ export function CasesTable({ cases }: { cases: CaseDiff[] }) {
   const [filter, setFilter] = useState<CaseFilter>('changed')
   const [label, setLabel] = useState('')
   const labels = useMemo(() => Array.from(new Set(cases.map((c) => caseLabel(c.case_id)))).sort(), [cases])
-  const rows = useMemo(() => filterCases(cases, filter, label), [cases, filter, label])
+  const [page, setPage] = useState(0)
+  useEffect(() => setPage(0), [cases])      // 다른 비교를 열면 첫 쪽부터
+  const filtered = useMemo(() => filterCases(cases, filter, label), [cases, filter, label])
+  const view = useMemo(() => paginate(filtered, page), [filtered, page])
+  const rows = view.items
   return (
     <section aria-labelledby="cases-h">
       <h2 id="cases-h">케이스별 변화</h2>
       <div className="filters">
         <label>
           보기{' '}
-          <select value={filter} onChange={(e) => setFilter(e.target.value as CaseFilter)} aria-label="케이스 필터">
+          <select value={filter} onChange={(e) => { setFilter(e.target.value as CaseFilter); setPage(0) }} aria-label="케이스 필터">
             <option value="changed">바뀐 케이스</option>
             <option value="worse">악화한 케이스</option>
             <option value="human">사람 검토 대상</option>
@@ -84,7 +88,7 @@ export function CasesTable({ cases }: { cases: CaseDiff[] }) {
         </label>
         <label>
           라벨{' '}
-          <select value={label} onChange={(e) => setLabel(e.target.value)} aria-label="라벨 필터">
+          <select value={label} onChange={(e) => { setLabel(e.target.value); setPage(0) }} aria-label="라벨 필터">
             <option value="">전체</option>
             {labels.map((l) => (
               <option key={l} value={l}>
@@ -93,8 +97,19 @@ export function CasesTable({ cases }: { cases: CaseDiff[] }) {
             ))}
           </select>
         </label>
-        <span className="muted">{rows.length}건</span>
+        <span className="muted">{view.total}건</span>
       </div>
+      <nav className="pager" aria-label="케이스 쪽 이동">
+        <button type="button" onClick={() => setPage(view.page - 1)} disabled={view.page === 0}>
+          이전 10건
+        </button>
+        <span className="muted" aria-live="polite">
+          {view.from}–{view.to} / {view.total}건 · {view.page + 1}/{view.pages}쪽
+        </span>
+        <button type="button" onClick={() => setPage(view.page + 1)} disabled={view.page >= view.pages - 1}>
+          다음 10건
+        </button>
+      </nav>
       <div className="scroll">
         <table className="cases">
           <thead>
