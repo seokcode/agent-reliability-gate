@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ApiKeysScreen from './ApiKeysScreen'
 import { api } from './api'
 
+// ApiKeysScreen -> ApiApp -> App 이 PWA 가상 모듈을 가져온다. 다른 시험처럼 막아 두지 않으면 Windows 에서 파일 전체가 실패한다(#162).
+vi.mock('virtual:pwa-register/react', () => ({
+  useRegisterSW: () => ({ needRefresh: [false, vi.fn()], offlineReady: [false, vi.fn()], updateServiceWorker: vi.fn() }),
+}))
+
 const KEY = (over = {}) => ({
   id: 'k1', subject: 'alice', masked: 'arg_…abcd', scope: 'project', created_by: 'alice',
   created_at: '2026-10-25T00:00:00Z', last_used_at: null, expires_at: null, revoked_at: null, active: true, ...over,
