@@ -1,0 +1,142 @@
+{
+ "ArtifactName": "repo",
+ "ArtifactType": "filesystem",
+ "CreatedAt": "2026-11-03T15:49:38.9021392+09:00",
+ "Results": [
+  {
+   "Class": "lang-pkgs",
+   "Packages": [
+    {
+     "Identifier": {
+      "PURL": "pkg:npm/%40types/node@24.19.2"
+     },
+     "Name": "@types/node",
+     "Version": "24.19.2"
+    },
+    {
+     "Identifier": {
+      "PURL": "pkg:npm/react@19.3.1"
+     },
+     "Name": "react",
+     "Version": "19.3.1"
+    },
+    {
+     "Identifier": {
+      "PURL": "pkg:npm/react-dom@19.3.1"
+     },
+     "Name": "react-dom",
+     "Version": "19.3.1"
+    }
+   ],
+   "Target": "frontend/package-lock.json",
+   "Type": "npm",
+   "Vulnerabilities": [
+    {
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "FixedVersion": "2.4.8, 3.1.9, 4.2.3",
+     "InstalledVersion": "3.1.8",
+     "PkgName": "fast-uri",
+     "Severity": "MEDIUM",
+     "Status": "fixed",
+     "Title": "fast-uri: fast-uri: Security policy bypass via improper host canonicalization",
+     "VulnerabilityID": "CVE-2026-110180"
+    },
+    {
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "FixedVersion": "2.4.8, 3.1.9, 4.2.3",
+     "InstalledVersion": "3.1.8",
+     "PkgName": "fast-uri",
+     "Severity": "MEDIUM",
+     "Status": "fixed",
+     "Title": "fast-uri: fast-uri: Cross-Site Scripting via improper URI scheme decoding",
+     "VulnerabilityID": "CVE-2026-110306"
+    }
+   ]
+  },
+  {
+   "Class": "lang-pkgs",
+   "Packages": [
+    {
+     "Identifier": {
+      "PURL": "pkg:pypi/jinja2@3.1.6"
+     },
+     "Name": "Jinja2",
+     "Version": "3.1.6"
+    },
+    {
+     "Identifier": {
+      "PURL": "pkg:pypi/certifi@2026.7.22"
+     },
+     "Name": "certifi",
+     "Version": "2026.7.22"
+    },
+    {
+     "Identifier": {
+      "PURL": "pkg:pypi/setuptools@84.0.0"
+     },
+     "Name": "setuptools",
+     "Version": "84.0.0"
+    },
+    {
+     "Identifier": {
+      "PURL": "pkg:pypi/urllib3@2.8.0"
+     },
+     "Name": "urllib3",
+     "Version": "2.8.0"
+    }
+   ],
+   "Target": "requirements.lock",
+   "Type": "pip",
+   "Vulnerabilities": [
+    {
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory pip",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Apip"
+     },
+     "FixedVersion": "2026.10.18",
+     "InstalledVersion": "2026.7.22",
+     "PkgName": "certifi",
+     "Severity": "CRITICAL",
+     "Status": "fixed",
+     "Title": "certifi bundles emSign root CAs with compromised intermediate CA keys",
+     "VulnerabilityID": "GHSA-6q48-6c7w-9gw2"
+    },
+    {
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory pip",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Apip"
+     },
+     "FixedVersion": "84.1.0",
+     "InstalledVersion": "84.0.0",
+     "PkgName": "setuptools",
+     "Severity": "LOW",
+     "Status": "fixed",
+     "Title": "setuptools: Windows path escape via namespace_packages.txt during legacy wheel installation  Description",
+     "VulnerabilityID": "GHSA-xmj3-9gf7-h52w"
+    }
+   ]
+  }
+ ],
+ "SchemaVersion": 2,
+ "Trivy": {
+  "Version": "0.76.1"
+ },
+ "_arg": {
+  "db": {
+   "downloaded_at": "2026-11-03T06:44:27.7921932Z",
+   "updated_at": "2026-11-03T01:30:30.031564361Z",
+   "version": 2
+  },
+  "unscanned_files": []
+ }
+}

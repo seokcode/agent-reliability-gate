@@ -508,6 +508,42 @@ def cmd_matrix(a):
     return 0
 
 
+def cmd_scan(a):
+    """취약점 스캐너(Trivy)를 **명시한 경로로** 실행해 보고서를 만든다(#150). 스캐너는 ARG 에 포함되지 않은 선택 도구다. 사용자 CI 러너에서만 쓴다."""
+    from . import vulnscan as vs
+    try:
+        rep = vs.run_scan(a.trivy, a.target, a.out, a.kind, a.cache_dir, a.skip_db_update, a.file_pattern)
+    except vs.ScanError as e:
+        print("arg scan:", e, file=sys.stderr)
+        return 2
+    s = vs.summarize(rep)
+    print(f"wrote {a.out} | 스캐너 {rep['scanner']['name']} {rep['scanner']['version']} | DB 시점 {(rep.get('db') or {}).get('updated_at') or '미상'} | "
+          f"생태계 {rep['coverage']['ecosystems'] or '없음'} | 패키지 {s['packages']} | 취약점 {s['total']} {({k: v for k, v in s['by_severity'].items() if v})}")
+    if rep["unscanned_files"]:
+        print(f"경고: 스캐너가 인식하지 못한 의존성 파일 {rep['unscanned_files'][:5]} — --file-pattern 으로 이름을 알려 줄 것", file=sys.stderr)
+    return 0
+
+
+def cmd_scan_compare(a):
+    """두 취약점 보고서(base, head)를 비교해 PR 이 만든 변화로 판정한다(#150). fail/not_ready 는 종료 코드 1."""
+    from . import vulnscan as vs
+    try:
+        res = vs.compare(vs.load_report(a.base), vs.load_report(a.head), a.fail_on, a.warn_on, a.only_fixed,
+                         [x for x in (a.expect or "").split(",") if x], a.allow_db_drift)
+    except vs.ScanError as e:
+        print("arg scan-compare:", e, file=sys.stderr)
+        return 2
+    md = vs.markdown(res)
+    if a.out:
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.md:
+        pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.md).write_text(md, encoding="utf-8")
+    print(md)
+    return {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}[res["decision"]]
+
+
 def cmd_pr_check(a):
     """PR diff 를 체크리스트(코드 품질·보안·AI 품질)로 점검한다. 규칙 항목은 LLM 없이 돌고, LLM 항목은 --llm 을 줘야만 실행한다."""
     from . import checklist as ck, diffparse
@@ -522,7 +558,8 @@ def cmd_pr_check(a):
         cl = ck.load(a.checklist)
         arg_result = _r(a.arg_result) if a.arg_result else None
         judge = ck.make_judge(a.llm, a.max_diff_chars) if a.llm else None
-        res = ck.run(diffparse.parse(text), cl, judge, arg_result, root=a.root)
+        scan_result = _r(a.scan_result) if a.scan_result else None
+        res = ck.run(diffparse.parse(text), cl, judge, arg_result, root=a.root, scan_result=scan_result)
     except (ck.ChecklistError, OSError, ValueError) as e:
         print("arg pr-check:", e, file=sys.stderr)
         return 2
@@ -720,11 +757,25 @@ def main(argv=None):
     ca.add_argument("--if-not-exists", action="store_true", help="이미 있으면 비번을 바꾸지 않고 건너뛴다(멱등, 부트스트랩용)")
     ca.set_defaults(fn=cmd_user_create_admin)
 
+    sc = sub.add_parser("scan", help="취약점 스캐너(Trivy)를 명시한 경로로 실행해 보고서를 만든다(#150, 선택 도구)")
+    sc.add_argument("--trivy", required=True, help="Trivy 실행 파일 경로(ARG 에 포함되지 않은 외부 도구)"); sc.add_argument("--target", required=True, help="폴더(fs) 또는 이미지 이름(image)")
+    sc.add_argument("--kind", choices=["fs", "image"], default="fs"); sc.add_argument("--out", required=True)
+    sc.add_argument("--cache-dir", help="취약점 DB 캐시 폴더(DB 시점을 보고서에 기록한다)"); sc.add_argument("--skip-db-update", action="store_true", help="DB 를 갱신하지 않는다(전후 비교는 같은 DB 로 해야 한다)")
+    sc.add_argument("--file-pattern", action="append", help="스캐너가 못 알아보는 파일 이름 지정. 예: pip:requirements.*\\.lock (기본: pip:requirements.*\\.lock)")
+    sc.set_defaults(fn=cmd_scan)
+    sx = sub.add_parser("scan-compare", help="두 취약점 보고서(base, head)를 비교해 PR 이 만든 변화로 판정(#150)")
+    sx.add_argument("base"); sx.add_argument("head")
+    sx.add_argument("--fail-on", default="CRITICAL", help="이 심각도 이상의 새 취약점이 있으면 FAIL"); sx.add_argument("--warn-on", default="HIGH")
+    sx.add_argument("--only-fixed", action="store_true", help="수정 버전이 있는 취약점만 센다")
+    sx.add_argument("--expect", help="스캐너가 봐야 하는 생태계(쉼표 구분, 예: pip,npm). 빠지면 not_ready")
+    sx.add_argument("--allow-db-drift", action="store_true", help="DB 시점이 다르거나 모르는 것을 not_ready 로 보지 않는다(주의로만 표시)")
+    sx.add_argument("--out"); sx.add_argument("--md"); sx.set_defaults(fn=cmd_scan_compare)
     mt = sub.add_parser("matrix", help="같은 데이터셋의 실행 결과 여러 개를 한 표로 비교(모델·프롬프트 교체 후보, #144)")
     mt.add_argument("results", nargs="+", help="arg run 이 만든 결과 JSON 2개 이상"); mt.add_argument("--baseline", type=int, default=0, help="기준 실행의 번호(0부터, 기본 첫 번째)")
     mt.add_argument("--out", help="결과 JSON 경로"); mt.add_argument("--md", help="마크다운 파일 경로"); mt.set_defaults(fn=cmd_matrix)
     pc = sub.add_parser("pr-check", help="PR diff 를 체크리스트(코드 품질·보안·AI 품질)로 점검(#138). 규칙은 LLM 없이, LLM 항목은 --llm 을 줘야 실행")
     pc.add_argument("--diff", help="통합 diff 파일 경로('-' 는 표준입력)"); pc.add_argument("--base", help="git ref (base...head 의 base)")
+    pc.add_argument("--scan-result", help="취약점 스캔 비교 결과 JSON(arg scan-compare --out). 의존성·Dockerfile 변경 PR 의 근거로 쓴다(#150)")
     pc.add_argument("--root", default=".", help="저장소 위치. 이미지·웹 설정처럼 파일 전체를 읽는 규칙이 이 폴더 안에서만 읽는다(기본: 현재 폴더)")
     pc.add_argument("--head", default="HEAD"); pc.add_argument("--checklist", help="사용자 체크리스트 YAML(기본에 얹는다)")
     pc.add_argument("--arg-result", help="회귀 비교 판정 JSON(arg gate --out). 프롬프트·모델 설정 변경 PR 의 근거로 쓴다")

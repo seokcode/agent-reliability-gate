@@ -18,6 +18,7 @@ settings:
   doc_globs: ['**/*.md', '**/docs/**', '**/*.rst', '**/*.txt']
   web_server_globs: ['**/nginx*.conf', '**/nginx/**/*.conf', '**/conf.d/*.conf', '**/httpd*.conf', '**/apache*.conf', '**/.htaccess']
   dockerfile_globs: ['**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '**/Containerfile']
+  dependency_globs: ['**/requirements*.txt', '**/requirements*.lock', '**/package-lock.json', '**/package.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/poetry.lock', '**/Pipfile.lock', '**/go.sum', '**/go.mod', '**/Cargo.lock', '**/pom.xml', '**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '**/Containerfile']
   agent_paths: ['**/prompts/**', '**/*prompt*.txt', '**/*prompt*.md', '**/*prompt*.yaml', '**/*prompt*.yml', '**/*prompt*.json']
   agent_model_pattern: '\b(?:model|MODEL|model_name)\b\s*[:=]\s*["'']?(?:solar|gpt|claude|gemini|llama|mistral|qwen)[\w.\-]*'
 items:
@@ -112,6 +113,14 @@ items:
     method: llm
     question: Does this diff introduce a security vulnerability such as injection, broken access control, authentication bypass, unsafe deserialization, SSRF, or insecure handling of secrets?
     owasp: Broken Access Control
+  # ------------------------------------------------------------------ 공급망 (스캐너 어댑터: arg scan -> arg scan-compare --out -> pr-check --scan-result)
+  - id: supply_chain_vuln_delta
+    domain: supply_chain
+    title: 의존성·이미지를 바꿨다면 새 취약점이 생기지 않았는가 (취약점 스캔 비교 결과 필요)
+    severity: warn
+    method: builtin
+    rule: scan_result_evidence
+    owasp: Software Supply Chain Failures
   # ------------------------------------------------------------------ 이미지 위생 (T1 결정적 규칙, CIS Docker 4장·Hadolint 취지; 파일 전체를 읽는다 -> --root)
   - id: image_healthcheck
     domain: image_hygiene

@@ -82,6 +82,10 @@ PR 이 Dockerfile 이나 웹 서버 설정을 바꿨을 때, **모델 호출 없
 - **안전:** diff 의 경로는 PR 작성자가 정한 문자열이다. root 밖(`../secret`, 절대 경로)은 읽지 않고 1MB 를 넘는 파일은 건너뛴다(시험으로 확인).
 - **한계:** 파일 하나만 본다 — `include`, 상위 컨텍스트(`http {}` 에서 상속되는 헤더), 빌드 인자로 정해지는 값은 보지 못한다. 헤더가 있어도 값이 적절한지(특히 CSP 정책 내용)는 판단하지 않는다(T3). 헤더 목록은 OWASP 문서 중 일부가 요약본으로만 확인됐다.
 
+### 공급망 (취약점 스캐너 비교, 이슈 #150)
+
+의존성·Dockerfile 이 바뀐 PR 은 `supply_chain_vuln_delta` 가 `--scan-result`(`arg scan-compare --out`)를 근거로 요구한다. 없으면 경고, 있으면 그 판정(pass/warn/fail/not_ready)을 반영한다. 사용과 한계는 [vuln-scan.md](vuln-scan.md).
+
 ### OWASP 분류에 대해
 - 보안 항목의 분류 이름은 **OWASP Top 10** 의 최신 판(2025) 이름을 따랐다. Google Cloud 의 Web Security Scanner 문서도 탐지 항목을 OWASP Top 10 에 대응시킨 표를 싣는다(공식 문서 확인, 표 내용은 읽지 못함).
 - 이 매핑은 **우리가 붙인 근사치**이며 OWASP 나 Google 의 공식 매핑이 아니다. 검색으로 판의 이름 중 일부(Broken Access Control, Security Misconfiguration, Software Supply Chain Failures, Logging & Alerting Failures, Mishandling of Exceptional Conditions)만 직접 확인했고 나머지는 일반 지식이다 — 번호 없이 이름만 쓴 이유다.
