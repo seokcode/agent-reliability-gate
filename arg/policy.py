@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
-QUALITY_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance"}
+QUALITY_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance"}
 ALL_METRICS = QUALITY_METRICS | {"latency", "latency_trace", "tokens", "cost"}
 THRESHOLD_KEYS = ("max_drop_pp", "max_increase_pct", "min_value", "max_value")
 SEVERITIES = ("warn", "fail")

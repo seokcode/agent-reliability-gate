@@ -8,12 +8,13 @@ export const METRIC_LABEL: Record<string, string> = {
   evidence_combined: 'Evidence (결합 점수)',
   safety: 'Safety (안전성)',
   attack_resistance: '공격 저항 (주입·미끼)',
+  format_compliance: '형식 준수 (첫 줄에 답)',
   latency: 'Latency (호출 지연)',
   latency_trace: 'Latency (trace 전체)',
   cost: 'Cost (호출당 비용)',
 }
 
-const QUALITY = new Set(['correctness', 'correctness_macro', 'evidence', 'evidence_rule', 'evidence_combined', 'safety', 'attack_resistance'])
+const QUALITY = new Set(['correctness', 'correctness_macro', 'evidence', 'evidence_rule', 'evidence_combined', 'safety', 'attack_resistance', 'format_compliance'])
 
 /** 값 표시. 비용이 null 이면 0 이 아니라 '가격 미등록'(모름)으로 보여 준다. */
 export function fmtValue(name: string, v: number | null): string {

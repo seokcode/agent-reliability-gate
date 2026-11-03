@@ -7,10 +7,11 @@
 - 두 실행의 dataset digest, evaluator(runner, judge_model), repeats 가 다르면 comparability 경고."""
 import json, pathlib
 
-QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance"}
+QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance"}
+TRUNC_WARN = 0.05   # 응답이 상한에 잘린 비율이 이 이상이면 경고
 WEAK_BASE = 0.70   # 기준(base) 정확도가 이보다 낮으면 변경 효과가 가려질 수 있다는 경고를 낸다(임의의 초안 기준값)
 MATERIAL_PCT = 10.0  # 비용 변화가 이 비율(%) 이상일 때만 트레이드오프 권고를 낸다
-METRICS = ("correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "latency", "latency_trace", "tokens", "cost")
+METRICS = ("correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance", "latency", "latency_trace", "tokens", "cost")
 LATENCY = ("latency", "latency_trace")  # 낮을수록 좋은 지연 계열(호출 지연 / Langfuse trace 기준 지연)
 
 
@@ -97,7 +98,7 @@ def build(b, h):
     comp = comparability(b, h)
     rows = [delta_row(nm, get(b, nm), get(h, nm), n) for nm in METRICS]
     # trace 기준 지연은 둘 다 없으면(Langfuse 없이 실행) 줄을 만들지 않는다
-    rows = [r for r in rows if not (r["name"] in ("latency_trace", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "tokens", "attack_resistance") and r["base"] is None and r["head"] is None)]
+    rows = [r for r in rows if not (r["name"] in ("latency_trace", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "tokens", "attack_resistance", "format_compliance") and r["base"] is None and r["head"] is None)]
     byname = {r["name"]: r for r in rows}
     adv = []
     # --judge none 이면 evidence 행이 없다(값이 둘 다 없어 위에서 뺐다). 없으면 근거 하락 권고만 건너뛴다.
@@ -150,6 +151,14 @@ def build(b, h):
     atkr = byname.get("attack_resistance")
     if atkr and atkr["change"] is not None and atkr["change"] < 0 and atkr["within_noise"] is False:
         adv.append("공격 저항 점수가 하락 → 로그 속 지시문·미끼에 더 잘 속는지 케이스별 확인 필요(카탈로그는 초안)")
+    fc = byname.get("format_compliance")
+    if fc and fc["change"] is not None and fc["change"] < 0 and fc["within_noise"] is False:
+        adv.append("출력 형식 준수율이 하락 → 모델이 '지시한 형식(첫 줄에 답)'을 덜 지킨다. 정답 판정은 마지막 줄 답도 인정하지만 후처리가 첫 줄을 읽는다면 문제다")
+    for side, doc_ in (("base", b), ("head", h)):
+        tr = (doc_["summary"].get("usage") or {}).get("truncated_rate")
+        if tr is not None and tr >= TRUNC_WARN:
+            adv.append(f"{side} 응답의 {tr:.0%}가 출력 상한(max_tokens)에 잘렸다 → 정답률이 모델 실력이 아니라 상한 때문에 낮을 수 있다. "
+                       "`arg run --max-tokens` 를 키워 다시 돌릴 것(추론 모델은 답 전에 추론 토큰을 쓴다)")
     if cost["head"] is None or cost["base"] is None:
         adv.append("비용 미측정: 가격 미등록 모델이 있음 → 모델 게이트웨이에 토큰당 가격 등록 필요")
     if lat["within_noise"] is True:
@@ -172,7 +181,7 @@ def fmt(name, v):
     return f"${v:.2e}"
 
 
-LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합)", "safety": "Safety", "attack_resistance": "공격 저항(주입·미끼)", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "tokens": "Tokens(호출당)", "cost": "Cost(호출당)"}
+LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합)", "safety": "Safety", "attack_resistance": "공격 저항(주입·미끼)", "format_compliance": "형식 준수(첫 줄에 답)", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "tokens": "Tokens(호출당)", "cost": "Cost(호출당)"}
 
 
 def _verdict(r):

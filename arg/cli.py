@@ -88,6 +88,9 @@ def cmd_run(a):
     print(f"wrote {out} (schema valid) | cases={len(doc['cases'])} | " +
           ", ".join(f"{m['name']}={m['mean']:.4g}" for m in doc["summary"]["metrics"] if m["mean"] is not None) +
           f" | trace observed={sum(1 for o in obs if o)}/{len(obs)} | human pending={len(pend)} | {time.time()-t0:.0f}s")
+    tr = (doc["summary"].get("usage") or {}).get("truncated_rate")
+    if tr is not None and tr >= 0.05:
+        print(f"경고: 응답의 {tr:.0%}가 출력 상한(max_tokens)에 잘렸다. 정답률이 상한 때문에 낮아졌을 수 있다 — --max-tokens 를 키워 다시 돌릴 것", file=sys.stderr)
     if a.queue and not a.no_trace and pend:
         n = 0
         for c in pend:
@@ -485,6 +488,26 @@ def _git_diff(base, head):
     return p.stdout
 
 
+def cmd_matrix(a):
+    """같은 데이터셋에서 돌린 실행 결과 여러 개를 한 표로 놓는다(모델·프롬프트 교체 후보 비교, #144). 판정은 하지 않는다(arg gate 몫)."""
+    from . import matrix as mx
+    _stdout()
+    try:
+        res = mx.build(mx.load(a.results), a.baseline)
+    except mx.MatrixError as e:
+        print("arg matrix:", e, file=sys.stderr)
+        return 2
+    md = mx.markdown(res)
+    if a.out:
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.md:
+        pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.md).write_text(md, encoding="utf-8")
+    print(md)
+    return 0
+
+
 def cmd_pr_check(a):
     """PR diff 를 체크리스트(코드 품질·보안·AI 품질)로 점검한다. 규칙 항목은 LLM 없이 돌고, LLM 항목은 --llm 을 줘야만 실행한다."""
     from . import checklist as ck, diffparse
@@ -697,6 +720,9 @@ def main(argv=None):
     ca.add_argument("--if-not-exists", action="store_true", help="이미 있으면 비번을 바꾸지 않고 건너뛴다(멱등, 부트스트랩용)")
     ca.set_defaults(fn=cmd_user_create_admin)
 
+    mt = sub.add_parser("matrix", help="같은 데이터셋의 실행 결과 여러 개를 한 표로 비교(모델·프롬프트 교체 후보, #144)")
+    mt.add_argument("results", nargs="+", help="arg run 이 만든 결과 JSON 2개 이상"); mt.add_argument("--baseline", type=int, default=0, help="기준 실행의 번호(0부터, 기본 첫 번째)")
+    mt.add_argument("--out", help="결과 JSON 경로"); mt.add_argument("--md", help="마크다운 파일 경로"); mt.set_defaults(fn=cmd_matrix)
     pc = sub.add_parser("pr-check", help="PR diff 를 체크리스트(코드 품질·보안·AI 품질)로 점검(#138). 규칙은 LLM 없이, LLM 항목은 --llm 을 줘야 실행")
     pc.add_argument("--diff", help="통합 diff 파일 경로('-' 는 표준입력)"); pc.add_argument("--base", help="git ref (base...head 의 base)")
     pc.add_argument("--head", default="HEAD"); pc.add_argument("--checklist", help="사용자 체크리스트 YAML(기본에 얹는다)")

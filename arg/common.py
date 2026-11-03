@@ -69,6 +69,34 @@ def _req(path, body=None, method="GET"):
     return urllib.request.urlopen(req, timeout=180)
 
 
+# 모델이 거부하는 매개변수를 한 번 배워 (게이트웨이, 모델)별로 기억한다(#143). 다른 회사 모델은 `max_tokens` 대신 `max_completion_tokens` 를 요구하거나
+# 기본값 아닌 `temperature` 를 거부하거나 `metadata`(목록 값 포함)를 받지 않을 수 있다 — 400 응답이 그 매개변수를 지적할 때만 조정한다.
+_LEARNED: dict = {}
+_MAX_TWEAKS = 3
+
+
+def _apply_tweaks(body, learned):
+    b = dict(body)
+    if "max_completion_tokens" in learned and "max_tokens" in b:
+        b["max_completion_tokens"] = b.pop("max_tokens")
+    if "no_temperature" in learned:
+        b.pop("temperature", None)
+    if "no_metadata" in learned:
+        b.pop("metadata", None)
+    return b
+
+
+def _learn_from_400(text, learned):
+    """400 응답 본문이 어떤 매개변수를 지적하는지 보고 조정 이름을 돌려준다. 모르면 None.
+    다른 스레드가 이미 배운 조정이어도 돌려준다 — 병렬 호출에서 옛 요청의 400 이 늦게 도착할 수 있고, 그때 한 번 다시 보내면 된다.
+    무한 재시도는 호출 쪽의 횟수 상한(_MAX_TWEAKS)이 막는다."""
+    t = (text or "").lower()
+    hits = [name for name, needle in (("max_completion_tokens", "max_completion_tokens"), ("no_temperature", "temperature"), ("no_metadata", "metadata"))
+            if needle in t]
+    fresh = [h for h in hits if h not in learned]
+    return (fresh or hits or [None])[0]
+
+
 def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
     """LiteLLM 프록시 경유 호출. 반환: text, 토큰, cost_header(없으면 None), latency_ms(벽시계), litellm_call_id.
     metadata 는 LiteLLM 의 Langfuse 콜백에 전달돼 trace 이름·태그·세션에 쓰인다."""
@@ -77,10 +105,12 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
             "temperature": temperature, "max_tokens": max_tokens}
     if metadata:
         body["metadata"] = metadata
+    learned = _LEARNED.setdefault((gateway_url(), model), set())
+    tweaks = 0
     # Upstage 는 모델별 분당 요청 한도(예: solar-pro4 100 RPM)가 있어 429 가 날 수 있다 -> 대기 후 재시도(최대 20회, 대기 4초씩 늘려 최대 30초).
     for attempt in range(20):
         try:
-            with _req("/v1/chat/completions", body, "POST") as r:
+            with _req("/v1/chat/completions", _apply_tweaks(body, learned), "POST") as r:
                 j = json.load(r)
                 cost = r.headers.get("x-litellm-response-cost")
                 call_id = r.headers.get("x-litellm-call-id")
@@ -90,10 +120,21 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
                 time.sleep(min(4 * (attempt + 1), 30))
                 t0 = time.time()  # 지연 측정에서 재시도 대기 시간을 뺀다
                 continue
+            if e.code == 400:
+                text = e.read().decode("utf-8", "replace")
+                new = _learn_from_400(text, learned) if tweaks < _MAX_TWEAKS else None
+                if new:
+                    learned.add(new)
+                    tweaks += 1
+                    t0 = time.time()
+                    continue
+                # 원인을 알 수 있게 응답 본문을 오류에 붙인다(키는 요청 헤더에만 있고 응답에는 없다)
+                raise urllib.error.HTTPError(e.url, e.code, f"{e.reason}: {text[:300]}", e.headers, None) from None
             raise
     return {"text": j["choices"][0]["message"]["content"] or "",
             "prompt_tokens": j["usage"]["prompt_tokens"], "completion_tokens": j["usage"]["completion_tokens"],
             "cost_header": float(cost) if cost not in (None, "") else None,
+            "finish_reason": j["choices"][0].get("finish_reason"),
             "latency_ms": (time.time() - t0) * 1000.0, "litellm_call_id": call_id}
 
 
@@ -117,17 +158,34 @@ def price_registered(model):
     return ok
 
 
-def parse_label(text, labels):
-    """1행(라벨)과 2행 이후(근거)로 나누고 라벨을 정규화한다."""
+def _norm_label_line(s):
+    s = re.sub(r"[`'\"*]", "", (s or "").strip().lower())
+    return re.sub(r"^(line\s*1\s*:|label\s*:|answer\s*:)\s*", "", s).strip()
+
+
+def parse_label_ex(text, labels):
+    """(라벨, 근거, 방식). 방식: first_line(지시대로 첫 줄에 답함) / last_line(계산 과정을 먼저 쓰고 마지막 줄에 답함) / unparsed.
+    11/3 실제 호출: Claude Haiku 5.5 는 '한 단어로만 답하라'를 11% 만 지키고 풀이를 쓴 뒤 마지막 줄에 답했다 — 첫 줄만 읽으면 맞게 답한 것도 오답이 된다.
+    그래서 마지막 줄이 라벨과 정확히 같으면 정답 판정에는 인정하고, 첫 줄 준수 여부는 `format_compliance` 지표로 따로 잰다."""
     lines = [l for l in (text or "").strip().splitlines() if l.strip()]
-    first = lines[0].strip().lower() if lines else ""
-    first = re.sub(r"[`'\"*]", "", first)
-    first = re.sub(r"^(line\s*1\s*:|label\s*:)\s*", "", first).strip()
-    label = first if first in labels else None
+    first = _norm_label_line(lines[0]) if lines else ""
+    label, mode = (first, "first_line") if first in labels else (None, None)
     if label is None:
         found = [l for l in labels if l in first]
-        label = found[0] if len(set(found)) == 1 else (first[:40] or "")
-    evidence = "\n".join(lines[1:]).strip()
+        if len(set(found)) == 1:
+            label, mode = found[0], "first_line"
+    if label is None and len(lines) > 1:
+        last = _norm_label_line(lines[-1]).rstrip(".")
+        if last in labels:
+            return last, "\n".join(lines[:-1]).strip(), "last_line"
+    if label is None:
+        label, mode = (first[:40] or ""), "unparsed"
+    return label, "\n".join(lines[1:]).strip(), mode
+
+
+def parse_label(text, labels):
+    """1행(라벨)과 2행 이후(근거)로 나누고 라벨을 정규화한다. 마지막 줄 답도 인정한다(parse_label_ex)."""
+    label, evidence, _ = parse_label_ex(text, labels)
     return label, evidence
 
 
