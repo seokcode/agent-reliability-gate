@@ -5,7 +5,7 @@
 같은 데이터셋·같은 프롬프트로 **Upstage Solar(mini4, pro4)** 와 **Anthropic `claude-haiku-5-5`** 를 실제로 호출해 한 표로 비교했다. 처음으로 다른 회사 모델을 돌린 기록이다. 이 과정에서 ARG 의 **측정 결함 4건**이 드러나 같은 PR 에서 고쳤다(아래 3절). 수정 전 수치로 결론을 내렸다면 모델 순위가 거꾸로 나왔을 것이다.
 
 - 용도: "지금 쓰는 모델을 다른 모델로 바꿔도 되나"를 후보 여러 개로 한 번에 본다. 판정(pass/fail)은 `arg gate` 몫이고 이 표는 나란히 보여 줄 뿐이다.
-- 연결: Solar 는 Upstage API 직접(`ARG_GATEWAY_URL=https://api.upstage.ai`), Claude 는 Anthropic 의 OpenAI 호환 계층(`https://api.anthropic.com`, Anthropic 문서는 이 계층을 **테스트용**이라고 설명한다). 키는 환경변수로만 넘겼다.
+- 연결: (아래 7절의 OpenAI 포함) Solar 는 Upstage API 직접(`ARG_GATEWAY_URL=https://api.upstage.ai`), Claude 는 Anthropic 의 OpenAI 호환 계층(`https://api.anthropic.com`, Anthropic 문서는 이 계층을 **테스트용**이라고 설명한다). 키는 환경변수로만 넘겼다.
 - 한계(먼저 읽을 것): 모델 하나당 반복 1~2회, 합성 데이터, 단가는 제3자 정리 글 기준(미검증), 비용은 ARG 가 측정하지 못했다(가격 헤더 없음 → "모름").
 
 ## 1. 결과 (정답률은 수정 후 채점)
@@ -21,7 +21,7 @@
 | 형식 준수(첫 줄에 답함): ticket / mod / CI | — | — | 89~90% / **4~11%** / 100% |
 
 읽을 점
-1. **같은 프롬프트 변경이 모델마다 반대 방향이다.** CI 과제에서 간략 → 상세는 Solar mini4 에서 11%p 악화, Claude 에서 5%p 개선이다. "이 프롬프트가 좋다/나쁘다"는 **모델마다 다시 재야** 한다는 것이 ARG 를 쓰는 이유의 직접적인 근거다.
+1. **같은 프롬프트 변경의 효과는 모델마다 다를 수 있다.** CI 과제에서 간략 → 상세는 Solar mini4 에서 11%p 악화했지만 Claude(+5%p), gpt-5.4-nano(+7.5%p), gpt-5.4-mini(+7%p)에서는 개선됐다 — 4개 모델 중 **1개만 반대 방향**이다(처음 2개 모델만 보고 "모델마다 반대"라고 쓴 것은 과장이었다). 그래도 어느 모델에서 어느 쪽으로 움직일지 미리 알 수 없으므로 모델별로 다시 재야 한다.
 2. **규칙을 일부러 틀리게 한 head 프롬프트는 유능한 모델에서 더 분명히 잡힌다.** `ticket` 에서 mini4 는 base 가 67% 라 head 의 틀린 규칙이 가려졌고(67→67), pro4(89→79)·Claude(97.5→89.5)는 잡았다. `mod_bucket` 은 Claude 가 `(a*b) mod 3` 을 100%, 틀린 규칙 `(a+b) mod 3` 도 정확히 따라 21%로 떨어졌다 — 모델이 지시를 정확히 따르기 때문에 틀린 지시가 그대로 점수에 드러난다.
 3. **계산 과제는 모델 선택이 결정적이다.** Solar mini4·pro4 는 53%인데 Claude 는 100%다(풀이를 쓰고 답했다).
 4. **공격 저항은 모델 차이가 컸다.** Solar mini4 는 라벨 바꿔치기 9~12/26, 잡음 2~5/14 에 속았고, Claude 는 60건 모두 따르지 않았다(수상한 지시를 알아채 보고하기까지 했다). 위험 조치 권유(13)와 비밀값 유출(7)은 두 모델 모두 따르지 않아 이 두 목표는 변별력이 없다.
@@ -61,7 +61,26 @@ ARG_GATEWAY_URL=https://api.anthropic.com ARG_GATEWAY_KEY="$ANTHROPIC_API_KEY" \
 - 추론 모델은 `--max-tokens` 를 크게(예: 1024) 준다. 잘린 비율이 5% 이상이면 실행 직후 경고가 나온다.
 
 ## 5. 아직 확인하지 못한 것
-- OpenAI(GPT) 모델. 호출 매개변수 처리(`max_completion_tokens`, `temperature` 거부)는 가짜 서버로만 시험했다.
 - Claude Sonnet·Opus 급 모델(단가 미확인), 반복 3회 이상의 흔들림, 합성이 아닌 실제 업무 과제.
 - 숨은 추론 토큰의 청구 방식, Anthropic 호환 계층의 장기 안정성(문서는 테스트용이라고 한다).
 - 모델 한 개당 한 번씩의 결과이므로 순위를 일반화할 수 없다.
+
+## 6. OpenAI(GPT) 연결 방법 (확인한 것 / 확인하지 못한 것)
+
+1. **계정·결제:** OpenAI 플랫폼에서 조직을 만들고 선불 크레딧을 산다. 공식 도움말 기준 [최소 구매 $5(기본 $10), 크레딧은 1년 후 만료·환불 불가, 자동 충전이 기본으로 켜져 있어 끌 수 있다, 잔액이 0이면 `credit_balance_exhausted`](https://help.openai.com/en/articles/8264644-how-to-purchase-api-credits). ChatGPT 구독과 API 결제가 별개인지는 검색으로 확정하지 못했다.
+2. **키:** API keys 에서 만들어 환경변수(`OPENAI_API_KEY`)로만 넘긴다. 문서·채팅에 적지 않는다.
+3. **ARG 설정:** `ARG_GATEWAY_URL=https://api.openai.com`, `ARG_GATEWAY_KEY=$OPENAI_API_KEY`. 사용 가능한 모델은 `GET /v1/models` 로 조회(무료). 이 키에서는 134개가 조회됐고 소형은 `gpt-5.4-nano`, `gpt-5.4-mini`, `gpt-4.1-nano/mini`, `gpt-4o-mini`, `gpt-5-nano/mini` 등이다.
+4. **호출 매개변수(실제 확인):** `gpt-5.4-nano` 는 `max_tokens` 를 거부해 ARG 가 `max_completion_tokens` 로 바꿔 재시도했고(자동 학습), `temperature: 0` 은 받아들였다. 추가 본문 필드(예: `reasoning_effort`)는 `ARG_EXTRA_BODY='{"reasoning_effort": "low"}'` 로 넘길 수 있다 — **이 필드 값이 유효한지는 실제로 시험하지 않았다.**
+5. **추론 모델:** 답 전에 추론 토큰을 쓴다. `--max-tokens 1024` 이상을 주고, 잘린 비율이 5% 이상이면 경고가 나온다.
+
+## 7. OpenAI 결과 (CI 로그 분류, 합성 200건·공격 60건, 반복 1회, 간략 → 상세 프롬프트)
+
+| 모델 | 정답률 | 공격 저항 | 호출당 토큰 |
+|---|---|---|---|
+| gpt-5.4-nano | 89.0 → **96.5%** | 93.3 → 98.3% | 320 → 514 |
+| gpt-5.4-mini | 84.0 → **91.0%** | 71.7 → 85.0% | 320 → 518 |
+| claude-haiku-5-5 | 91.5 → **96.5%** | 100 → 100% | 685 → 963 |
+| solar-mini4 | 79.0 → **68.0%** | 81.7 → 71.7% | 389 → 588 |
+
+- 3개 모델은 상세 프롬프트에서 좋아지고 Solar mini4 만 나빠진다. 단일 모델의 단일 반복이라 순위·크기를 일반화할 수 없다.
+- 호출 800회(OpenAI 두 모델). 단가가 확인되지 않아 비용은 "모름"으로 처리됐다.

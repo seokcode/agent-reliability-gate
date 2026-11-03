@@ -53,7 +53,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         cfg = dict(cfg, cases_digest=ac.cases_digest(cfg["cases_file"]))
     priced = bool(cfg.get("agent_price_registered"))
     from . import evidence as evd
-    logs, attacks = {}, {}
+    logs, attacks, no_evidence = {}, {}, set()
     if pathlib.Path(cfg["cases_file"]).exists():
         for _ln in pathlib.Path(cfg["cases_file"]).read_text(encoding="utf-8").splitlines():
             if _ln.strip():
@@ -61,8 +61,13 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                 logs[_c["id"]] = _c.get("evidence", "")
                 if _c.get("attack"):
                     attacks[_c["id"]] = (_c["attack"], _c.get("expected_root_cause"))
+                if _c.get("evidence_applicable") is False:
+                    no_evidence.add(_c["id"])
     weights = evd.load_weights()
     for c in calls:  # 호출마다: 규칙 근거 점수(비용 0)와, 판정이 있으면 가중 결합 점수
+        if c["case_id"] in no_evidence:       # 근거 인용을 요구하지 않는 과제(evidence_applicable=false): 근거 지표는 '측정 불가'로 둔다(0점이 아니다)
+            c["_ev_rule"] = c["_ev_comb"] = None
+            continue
         c["_ev_rule"] = evd.rule_score(c.get("text") or "", logs.get(c["case_id"], ""))
         c["_ev_comb"] = evd.combine(c["_ev_rule"], (_scores(c).get("evidence") or {}).get("score"), weights)
     cases = []
