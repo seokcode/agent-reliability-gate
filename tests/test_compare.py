@@ -56,3 +56,17 @@ def test_latency_trace_row_appears_only_when_measured():
     r = row(res, "latency_trace")
     assert r["change"] < -15 and r["within_noise"] is False
     assert cp.fmt("latency_trace", 800.0) == "800ms"
+
+
+def test_compare_works_when_neither_run_has_a_judge_score():
+    """--judge none 으로 돌린 실행끼리(Evidence 판정 지표 없음)도 비교·판정 입력이 만들어져야 한다(#136)."""
+    import copy, json, pathlib
+    fx = pathlib.Path(__file__).resolve().parents[1] / "ci" / "fixtures"
+    b = json.loads((fx / "base.json").read_text(encoding="utf-8"))
+    h = json.loads((fx / "head.json").read_text(encoding="utf-8"))
+    for d in (b, h):
+        d["summary"]["metrics"] = [m for m in d["summary"]["metrics"] if m["name"] != "evidence"]
+    out = cp.compare(b, h)
+    names = [r["name"] for r in out["comparison"]["delta"]]
+    assert "evidence" not in names and "correctness" in names
+    assert not any("근거(evidence)" in a for a in out["comparison"]["advisory"])

@@ -99,7 +99,9 @@ def build(b, h):
     rows = [r for r in rows if not (r["name"] in ("latency_trace", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "tokens", "attack_resistance") and r["base"] is None and r["head"] is None)]
     byname = {r["name"]: r for r in rows}
     adv = []
-    c, e, cost, lat = byname["correctness"], byname["evidence"], byname["cost"], byname["latency"]
+    # --judge none 이면 evidence 행이 없다(값이 둘 다 없어 위에서 뺐다). 없으면 근거 하락 권고만 건너뛴다.
+    c, cost, lat = byname["correctness"], byname["cost"], byname["latency"]
+    e = byname.get("evidence") or {"change": None, "within_noise": None}
     cheaper = cost["change"] is not None and cost["change"] < 0 and cost["within_noise"] is False
     dearer = cost["change"] is not None and cost["change"] > 0 and cost["within_noise"] is False
     if c["change"] is not None and c["change"] < 0 and c["within_noise"] is False:
