@@ -45,7 +45,7 @@ arg pr-check --diff pr.diff --scan-result out/scan.json
 패키지 목록 추출 → PURL(패키지 식별자) 생성 → 공개 자문 데이터(GHSA 등)와 버전 범위 대조 → 수정 버전·심각도. 지금은 Trivy 가 이 일을 하고, 어댑터 경계(`load_report`)가 정규화한 형식(`id, package, installed, fixed, severity, ecosystem`)만 ARG 가 안다. 나중에 자체 구현으로 바꿔도 비교·정책 층은 그대로다. (이 스케치는 실행 관찰과 일반 지식이며 Trivy 코드를 가져오지 않았다.)
 
 ## 한계 / 확인하지 못한 것
-- 이미지 스캔은 실행하지 않았다(Docker 데몬 꺼짐, 이미지를 받는 것은 승인 범위 밖). 이미지 경로는 보고서 형식 시험뿐이다.
+- 이미지 스캔: 로컬 이미지 `arg-api:dev`(패키지 198, debian·python-pkg), `arg-web:dev`(71, alpine)를 `--kind image` 로 스캔해 보고서 생성과 읽기를 확인했다(같은 이미지끼리 비교는 pass). 서로 다른 두 빌드의 전후 비교 실사례는 아직 없다. 결과는 이슈 #152.
 - 내려받은 Trivy zip 의 sigstore 서명은 검증하지 않았다(체크섬만 확인).
 - Trivy 의 스캔 논리 문서 페이지는 404 였다.
 - 취약점 **존재 여부**이지 악용 가능성이 아니다. 도달 가능성, 라이선스, 악성 패키지(typosquatting)는 다루지 않는다.
