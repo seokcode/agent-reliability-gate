@@ -592,6 +592,9 @@ def cmd_usage(a):
     except us.UsageError as e:
         print(f"arg usage: {e}", file=sys.stderr)
         return 2
+    if not runs and not cmps and not gates:                   # 빈 표를 조용히 내지 않는다
+        print(f"arg usage: 집계할 ARG 결과 파일이 없다 (건너뜀 {len(skipped)}개" + (f", 예: {skipped[0][0]} — {skipped[0][1]}" if skipped else "") + ")",
+              file=sys.stderr)
     if a.format == "json":
         print(json.dumps({"groups": rows, "savings": sav, "budgets": checks, "skipped": skipped}, ensure_ascii=False, indent=1))
     else:

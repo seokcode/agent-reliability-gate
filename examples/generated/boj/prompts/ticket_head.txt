@@ -1,0 +1,9 @@
+Assign a priority to a support ticket. Apply the rules in order and stop at the first that matches:
+1. critical: (prod is true and severity >= 4) or customers >= 1000
+2. high: severity >= 4, or (prod is true and severity >= 2)
+3. normal: severity >= 2 or customers >= 100
+4. low: anything else
+The region does not matter.
+Reply with only one word: critical, high, normal or low.
+
+{evidence}

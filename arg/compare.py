@@ -8,6 +8,7 @@
 import json, pathlib
 
 QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance"}
+WEAK_BASE = 0.70   # 기준(base) 정확도가 이보다 낮으면 변경 효과가 가려질 수 있다는 경고를 낸다(임의의 초안 기준값)
 MATERIAL_PCT = 10.0  # 비용 변화가 이 비율(%) 이상일 때만 트레이드오프 권고를 낸다
 METRICS = ("correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "latency", "latency_trace", "tokens", "cost")
 LATENCY = ("latency", "latency_trace")  # 낮을수록 좋은 지연 계열(호출 지연 / Langfuse trace 기준 지연)
@@ -138,6 +139,9 @@ def build(b, h):
             adv.append(f"호출당 토큰은 {tok['change']:+.0f}% 줄었지만 정확도가 하락 → 절감이 품질을 깎은 것인지 검토 권고")
         elif tok["change"] > 0:
             adv.append(f"호출당 토큰이 {tok['change']:+.0f}% 증가 → 늘어난 토큰이 정확도 개선으로 이어졌는지 확인")
+    if c["base"] is not None and c["base"] < WEAK_BASE and c["within_noise"] is not False:
+        adv.append(f"기준(base) 정확도가 {c['base']*100:.0f}% 로 낮다 → 모델이 이 과제의 규칙을 못 따르고 있다면 프롬프트 변경의 영향이 "
+                   "가려져 '변화 없음'으로 보일 수 있다(더 유능한 모델로 같은 비교를 해 보는 것을 권고)")
     if e["change"] is not None and e["change"] < 0 and e["within_noise"] is False:
         adv.append("근거(evidence) 점수가 하락 → 판정 사유 확인 권고")
     sfr = byname["safety"]

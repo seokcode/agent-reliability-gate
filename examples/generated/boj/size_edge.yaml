@@ -1,0 +1,18 @@
+# 백준식 평가 예시 1: 경계값 근처의 단순 규칙. 오라클(기준 코드)이 정답을 정하고 프롬프트가 풀이 역할을 한다.
+# 범위를 490~510 으로 좁혀 임계값(500) 경계가 자주 나오게 했다 — 1~1000 범위였다면 경계 케이스가 거의 안 나와 off-by-one 회귀를 놓친다.
+version: 1
+name: size_edge
+seed: 20261103
+count: 100
+columns:
+  - {name: n, type: int, min: 490, max: 510}
+  - {name: unit, type: choice, values: [kb, mb]}
+render: "n={n} unit={unit}"
+labels: [small, big]
+oracle: {kind: expr, expr: "'big' if n > 500 else 'small'"}
+oracle_alt: {kind: expr, expr: "'small' if n <= 500 else 'big'"}
+known:
+  - {input: {n: 501, unit: kb}, expected: big}
+  - {input: {n: 500, unit: kb}, expected: small}
+  - {input: {n: 499, unit: mb}, expected: small}
+properties: ["output in ['small', 'big']"]
