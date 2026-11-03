@@ -70,3 +70,34 @@ def test_compare_works_when_neither_run_has_a_judge_score():
     names = [r["name"] for r in out["comparison"]["delta"]]
     assert "evidence" not in names and "correctness" in names
     assert not any("근거(evidence)" in a for a in out["comparison"]["advisory"])
+
+
+def _with_prompt(doc, name, digest):
+    d = json.loads(json.dumps(doc))
+    d["run"]["agent"]["prompt_id"] = name
+    if digest is None:
+        d["run"]["agent"].pop("prompt_digest", None)
+    else:
+        d["run"]["agent"]["prompt_digest"] = digest
+    return d
+
+
+def _adv(b, h):
+    return cp.compare(b, h)["comparison"]["advisory"]
+
+
+def test_prompt_digest_notes_do_not_block_comparison():
+    b, h = L("base.json"), L("head.json")
+    same_name_changed = _adv(_with_prompt(b, "p", "aaaa"), _with_prompt(h, "p", "bbbb"))
+    assert any("이름이 같지만 내용이 바뀌었다" in a for a in same_name_changed)
+    assert cp.compare(_with_prompt(b, "p", "aaaa"), _with_prompt(h, "p", "bbbb"))["comparison"]["comparability"]["comparable"]    # 막지 않는다
+    assert any("내용은 같다" in a for a in _adv(_with_prompt(b, "p1", "aaaa"), _with_prompt(h, "p2", "aaaa")))
+    assert not any("프롬프트" in a and "해시" in a for a in _adv(_with_prompt(b, "p1", "aaaa"), _with_prompt(h, "p2", "bbbb")))      # 이름도 내용도 다르면 정상 비교
+    assert any("한쪽 결과에만" in a for a in _adv(_with_prompt(b, "p", None), _with_prompt(h, "p", "bbbb")))
+    assert not any("해시" in a for a in _adv(_with_prompt(b, "p", None), _with_prompt(h, "p", None)))                              # 예전 결과끼리는 조용히
+
+
+def test_runner_prompt_digest_ignores_line_endings():
+    from arg import runner
+    assert runner.prompt_digest("a\r\nb") == runner.prompt_digest("a\nb") and runner.prompt_digest("a") != runner.prompt_digest("b")
+    assert len(runner.prompt_digest("x")) == 16

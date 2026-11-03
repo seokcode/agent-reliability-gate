@@ -86,6 +86,10 @@
             "prompt_id": {
               "type": "string"
             },
+            "prompt_digest": {
+              "type": "string",
+              "description": "프롬프트 파일 내용의 sha256 앞 16자. 이름이 같아도 내용이 바뀌었는지 비교하려고 기록한다(이슈 #159). 예전 결과에는 없다."
+            },
             "params": {
               "type": "object",
               "description": "temperature, max_tokens 등"

@@ -26,6 +26,13 @@ def load_labels(cases_path):
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def prompt_digest(text: str) -> str:
+    """프롬프트 내용 해시(sha256 앞 16자). 줄바꿈 표기(CRLF/LF) 차이로 다른 프롬프트로 보이지 않게 정규화한다."""
+    import hashlib
+    norm = text.replace(chr(13) + chr(10), chr(10))
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+
+
 def load_prompt(name, prompts_dir=None):
     d = pathlib.Path(prompts_dir) if prompts_dir else ac.data_dir() / "prompts"
     return (d / f"{name}.txt").read_text(encoding="utf-8")
@@ -149,7 +156,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         c["judge_scores"] = scores.get(f"{c['case_id']}#r{c['rep']}", {})
         c["category"] = by_id[c["case_id"]].get("category")
     return {"config": {"cases_file": str(cases_path), "cases_digest": ac.cases_digest(cases_path),
-                       "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt,
+                       "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt, "prompt_digest": prompt_digest(tmpl),
                        "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,
                        "agent_price_registered": priced, "runner": "deepeval", "run_id": run_id, "ref": ref,
                        **({"tags": tags} if tags else {}),

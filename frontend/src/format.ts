@@ -63,6 +63,27 @@ export function filterCases(cases: CaseDiff[], filter: CaseFilter, label: string
   return rows.sort((a, b) => rank(a) - rank(b) || a.case_id.localeCompare(b.case_id))
 }
 
+export const CASES_PAGE_SIZE = 10
+
+export interface Page<T> {
+  items: T[]
+  /** 0 기준. 범위를 벗어나면 가장 가까운 쪽으로 맞춘다(필터가 바뀌어 쪽 수가 줄어든 경우). */
+  page: number
+  pages: number
+  /** 1 기준 표시 범위. 비어 있으면 from = to = 0. */
+  from: number
+  to: number
+  total: number
+}
+
+export function paginate<T>(rows: T[], page: number, size: number = CASES_PAGE_SIZE): Page<T> {
+  const total = rows.length
+  const pages = Math.max(1, Math.ceil(total / size))
+  const p = Math.min(Math.max(0, Math.floor(page) || 0), pages - 1)
+  const items = rows.slice(p * size, p * size + size)
+  return { items, page: p, pages, from: total === 0 ? 0 : p * size + 1, to: p * size + items.length, total }
+}
+
 export function pct(v: number | null): string {
   return v === null ? '—' : `${Math.round(v * 100)}%`
 }

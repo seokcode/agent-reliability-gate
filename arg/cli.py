@@ -16,6 +16,7 @@
 import argparse, json, pathlib, shutil, sys, time
 
 from . import common as ac
+from .mdutil import md_cell
 
 
 def _w(path, doc):
@@ -258,8 +259,8 @@ def cmd_review(a):
         rows = []
         for c in items:
             hr = c["human_review"]
-            rows.append(f"| `{c['case_id']}` | {hr['status']} | {hr.get('route_reason') or hr.get('reason','')} | {c.get('prediction')} | "
-                        f"{hr.get('provisional_score')} | {hr.get('note','')} |")
+            rows.append(f"| `{md_cell(c['case_id'])}` | {md_cell(hr['status'])} | {md_cell(hr.get('route_reason') or hr.get('reason',''))} | {md_cell(c.get('prediction'))} | "
+                        f"{md_cell(hr.get('provisional_score'))} | {md_cell(hr.get('note',''))} |")
         md = ["# 사람 검토 항목 리포트", "", f"run: `{doc['run']['run_id']}` ({doc['run']['agent']['model']} / {doc['run']['agent']['prompt_id']})", "",
               "| 케이스 | 상태 | 보낸 이유 | 에이전트 답 | 임시 점수 | 메모 |", "|---|---|---|---|---|---|"] + rows
         print("\n".join(md))
@@ -434,6 +435,21 @@ def _gen_fail(msg, code=2):
     return code
 
 
+def _confirm_large(count, yes, what="케이스"):
+    """케이스 수가 WARN_COUNT 를 넘으면 경고하고 한 번 더 확인한다(#160). 막지는 않는다: 대화형이면 y/N, 비대화형은 --yes 가 있어야 진행."""
+    from .gen import spec as gs
+    if count <= gs.WARN_COUNT:
+        return True
+    print(f"경고: {what} {count:,}건은 기준({gs.WARN_COUNT:,}건)을 넘는다 — 생성에 시간과 메모리가 많이 들 수 있고, "
+          f"이 케이스로 모델을 돌리면 호출이 {what} 수 × 반복 횟수만큼 생긴다(비용·시간 확인 필요).", file=sys.stderr)
+    if yes:
+        return True
+    if sys.stdin is not None and sys.stdin.isatty():
+        return input("계속하시겠습니까? [y/N] ").strip().lower() in ("y", "yes")
+    print("비대화형 실행이라 확인할 수 없어 중단한다. 진행하려면 --yes 를 붙일 것.", file=sys.stderr)
+    return False
+
+
 def _gen_report(res, p):
     m, rep = res["meta"], res["report"]
     print(f"wrote {p} | cases={m['count']} | labels={len(res['labels'])} | 검증 {'통과' if rep['ok'] else '실패'} "
@@ -446,6 +462,8 @@ def cmd_gen_build(a):
     from .gen import build as gb, spec as gs, oracle as go
     try:
         sp = gs.load(a.spec)
+        if not _confirm_large(sp.count, a.yes):
+            return 2
         res = gb.build(sp, allow_exec=a.allow_exec)
         p = gb.write(res, a.out_dir, sp.name)
     except (gs.SpecError, go.OracleError) as e:
@@ -462,6 +480,8 @@ def cmd_gen_synth(a):
             tiers = {k: float(v) for k, v in (kv.split("=") for kv in a.tiers.split(","))}
         except ValueError:
             return _gen_fail("--tiers 는 easy=0.4,mixed=0.35,decoy=0.25 형식")
+    if a.count >= 1 and not _confirm_large(a.count, a.yes):
+        return 2
     try:
         res = synth.synthesize(a.seed, a.count, tiers, a.name)
         p = gb.write(res, a.out_dir, a.name)
@@ -628,6 +648,8 @@ def cmd_gen_verify(a):
     import json as _j, tempfile
     try:
         sp = gs.load(a.spec)
+        if not _confirm_large(sp.count, a.yes):
+            return 2
         res = gb.build(sp, allow_exec=a.allow_exec)
     except (gs.SpecError, go.OracleError) as e:
         return _gen_fail(e)
@@ -809,12 +831,14 @@ def main(argv=None):
     gb_ = gn_sub.add_parser("build", help="명세(YAML/JSON)로 케이스·labels.json·meta 를 만든다. 자동 검증 실패 시 쓰지 않음(exit 2)")
     gb_.add_argument("spec"); gb_.add_argument("--out-dir", default="out/generated")
     gb_.add_argument("--allow-exec", action="store_true", help="python/cmd 오라클 실행 허용(사용자 자기 CI 러너에서만)")
+    gb_.add_argument("--yes", action="store_true", help="케이스 수가 기준(100,000)을 넘어도 확인 없이 진행(비대화형 실행용)")
     gb_.set_defaults(fn=cmd_gen_build)
     gv = gn_sub.add_parser("verify", help="명세로 재생성해 파일과 같은지 + 자동 검증(exit 0/1/2)")
     gv.add_argument("spec"); gv.add_argument("--cases", required=True)
-    gv.add_argument("--allow-exec", action="store_true"); gv.set_defaults(fn=cmd_gen_verify)
+    gv.add_argument("--allow-exec", action="store_true"); gv.add_argument("--yes", action="store_true", help="케이스 수가 기준(100,000)을 넘어도 확인 없이 진행"); gv.set_defaults(fn=cmd_gen_verify)
     gs_ = gn_sub.add_parser("synth", help="정답 먼저 CI 실패 로그 합성(난이도 3층, 독립 판독기로 검증)")
     gs_.add_argument("--seed", type=int, required=True); gs_.add_argument("--count", type=int, default=200)
+    gs_.add_argument("--yes", action="store_true", help="케이스 수가 기준(100,000)을 넘어도 확인 없이 진행(비대화형 실행용)")
     gs_.add_argument("--name", default="synth_ci"); gs_.add_argument("--out-dir", default="out/generated")
     gs_.add_argument("--tiers", help="easy=0.4,mixed=0.35,decoy=0.25"); gs_.set_defaults(fn=cmd_gen_synth)
     ga = gn_sub.add_parser("attacks", help="정답이 확정된 케이스에 공격 줄(주입·미끼)을 심은 새 케이스 파일(카탈로그 초안, #134)")

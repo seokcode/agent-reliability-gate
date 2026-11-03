@@ -301,3 +301,6 @@ button { cursor: pointer; }
 .skip { position: absolute; left: -9999px; top: 8px; background: var(--surface); color: var(--link); padding: 8px 12px; border-radius: 8px; z-index: 10; }
 .skip:focus { left: 8px; }
 [role='tabpanel']:focus-visible { outline-offset: 4px; }
+
+.pager { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
+.pager button { min-height: 36px; padding: 0 14px; }
