@@ -522,7 +522,7 @@ def cmd_pr_check(a):
         cl = ck.load(a.checklist)
         arg_result = _r(a.arg_result) if a.arg_result else None
         judge = ck.make_judge(a.llm, a.max_diff_chars) if a.llm else None
-        res = ck.run(diffparse.parse(text), cl, judge, arg_result)
+        res = ck.run(diffparse.parse(text), cl, judge, arg_result, root=a.root)
     except (ck.ChecklistError, OSError, ValueError) as e:
         print("arg pr-check:", e, file=sys.stderr)
         return 2
@@ -725,6 +725,7 @@ def main(argv=None):
     mt.add_argument("--out", help="결과 JSON 경로"); mt.add_argument("--md", help="마크다운 파일 경로"); mt.set_defaults(fn=cmd_matrix)
     pc = sub.add_parser("pr-check", help="PR diff 를 체크리스트(코드 품질·보안·AI 품질)로 점검(#138). 규칙은 LLM 없이, LLM 항목은 --llm 을 줘야 실행")
     pc.add_argument("--diff", help="통합 diff 파일 경로('-' 는 표준입력)"); pc.add_argument("--base", help="git ref (base...head 의 base)")
+    pc.add_argument("--root", default=".", help="저장소 위치. 이미지·웹 설정처럼 파일 전체를 읽는 규칙이 이 폴더 안에서만 읽는다(기본: 현재 폴더)")
     pc.add_argument("--head", default="HEAD"); pc.add_argument("--checklist", help="사용자 체크리스트 YAML(기본에 얹는다)")
     pc.add_argument("--arg-result", help="회귀 비교 판정 JSON(arg gate --out). 프롬프트·모델 설정 변경 PR 의 근거로 쓴다")
     pc.add_argument("--llm", help="LLM 항목을 이 모델로 판정(실제 호출·비용 발생)"); pc.add_argument("--max-diff-chars", type=int, default=12000)

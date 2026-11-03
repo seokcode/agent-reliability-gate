@@ -153,3 +153,10 @@
 - 케이스에 `evidence_applicable: false` 가 있으면 근거(Evidence) 지표를 0점이 아니라 "측정 불가"로 둔다(여러 줄 응답의 둘째 줄부터를 인용으로 오인해 `evidence_combined=0` 이 되고 정책 경고가 가짜로 발동하던 결함). 백준식(`arg gen build`) 케이스는 이 표시를 달고, CI 로그 합성은 달지 않는다.
 - 문서 정정: "같은 프롬프트 변경이 모델마다 반대 방향"은 2개 모델만 보고 쓴 과장이었다. 4개 모델 중 Solar mini4 만 반대(악화), 나머지 3개는 개선.
 - **SQL 오라클(text-to-SQL)은 CI/CD 중심에서 벗어난 확장이라 main 에 올리지 않고 `exp/sql-oracle` 브랜치에 보존만 했다.**
+
+## 2026-11-03 이미지 위생·웹 하드닝 결정적 규칙 + --root (#148)
+
+- 평가 지표를 3층(T1 결정적 규칙 / T2 오라클 / T3 판단 필요)으로 재설계하면서 T1 의 빈칸을 채웠다. 우리 `deploy/docker/` 에 기존 PR 점검은 모두 PASS 였지만 사람이 규칙으로 읽으면 Dockerfile.web 의 HEALTHCHECK 부재와 nginx.conf 의 보안 헤더 부족이 있었다.
+- 추가: `arg/infra_rules.py`(Dockerfile 파서·nginx/Apache 헤더 규칙), 영역 2개(`image_hygiene`, `web_hardening`)와 항목 9개, `arg pr-check --root`. 같은 파일에 돌리면 이제 WARN(HEALTHCHECK 없음, CSP·프레임 삽입 방어 없음, 다이제스트 미고정 참고).
+- 설계 결정: 파일 전체를 읽는 규칙은 root 안에서만 읽는다(diff 경로는 신뢰할 수 없는 입력) / 수정된 파일을 전체로 못 읽으면 통과가 아니라 `not_run` / HSTS 는 TLS 종단 설정일 때만 요구 / 빌더 단계(`COPY --from`)와 `unprivileged` 베이스는 비루트 판단에서 처리 / 규칙은 도구 코드를 가져오지 않고 취지만 구현.
+- 확인: 시험 `tests/test_checklist_infra.py`. 확인하지 못한 것: include·상위 컨텍스트로 정해지는 헤더, CSP 정책 내용의 적정성, Trivy 문서의 스캔 논리 페이지(404).

@@ -15,10 +15,10 @@ import re
 
 import yaml
 
-from . import diffparse, safety
+from . import diffparse, infra_rules, safety
 
 DEFAULT_PATH = pathlib.Path(__file__).with_name("checklist_default.yaml")
-DOMAINS = ("code_quality", "security", "ai_quality")
+DOMAINS = ("code_quality", "security", "ai_quality", "image_hygiene", "web_hardening")
 SEVERITIES = ("fail", "warn", "info")
 METHODS = ("builtin", "pattern", "llm")
 PRECEDENCE = {"pass": 0, "warn": 1, "not_ready": 2, "fail": 3}
@@ -199,11 +199,54 @@ def agent_files(files, st) -> list[diffparse.FileDiff]:
     return out
 
 
+MAX_FILE_BYTES = 1_000_000
+
+
+def file_text(f, st):
+    """변경된 파일의 전체 텍스트. root 가 있으면 root 안의 파일을 읽고, 없으면 새 파일(added)만 diff 의 추가 줄로 복원한다. 못 읽으면 None.
+    diff 의 경로는 PR 작성자가 정한 문자열이다 — `../../etc/passwd` 같은 경로로 저장소 밖 파일을 읽지 못하게 root 안으로 한정하고 크기를 제한한다."""
+    root = st.get("_root")
+    if root is not None:
+        try:
+            base = pathlib.Path(root).resolve()
+            p = (base / f.path).resolve()
+            if p != base and base in p.parents and p.is_file() and p.stat().st_size <= MAX_FILE_BYTES:
+                return p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            pass
+    if f.status == "added":
+        return "\n".join(t for _, t in f.added)
+    return None
+
+
+def _infra_rule(kind, rule):
+    """kind: 'web' | 'docker'. 해당 파일이 없으면 'na', 전체 파일을 못 읽었으면 None(= 점검하지 못함), 아니면 발견 목록."""
+    globs_key, fn = ("web_server_globs", infra_rules.webconf_findings) if kind == "web" else ("dockerfile_globs", infra_rules.dockerfile_findings)
+
+    def run_rule(files, st):
+        targets = [f for f in files if f.status not in ("deleted", "binary") and match(f.path, st[globs_key])]
+        if not targets:
+            return "na", ""
+        out, unreadable = [], []
+        for f in targets:
+            text = file_text(f, st)
+            if text is None:
+                unreadable.append(f.path)
+                continue
+            out += [{"file": f.path, "line": ln, "excerpt": ex} for ln, ex in fn(rule, text)]
+        if unreadable and not out:
+            return None, "전체 파일을 읽지 못해 점검하지 못함(--root 로 저장소 위치를 줄 것): " + ", ".join(unreadable[:3])
+        return out, ("일부 파일은 전체를 읽지 못해 제외: " + ", ".join(unreadable[:3])) if unreadable else ""
+    return run_rule
+
+
 RULES = {
     "secret_in_diff": _secret_in_diff, "unsafe_patterns": _unsafe_patterns,
     "workflow_pull_request_target": _workflow_pull_request_target, "workflow_write_all": _workflow_write_all,
     "dockerfile_risks": _dockerfile_risks, "conflict_markers": _conflict_markers, "large_change": _large_change,
     "source_without_tests": _source_without_tests,
+    **{r: _infra_rule("web", r) for r in ("web_headers_core", "web_headers_hsts", "web_headers_extra", "web_headers_deprecated")},
+    **{r: _infra_rule("docker", r) for r in ("image_healthcheck", "image_nonroot_user", "image_base_digest", "image_add_instead_of_copy", "image_apt_update_alone")},
 }
 
 
@@ -344,9 +387,9 @@ def _agent_regression(files, st, arg_result):
     return "fail", fl, f"회귀 비교 판정 {d} (승인 전이거나 비교할 수 없음)", None
 
 
-def run(files, checklist=None, judge=None, arg_result=None) -> dict:
+def run(files, checklist=None, judge=None, arg_result=None, root=None) -> dict:
     cl = checklist or load()
-    st = cl["settings"]
+    st = dict(cl["settings"], _root=root)          # root: 파일 전체를 읽는 규칙(이미지·웹 설정)이 저장소 안에서만 읽도록 한정한다
     items, notes = [], []
     for it in cl["items"]:
         res = {"id": it["id"], "domain": it["domain"], "title": it["title"], "severity": it["severity"], "method": it["method"],
@@ -360,8 +403,14 @@ def run(files, checklist=None, judge=None, arg_result=None) -> dict:
         elif it["method"] == "builtin":
             paths, excl = it.get("paths"), it.get("exclude_paths")     # 내장 규칙에도 범위를 줄 수 있다(예: 시험용 공격 문자열 파일 제외)
             scope = [f for f in files if (not paths or match(f.path, paths)) and not (excl and match(f.path, excl))]
-            res["findings"], res["note"] = RULES[it["rule"]](scope, st)
-            res["status"] = "fail" if res["findings"] else "pass"
+            found, res["note"] = RULES[it["rule"]](scope, st)
+            if found == "na":
+                res["status"], res["findings"] = "na", []
+            elif found is None:
+                res["status"], res["findings"] = "not_run", []
+            else:
+                res["findings"] = found
+                res["status"] = "fail" if found else "pass"
         elif it["method"] == "pattern":
             rx = re.compile(it["pattern"])
             paths, excl = it.get("paths"), it.get("exclude_paths")
@@ -418,7 +467,7 @@ def decide(items) -> str:
 
 
 # ------------------------------------------------------------------ 보고
-_LABEL = {"code_quality": "코드 품질", "security": "보안", "ai_quality": "AI 품질"}
+_LABEL = {"code_quality": "코드 품질", "security": "보안", "ai_quality": "AI 품질", "image_hygiene": "이미지 위생", "web_hardening": "웹 하드닝"}
 _DEC = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "not_ready": "NOT READY"}
 
 
