@@ -168,3 +168,9 @@
 - 실제 시나리오: base→head_add WARN(새 취약점 13, HIGH 7), base→head_fix PASS(CRITICAL certifi 해소). 같은 DB 시점으로 비교.
 - 설계 결정: 모르면 통과시키지 않는다(스캐너 버전·DB 시점·생태계 손실·0패키지는 not_ready) / 새로 생긴 것만 PR 책임.
 - 한계: 이미지 스캔 미실행(Docker 꺼짐), sigstore 서명 미검증, Trivy 로직 문서 404. 우리 `requirements.lock` 의 certifi CRITICAL 은 개발 담당 판단 사항.
+
+## 2026-11-03 배포 URL 헤더 점검 (#154)
+
+- `arg web-check URL`: 설정 파일 규칙과 같은 OWASP 기준을 **실제 응답**에 적용(헤더 7종 규칙 + 쿠키 속성 + 버전 노출 + HTTPS). 사설·루프백 주소는 기본 차단, 요청 1회·리디렉션 3회·본문 미읽기.
+- 실제 확인: 로컬 `arg-web:dev` 컨테이너 응답이 설정 파일 점검 결과(CSP·프레임 방어 없음)와 일치. 배포 URL(인그레스 뒤)로는 아직 안 돌려 봄.
+- 한계: 헤더 존재·형식만, 요청 1회, DNS rebinding 방어 없음.
