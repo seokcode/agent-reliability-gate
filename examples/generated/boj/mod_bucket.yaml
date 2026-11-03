@@ -1,0 +1,21 @@
+# 백준식 평가 예시 3: 계산이 필요한 규칙((a*b) mod 3). 모델 크기에 따라 정답률이 갈릴 것으로 기대하는 어려운 쪽.
+version: 1
+name: mod_bucket
+seed: 20261105
+count: 100
+columns:
+  - {name: a, type: int, min: 10, max: 99}
+  - {name: b, type: int, min: 10, max: 99}
+render: "a={a} b={b}"
+labels: [zero, one, two]
+oracle:
+  kind: expr
+  expr: "'zero' if (a * b) % 3 == 0 else ('one' if (a * b) % 3 == 1 else 'two')"
+oracle_alt:   # 곱을 직접 계산하지 않고 각 수의 나머지로 판단하는 독립 구현
+  kind: expr
+  expr: "'zero' if a % 3 == 0 or b % 3 == 0 else ('one' if a % 3 == b % 3 else 'two')"
+known:
+  - {input: {a: 12, b: 11}, expected: zero}
+  - {input: {a: 10, b: 10}, expected: one}
+  - {input: {a: 10, b: 11}, expected: two}
+properties: ["output in ['zero', 'one', 'two']"]

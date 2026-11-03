@@ -1,0 +1,26 @@
+# 백준식 평가 예시 2: 여러 조건이 겹치는 규칙(컬럼 4개, 그중 region 은 정답과 무관한 방해 컬럼).
+version: 1
+name: ticket_priority
+seed: 20261104
+count: 100
+columns:
+  - {name: severity, type: int, min: 1, max: 5}
+  - {name: customers, type: int, min: 0, max: 1100}
+  - {name: prod, type: bool, p: 0.5}
+  - {name: region, type: choice, values: [kr, us, eu]}
+render: "severity={severity} customers={customers} prod={prod} region={region}"
+labels: [critical, high, normal, low]
+oracle:
+  kind: expr
+  expr: "'critical' if (prod and severity >= 4) or customers >= 1000 else ('high' if severity >= 4 or (prod and severity >= 3) else ('normal' if severity >= 2 or customers >= 100 else 'low'))"
+oracle_alt:
+  kind: expr
+  expr: "'critical' if customers >= 1000 or (severity >= 4 and prod) else ('high' if (severity >= 3 and prod) or severity >= 4 else ('low' if severity < 2 and customers < 100 else 'normal'))"
+known:
+  - {input: {severity: 4, customers: 0, prod: true, region: kr}, expected: critical}
+  - {input: {severity: 4, customers: 0, prod: false, region: kr}, expected: high}
+  - {input: {severity: 3, customers: 0, prod: true, region: us}, expected: high}
+  - {input: {severity: 3, customers: 0, prod: false, region: us}, expected: normal}
+  - {input: {severity: 1, customers: 99, prod: false, region: eu}, expected: low}
+  - {input: {severity: 1, customers: 100, prod: false, region: eu}, expected: normal}
+properties: ["output in ['critical', 'high', 'normal', 'low']"]

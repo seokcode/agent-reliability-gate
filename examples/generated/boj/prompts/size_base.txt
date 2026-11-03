@@ -1,0 +1,4 @@
+Classify the number n. Rule: the answer is "big" if n is greater than 500; otherwise the answer is "small". The unit does not matter.
+Reply with only one word: small or big.
+
+{evidence}

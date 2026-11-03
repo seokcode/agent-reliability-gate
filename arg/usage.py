@@ -25,7 +25,8 @@ def _files(paths) -> list[pathlib.Path]:
     out = []
     for p in map(pathlib.Path, paths):
         if p.is_dir():
-            out += sorted(x for x in p.rglob("*.json") if not x.name.endswith(".raw.json"))
+            # `arg run --out ID` 는 확장자 없는 결과 파일을 만든다 -> .json 과 확장자 없는 파일을 함께 읽는다(.raw.json 은 원본이라 제외)
+            out += sorted(x for x in p.rglob("*") if x.is_file() and x.suffix in (".json", "") and not x.name.endswith(".raw.json"))
         elif p.is_file():
             out.append(p)
         else:

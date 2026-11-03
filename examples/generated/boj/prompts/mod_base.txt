@@ -1,0 +1,5 @@
+Compute the remainder of (a * b) divided by 3.
+Reply "zero" if the remainder is 0, "one" if it is 1, "two" if it is 2.
+Reply with only that one word.
+
+{evidence}
