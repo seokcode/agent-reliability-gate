@@ -544,6 +544,25 @@ def cmd_scan_compare(a):
     return {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}[res["decision"]]
 
 
+def cmd_web_check(a):
+    """배포된 URL 의 응답 헤더를 점검한다(#154). 헤더 경고는 차단하지 않고(warn) 종료 코드 0, 요청 실패는 2."""
+    from . import webcheck as wc
+    try:
+        res = wc.evaluate(wc.fetch(a.url, allow_private=a.allow_private, timeout=a.timeout))
+    except wc.WebCheckError as e:
+        print("arg web-check:", e, file=sys.stderr)
+        return 2
+    md = wc.markdown(res)
+    if a.out:
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.md:
+        pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.md).write_text(md, encoding="utf-8")
+    print(md)
+    return 0
+
+
 def cmd_pr_check(a):
     """PR diff 를 체크리스트(코드 품질·보안·AI 품질)로 점검한다. 규칙 항목은 LLM 없이 돌고, LLM 항목은 --llm 을 줘야만 실행한다."""
     from . import checklist as ck, diffparse
@@ -770,6 +789,9 @@ def main(argv=None):
     sx.add_argument("--expect", help="스캐너가 봐야 하는 생태계(쉼표 구분, 예: pip,npm). 빠지면 not_ready")
     sx.add_argument("--allow-db-drift", action="store_true", help="DB 시점이 다르거나 모르는 것을 not_ready 로 보지 않는다(주의로만 표시)")
     sx.add_argument("--out"); sx.add_argument("--md"); sx.set_defaults(fn=cmd_scan_compare)
+    wcp = sub.add_parser("web-check", help="배포된 URL 의 응답 헤더 점검(#154, 모델 호출 없음)")
+    wcp.add_argument("url"); wcp.add_argument("--allow-private", action="store_true", help="사설·루프백 주소 허용(로컬 시험용, 기본은 막음)")
+    wcp.add_argument("--timeout", type=float, default=10.0); wcp.add_argument("--out"); wcp.add_argument("--md"); wcp.set_defaults(fn=cmd_web_check)
     mt = sub.add_parser("matrix", help="같은 데이터셋의 실행 결과 여러 개를 한 표로 비교(모델·프롬프트 교체 후보, #144)")
     mt.add_argument("results", nargs="+", help="arg run 이 만든 결과 JSON 2개 이상"); mt.add_argument("--baseline", type=int, default=0, help="기준 실행의 번호(0부터, 기본 첫 번째)")
     mt.add_argument("--out", help="결과 JSON 경로"); mt.add_argument("--md", help="마크다운 파일 경로"); mt.set_defaults(fn=cmd_matrix)
