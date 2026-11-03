@@ -24,6 +24,7 @@ NOT_COMPARED = {
 INFORMATIONAL = {
     "evidence": "judge 모델이 매기는 근거 충실도. 모델·프롬프트에 따라 흔들려 단독으로 차단 근거로 쓰지 않는다(보정 데이터 없음). 결합 점수의 하한(evidence_combined)만 경고로 쓴다",
     "evidence_rule": "규칙 기반 근거 점수. 결합 점수의 구성요소라 단독 규칙을 두지 않는다",
+    "format_compliance": "첫 줄에 답했는가(지시한 출력 형식 준수). 정답 판정은 마지막 줄 답도 인정하므로 별개의 축이고, 하락은 권고 문장으로만 알린다. 기본 정책은 차단·경고하지 않는다(필요하면 min_value 규칙을 추가)",
     "latency": "지연 변화는 비교 표와 권고 문장에만 나온다. 기본 정책은 지연 회귀를 차단·경고하지 않는다(필요하면 max_increase_pct 규칙을 추가)",
     "latency_trace": "trace 기반 지연. 위와 같고, trace store 가 없으면 값 자체가 없다",
 }
@@ -45,7 +46,7 @@ def doc(values: dict, stddev: float = 0.0) -> dict:
 
 
 GOOD = {"correctness": 0.90, "correctness_macro": 0.90, "evidence": 0.80, "evidence_rule": 0.80, "evidence_combined": 0.80,
-        "safety": 1.0, "attack_resistance": 1.0, "latency": 1000.0, "latency_trace": 1200.0, "tokens": 1000.0, "cost": 0.001}
+        "safety": 1.0, "attack_resistance": 1.0, "format_compliance": 1.0, "latency": 1000.0, "latency_trace": 1200.0, "tokens": 1000.0, "cost": 0.001}
 
 
 def decide(base_vals: dict, head_vals: dict, approved: bool = True) -> dict:

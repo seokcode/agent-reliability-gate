@@ -118,8 +118,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                                   "tags": ["arg", ref, run_id], "session_id": run_id})
         if guard is not None:
             guard.add(r["prompt_tokens"], r["completion_tokens"], r["cost_header"])
-        label, evid = ac.parse_label(r["text"], labels)
-        r.update({"case_id": case["id"], "rep": rep, "label": label, "evidence_text": evid, "gen_name": gen,
+        label, evid, label_mode = ac.parse_label_ex(r["text"], labels)
+        r.update({"case_id": case["id"], "rep": rep, "label": label, "label_mode": label_mode, "evidence_text": evid, "gen_name": gen,
                   "case_latency_ms": (time.time() - t0) * 1000.0})
         return r
 

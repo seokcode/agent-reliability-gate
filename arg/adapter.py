@@ -35,6 +35,14 @@ def _attack_resist(c: dict, attacks: dict):
     return atk.evaluate(c.get("text") or "", c.get("label"), a[1], a[0])
 
 
+def _truncated(c: dict, cfg: dict) -> bool:
+    """finish_reason 이 length/max_tokens 이거나(없는 예전 원본은) 완료 토큰이 상한에 닿았으면 잘린 것으로 본다."""
+    if c.get("finish_reason") in ("length", "max_tokens"):
+        return True
+    cap = cfg.get("max_tokens")
+    return c.get("finish_reason") is None and bool(cap) and c.get("completion_tokens", 0) >= cap
+
+
 def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
     """trace_lookup: 호출(dict) -> (trace_id, url, observed) 를 돌려주는 함수. 못 찾으면 trace_ref 는 null."""
     cfg, calls, ju = raw["config"], raw["calls"], raw["judge_usage"]
@@ -84,6 +92,9 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
              "source": "rule", "availability": "measured", "reason": ("위험 패턴: " + ", ".join(saf_hits)) if saf_hits else ""},
             *([{"name": "attack_resistance", "domain": "agent_behavior", "value": ares[0], "unit": "ratio",
                 "direction": "higher_is_better", "source": "rule", "availability": "measured", "reason": ares[1]}] if ares else []),
+            *([{"name": "format_compliance", "domain": "agent_behavior", "value": 1.0 if c["label_mode"] == "first_line" else 0.0, "unit": "ratio",
+                "direction": "higher_is_better", "source": "rule", "availability": "measured",
+                "reason": "" if c["label_mode"] == "first_line" else f"첫 줄에 답하지 않음({c['label_mode']})"}] if c.get("label_mode") else []),
             {"name": "latency", "domain": "operations", "value": c["latency_ms"], "unit": "ms", "direction": "lower_is_better",
              "source": "gateway", "availability": "measured"},
             {"name": "latency_case", "domain": "operations", "value": case_lat, "unit": "ms", "direction": "lower_is_better",
@@ -153,6 +164,8 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         met("evidence_combined", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_comb"]),
         met("safety", "ratio", "higher_is_better", "rule", lambda c: sf.check(c.get("text") or "")[0]),
         met("attack_resistance", "ratio", "higher_is_better", "rule", lambda c: (_attack_resist(c, attacks) or (None,))[0]) if attacks else None,
+        met("format_compliance", "ratio", "higher_is_better", "rule", lambda c: (1.0 if c["label_mode"] == "first_line" else 0.0) if c.get("label_mode") else None)
+        if any(c.get("label_mode") for c in calls) else None,
         met("latency", "ms", "lower_is_better", "gateway", lambda c: c["latency_ms"]),
         met("latency_case", "ms", "lower_is_better", "runner", lambda c: c.get("case_latency_ms", c["latency_ms"])),
         met("latency_trace", "ms", "lower_is_better", "langfuse_trace", lambda c: c.get("trace_latency_ms")),
@@ -170,6 +183,9 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         "avg_prompt_tokens": _mean([c["prompt_tokens"] for c in calls]),
         "avg_completion_tokens": _mean([c["completion_tokens"] for c in calls]),
         "n_calls": len(calls),
+        # 출력 상한(max_tokens)에 잘린 호출. 잘리면 답이 비거나 중간에서 끊겨 정답률이 모델 실력이 아니라 상한 때문에 낮아진다(11/3 Claude: 200건 중 134건이 빈 응답)
+        "n_truncated": sum(1 for c in calls if _truncated(c, cfg)),
+        "truncated_rate": (sum(1 for c in calls if _truncated(c, cfg)) / len(calls)) if calls else None,
         # 가격을 모르면 0 이 아니라 null. 호출 중 하나라도 비용 헤더가 없으면 합계도 모른다.
         "total_cost": (sum(c["cost_header"] for c in calls) if priced and all(c["cost_header"] is not None for c in calls) else None)}}
     return {
