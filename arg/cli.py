@@ -478,7 +478,7 @@ def _git_diff(base, head):
     for r in (base, head):
         if not _REF_OK.match(r) or r.startswith("-"):
             raise ValueError(f"허용되지 않는 git ref: {r!r}")
-    p = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", "-U0", f"{base}...{head}"], capture_output=True, text=True,
+    p = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", "-U3", f"{base}...{head}"], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     if p.returncode != 0:
         raise ValueError("git diff 실패: " + (p.stderr or "").strip()[:200])

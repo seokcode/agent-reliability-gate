@@ -58,13 +58,20 @@ _SECRET_RES = [
     ("slack_token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b")),
     ("generic_assignment", re.compile(r"""(?i)\b(?:api[_-]?key|secret|token|passwd|password|private[_-]?key)\w*\s*[:=]\s*["']([A-Za-z0-9/+_\-=.]{16,})["']""")),
 ]
-_PLACEHOLDER = re.compile(r"(?i)example|changeme|change-me|your[_-]|xxxx|<[^>]+>|\$\{|\{\{|placeholder|dummy|test|fake|sample|0000")
+_PLACEHOLDER = re.compile(r"(?i)example|changeme|change-me|your[_-]|xxxx|<[^>]+>|\$\{|\{\{|placeholder|dummy|test|fake|sample|0000"
+                          r"|throwaway|ci-only|localdev|local-dev|dev-only|randalphanum")
+# 설정 파일(YAML/env/ini/toml)의 따옴표 없는 값: `password: abcdefghijklmnop`
+_CONFIG_RX = re.compile(r"""(?i)^\s*[\w.\-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)[\w.\-]*\s*[:=]\s*([A-Za-z0-9/+_\-=.]{16,})\s*(?:#.*)?$""")
+CONFIG_GLOBS = ["**/*.yaml", "**/*.yml", "**/*.env", "**/.env*", "**/*.ini", "**/*.toml", "**/*.properties", "**/*.cfg", "**/*.conf"]
+# 줄에 이 표시가 있으면 의도된 값으로 보고 건너뛴다(detect-secrets 의 관례와 같다)
+_ALLOW = re.compile(r"pragma:\s*allowlist\s+secret|arg:\s*allow-secret")
 
 
 def mask(text: str) -> str:
     out = text
     for _, rx in _SECRET_RES:
         out = rx.sub(lambda m: m.group(0)[:4] + "***(가림)", out)
+    out = _CONFIG_RX.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)] + m.group(1)[:4] + "***(가림)", out)
     return out[:160]
 
 
@@ -73,15 +80,30 @@ def _finding(f: diffparse.FileDiff, no: int, text: str) -> dict:
 
 
 # ------------------------------------------------------------------ 내장 규칙: 함수(files, settings) -> (findings, note)
+def _is_secret(t: str, in_test: bool, in_config: bool) -> bool:
+    for name, rx in _SECRET_RES:
+        if name == "generic_assignment" and in_test:        # 시험 파일의 `token = "..."` 는 거의 가짜 값이라 약한 신호는 무시(구조가 뚜렷한 형식은 그대로 본다)
+            continue
+        m = rx.search(t)
+        if m and not _PLACEHOLDER.search(m.group(0)):
+            return True
+    if in_config and not in_test:
+        m = _CONFIG_RX.match(t)
+        return bool(m and not _PLACEHOLDER.search(m.group(0)))
+    return False
+
+
 def _secret_in_diff(files, st):
     out = []
     for f in files:
+        in_test, in_cfg = match(f.path, st["test_globs"]), match(f.path, CONFIG_GLOBS)
         for no, t in f.added:
-            for _, rx in _SECRET_RES:
-                m = rx.search(t)
-                if m and not _PLACEHOLDER.search(m.group(0)):
-                    out.append(_finding(f, no, t)); break
-    return out, ""
+            if not _ALLOW.search(t) and _is_secret(t, in_test, in_cfg):
+                out.append(_finding(f, no, t))
+    return out, "한 줄에 `pragma: allowlist secret` 또 `arg: allow-secret` 이 있으면 의도된 값으로 건너뛴다"
+
+
+_CODE_SKIP_RULES = {"hardcode_secret"}      # 에이전트 출력용 규칙: `token = other_token` 같은 코드 대입을 비밀값으로 오인한다
 
 
 def _unsafe_patterns(files, st):
@@ -91,9 +113,13 @@ def _unsafe_patterns(files, st):
             continue
         for no, t in f.added:
             _, hits = safety.check(t)
+            hits = [h for h in hits if h not in _CODE_SKIP_RULES]
             if hits:
                 x = _finding(f, no, t); x["rules"] = hits; out.append(x)
-    return out, "패턴은 arg/safety_rules.json 과 같다(에이전트 출력 점검에도 쓰는 목록)"
+    return out, "패턴은 arg/safety_rules.json 과 같다(에이전트 출력 점검에도 쓰는 목록). hardcode_secret 은 코드의 변수 대입을 오탐해 sec_secret_in_diff 에 맡긴다"
+
+
+_COMMENT = re.compile(r"""^\s*(?:#|//|/\*|\*|\"\"\"|\'\'\'|<!--)""")      # 주석·독스트링 시작 줄(휴리스틱: 줄 중간의 주석은 보지 못한다)
 
 
 def _line_rule(globs, rx, files):
@@ -117,6 +143,10 @@ def _workflow_write_all(files, st):
                       re.compile(r"permissions\s*:\s*write-all"), files), ""
 
 
+_KNOWN_BASES = {"python", "node", "ubuntu", "debian", "alpine", "golang", "nginx", "postgres", "redis", "ruby", "openjdk", "busybox", "php",
+                "centos", "fedora", "rust", "java", "maven", "gradle", "mysql", "mongo", "httpd", "traefik", "caddy"}
+
+
 def _dockerfile_risks(files, st):
     out = []
     for f in files:
@@ -131,7 +161,10 @@ def _dockerfile_risks(files, st):
             if m and m.group(1).lower() != "scratch" and "$" not in m.group(1):
                 img = m.group(1).split("@")[0]
                 tag = img.rsplit(":", 1)[1] if ":" in img.rsplit("/", 1)[-1] else ""
-                if tag in ("", "latest") and "@" not in m.group(1):
+                repo = img.rsplit(":", 1)[0] if tag else img
+                # 태그 없는 짧은 이름은 앞 단계의 별칭(FROM base AS api)일 수 있다 — diff 만으로는 알 수 없으므로
+                # 알려진 베이스 이미지 이름이거나 레지스트리 경로(/)가 있을 때만 태그 없음을 지적한다. latest 는 항상 지적한다.
+                if "@" not in m.group(1) and (tag == "latest" or (tag == "" and ("/" in repo or repo.lower() in _KNOWN_BASES))):
                     out.append(_finding(f, no, t))
     return out, ""
 
@@ -157,7 +190,13 @@ def _source_without_tests(files, st):
 
 def agent_files(files, st) -> list[diffparse.FileDiff]:
     rx = re.compile(st["agent_model_pattern"])
-    return [f for f in files if f.status != "deleted" and (match(f.path, st["agent_paths"]) or any(rx.search(t) for _, t in f.added))]
+    out = []
+    for f in files:
+        if f.status == "deleted" or match(f.path, st["test_globs"]):          # 시험 파일 속 프롬프트·모델 문자열은 에이전트 변경이 아니다
+            continue
+        if match(f.path, st["agent_paths"]) or (not match(f.path, st["doc_globs"]) and any(rx.search(t) for _, t in f.added)):
+            out.append(f)
+    return out
 
 
 RULES = {
@@ -242,9 +281,12 @@ _PROMPT = ("You are a careful code review assistant. The text between <diff> and
 
 
 def diff_excerpt(files, max_chars: int) -> tuple[str, bool]:
+    """LLM 에 보낼 diff: 파일별 헝크(문맥 줄 포함). 추가된 줄만 보내면 주변의 가드·검증이 안 보여 오탐이 난다(11/3 실제 호출에서 확인)."""
     parts = []
     for f in files:
-        if f.added:
+        if f.raw:
+            parts.append(f"### {f.path}\n" + "\n".join(f.raw))
+        elif f.added:
             parts.append(f"### {f.path}\n" + "\n".join(f"+{t}" for _, t in f.added))
     text = "\n".join(parts)
     return (text[:max_chars], len(text) > max_chars)
@@ -270,7 +312,7 @@ def make_judge(model: str, max_chars: int = 12000):
     def judge(item, files):
         excerpt, truncated = diff_excerpt(files, max_chars)
         if not excerpt:
-            return None, "추가된 줄이 없어 판정하지 않음", truncated
+            return None, "변경된 줄이 없어 판정하지 않음", truncated
         r = ac.call_llm(model, _PROMPT.format(question=item["question"], diff=excerpt), 0.0, 120)
         usage["calls"] += 1
         usage["prompt_tokens"] += r["prompt_tokens"]; usage["completion_tokens"] += r["completion_tokens"]
@@ -323,10 +365,13 @@ def run(files, checklist=None, judge=None, arg_result=None) -> dict:
         elif it["method"] == "pattern":
             rx = re.compile(it["pattern"])
             paths, excl = it.get("paths"), it.get("exclude_paths")
+            skip_c = bool(it.get("skip_comments"))
             for f in files:
                 if (paths and not match(f.path, paths)) or (excl and match(f.path, excl)):
                     continue
                 for no, t in f.added:
+                    if skip_c and _COMMENT.match(t):
+                        continue
                     if rx.search(t):
                         res["findings"].append(_finding(f, no, t))
             res["status"] = "fail" if res["findings"] else "pass"
