@@ -146,6 +146,29 @@ spec:
         - { port: 53, protocol: TCP }
     {{- include "arg.dbEgress" . | nindent 4 }}
 {{- end }}
+{{- if .Values.networkPolicy.allowAcmeHttp01 }}
+---
+# cert-manager HTTP-01 검증 파드(이 네임스페이스에 임시로 뜬다)는 default-deny 대상이라 Ingress 컨트롤러가 닿지 못해 502 가 난다.
+# ingressNamespace 에서 solver 포트(8089)로 들어오는 것만 허용한다. 나가는 트래픽은 열지 않는다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: arg-acme-http01-solver
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "allowAcmeHttp01 은 networkPolicy.ingressNamespace 가 필요하다" .Values.networkPolicy.ingressNamespace }}
+      ports:
+        - { port: 8089, protocol: TCP }
+{{- end }}
 {{- if .Values.bootstrapAdmin.enabled }}
 ---
 # 부트스트랩 관리자 Job(post-install,post-upgrade hook)은 DNS 와 DB 로만 나간다. arg-migrate 정책은 pre-hook 이라

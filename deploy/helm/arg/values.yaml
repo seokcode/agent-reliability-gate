@@ -92,6 +92,7 @@ networkPolicy:
   enabled: true
   dbNamespace: arg-data           # ARG PostgreSQL 이 있는 네임스페이스(5432 만 허용)
   dbPodLabels: { app.kubernetes.io/name: arg-postgres }   # DB 파드 라벨(인프라 manifest 와 맞춰야 한다. 확인 필요)
+  allowAcmeHttp01: false          # cert-manager HTTP-01 검증 파드로 ingressNamespace 에서 들어오는 것만 허용(인증서 자동 발급 시 true)
   ingressNamespace: ""            # ingress controller 네임스페이스(예: kube-system, ingress-nginx). 비우면 모든 네임스페이스에서 허용하지 않음
   monitoringNamespace: ""         # Prometheus 네임스페이스(/metrics scrape 허용). 비우면 scrape 불가
   kubeApiCidr: ""                 # API 가 Job 을 만들려면 kube-apiserver 로 나가야 한다. K3s 단일 노드의 private IP/32 를 넣는다(확인 필요)
@@ -107,6 +108,7 @@ ingress:
   className: ""
   host: ""
   tlsSecretName: ""
+  annotations: {}                 # 컨트롤러·인증서 연동(예: cert-manager.io/cluster-issuer, traefik 미들웨어). 값은 provider 가 정한다
   # /metrics 는 ingress 에 노출하지 않는다(경로를 만들지 않음).
 
 serviceMonitor:

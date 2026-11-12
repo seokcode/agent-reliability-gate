@@ -462,3 +462,36 @@ def test_zadara_values_alone_refuse_to_render_without_operator_cidrs():
     # values 파일에는 실제 IP 를 쓰지 않는다. 설치 시 CIDR 을 빠뜨리면 netpol 이 조용히 틀린 채로 깔리지 않고 실패해야 한다.
     out = render(values=ZADARA)
     assert out.returncode != 0 and ("kubeApiCidr" in out.stderr or "externalDb.cidr" in out.stderr)
+
+
+# ---- HTTPS(cert-manager + Traefik, 2026-11-12) ----------------------------------------------------------------
+
+def test_ingress_renders_tls_and_provider_annotations():
+    out = render(*ZADARA_SETS, "--set", "ingress.enabled=true", "--set", "ingress.host=example.test", values=ZADARA)
+    assert out.returncode == 0, out.stderr
+    ing = next(d for d in yaml.safe_load_all(out.stdout) if d and d["kind"] == "Ingress")
+    assert ing["spec"]["tls"] == [{"hosts": ["example.test"], "secretName": "arg-tls"}]
+    ann = ing["metadata"]["annotations"]
+    assert ann["cert-manager.io/cluster-issuer"] == "letsencrypt-prod"
+    assert "redirect-https" in ann["traefik.ingress.kubernetes.io/router.middlewares"]
+    # HTTPS 이므로 데모용 비보안 쿠키는 꺼져 있어야 한다
+    api = next(s for n, s in pod_specs([d for d in yaml.safe_load_all(out.stdout) if d]) if n == "arg-api")["containers"][0]
+    assert not any(e["name"] == "ARG_INSECURE_COOKIES" and str(e.get("value")).lower() in ("1", "true") for e in api["env"])
+
+
+def test_ingress_has_no_annotations_by_default():
+    ds = docs("--set", "ingress.enabled=true", "--set", "ingress.host=example.test")
+    ing = next(d for d in ds if d["kind"] == "Ingress")
+    assert "annotations" not in ing["metadata"]
+
+
+def test_acme_http01_policy_only_admits_the_ingress_namespace_on_solver_port():
+    out = render(*ZADARA_SETS, values=ZADARA)
+    pol = _netpols([d for d in yaml.safe_load_all(out.stdout) if d])["arg-acme-http01-solver"]
+    assert pol["spec"]["podSelector"]["matchLabels"] == {"acme.cert-manager.io/http01-solver": "true"}
+    assert pol["spec"]["policyTypes"] == ["Ingress"]
+    rule = pol["spec"]["ingress"][0]
+    assert rule["from"][0]["namespaceSelector"]["matchLabels"] == {"kubernetes.io/metadata.name": "kube-system"}
+    assert rule["ports"] == [{"port": 8089, "protocol": "TCP"}]
+    # 기본값(꺼짐)에서는 만들지 않는다
+    assert "arg-acme-http01-solver" not in _netpols(docs())
