@@ -245,31 +245,35 @@ set -a; . scripts/secrets/tokens.env; set +a
 python3 scripts/e2e.py --api http://127.0.0.1:18000   # 33/33 통과 기대(결정 흐름 + 검토 큐·점수 척도)
 ```
 
-## 8. 웹 UI 공개 (Traefik Ingress + nip.io)
+## 8. 웹 UI 공개 — HTTPS (Traefik Ingress + nip.io + Let's Encrypt)
 
-ARG 웹을 브라우저로 쓰려면 Ingress를 켠다. 웹(`/`)과 API(`/v1`,`/docs`)가 **단일 host로 same-origin** 서빙되어 CORS가 필요 없다.
+웹(`/`)과 API(`/v1`, `/auth`, `/docs`)가 **단일 host 로 same-origin** 서빙되어 CORS 가 필요 없다. 2026-11-12 부터 HTTPS 로만 서비스한다.
 
-- **web 이미지의 `VITE_ARG_API_URL`을 접속 host와 같게** 빌드한다. ⚠ **비우면 정적 데모 화면(App.tsx)으로 빌드되어 로그인·탭·관측이 없다** — 운영 콘솔(ApiApp.tsx)을 쓰려면 반드시 접속 host 를 준다(`push-images.sh` 는 `ARG_WEB_API_URL` 로 받는다).
-  ```sh
-  docker buildx build --platform linux/amd64 -f deploy/docker/Dockerfile.web \
-    --build-arg VITE_ARG_API_URL=http://<EIP>.nip.io -t arg-web:<tag> --load .
-  # → save/import (5절과 동일)
-  ```
-- 실 DNS가 없으면 **`<EIP>.nip.io`**(공개 와일드카드 DNS, EIP를 그대로 해석)를 host로 쓴다.
-  ```sh
-  helm upgrade arg deploy/helm/arg -f deploy/providers/zadara/values.yaml -n arg-data \
-    --set ingress.enabled=true --set ingress.className=traefik \
-    --set ingress.host=<EIP>.nip.io --reuse-values
-  ```
-- **SG 80/443은 0.0.0.0/0이 아니라 운영자 IP/32로만** 연다(#40):
-  ```
-  AuthorizeSecurityGroupIngress GroupId=<k3s SG> IpProtocol=tcp FromPort=80 ToPort=80 CidrIp=<내 IP>/32
-  ```
-- 접속: `http://<EIP>.nip.io`. **사람은 자체 세션 로그인**(이메일/비밀번호, #83) — `arg user create-admin` 으로 관리자를 만든 뒤 웹에서 로그인한다. CI·머신은 API 키(Bearer). OIDC 는 후속.
-  - ⚠ HTTP(비 TLS nip.io) 데모에서는 세션 쿠키의 `Secure`/`__Host-` 가 브라우저에 저장되지 않으므로 **`--set api.insecureCookies=true --set api.publicOrigin=http://<EIP>.nip.io`** 를 준다(데모 전용; 실 TLS 도입 시 둘 다 해제). ingress 는 `/auth` 도 API 로 라우팅한다(세션 로그인 경로).
-- 검증: `python3 scripts/e2e.py --api http://<EIP>.nip.io` → 33/33(결정 흐름 + 검토 큐). 관측은 로그인 후 '관측' 탭에서 확인.
+**왜 Let's Encrypt 인가**: Zadara 는 인증서를 발급하지 않는다(ACM 호환 API 는 `ListCertificates` 만 되고 `RequestCertificate` 는 `InvalidAction`, LBaaS 도 가져온 인증서만 쓴다). 팀 도메인이 없어 `<EIP>.nip.io` 에 HTTP-01 로 발급한다.
 
-> ⚠️ `nip.io`는 외부 공개 DNS다. 민감 환경은 실 DNS/사내 DNS를 쓰고, IP 변경 시 SG와 host를 갱신한다.
+1. **cert-manager**(버전 고정): `helm upgrade --install cert-manager jetstack/cert-manager --version v1.21.3 -n cert-manager --create-namespace --set crds.enabled=true`
+2. **발급자·미들웨어**: [`deploy/providers/zadara/tls/`](../../deploy/providers/zadara/tls/)
+   ```sh
+   kubectl apply -f deploy/providers/zadara/tls/cluster-issuers.yaml          # letsencrypt-staging / -prod
+   kubectl -n arg-data apply -f deploy/providers/zadara/tls/redirect-https.yaml
+   kubectl -n arg-data apply -f deploy/providers/zadara/tls/security-headers.yaml   # HSTS·frameDeny·nosniff·Server 제거
+   ```
+   처음이면 staging 으로 `Certificate` 를 한 번 발급해 경로를 확인한 뒤(발급 한도 절약) prod 로 간다.
+3. **SG**: HTTP-01 검증 서버의 IP 가 정해져 있지 않아 **80 은 `0.0.0.0/0`** 이어야 한다(80 은 HTTPS 301 과 검증 경로만 응답). 443 은 검증단 접속을 위해 공개(2026-11-12). 공개 전에 노출됐던 admin 비밀번호를 교체했다.
+4. **web 이미지**: `VITE_ARG_API_URL` 이 빌드에 박히므로 **`https://<EIP>.nip.io`** 로 다시 빌드한다(http 로 두면 https 페이지가 http API 를 불러 브라우저가 막는다. 비우면 정적 데모 화면).
+   ```sh
+   docker buildx build --platform linux/amd64 -f deploy/docker/Dockerfile.web \
+     --build-arg VITE_ARG_API_URL=https://<EIP>.nip.io -t arg-web:<sha>-https --load .
+   ```
+5. **helm**: `values.yaml` 이 `ingress.tlsSecretName=arg-tls`, cert-manager·Traefik 미들웨어 annotation, `insecureCookies=false`, `networkPolicy.allowAcmeHttp01=true` 를 담는다. 설치 시 `--set ingress.enabled=true --set ingress.host=<EIP>.nip.io --set api.publicOrigin=https://<EIP>.nip.io`.
+   - ⚠ NetworkPolicy default-deny 아래에서는 cert-manager 검증 파드에 Traefik 이 닿지 못해 **502** 로 검증이 멈춘다. `allowAcmeHttp01` 이 kube-system → solver 8089 만 허용한다.
+
+**검증(2026-11-12)**: 인증서 `CN=<EIP>.nip.io`, 발급자 Let's Encrypt, 시스템 신뢰 저장소로 검증 통과, http→https 301, 로그인 쿠키 `__Host-arg_session`(Secure·HttpOnly·SameSite), API·관측 200, `arg web-check` 경고는 CSP 하나(웹 UI 시험 후 추가 예정). 갱신은 cert-manager 가 만료 30일 전에 자동으로 한다.
+
+- 사람은 자체 세션 로그인(#83), CI·머신은 API 키(Bearer). 관리자 비밀번호는 `.env`(git 제외)와 `arg-admin-bootstrap` Secret 에만 둔다.
+- E2E: `python3 scripts/e2e.py --api https://<EIP>.nip.io`.
+
+> ⚠ `nip.io` 는 외부 공유 DNS 이고 Let's Encrypt 발급 한도도 공유될 수 있다. 팀 도메인이 생기면 DNS-01 로 바꾸고 80 을 다시 닫는다. EIP 가 바뀌면 host·인증서·web 이미지를 함께 바꿔야 한다.
 
 ## PostgreSQL 접속 (개발용)
 
@@ -286,8 +290,9 @@ sudo -u postgres psql -d arg -c "SELECT current_database(), version();"
 
 - 단일 DB VM·단일 K3s 노드 → **비HA**. DB 는 K3s 와 분리됐지만 각 VM 장애 시 자동 복구는 없다.
 - 백업: DB VM 볼륨 스냅샷(수동) + `pg_dump` CronJob(K3s 노드 PVC). 다른 계정·장애영역의 백업 target 과 복구 rehearsal 상시화는 미구성.
+- 웹 CSP 미적용(`arg web-check` WARN). 웹 UI 를 깨지 않는 정책을 시험한 뒤 추가한다.
 - PostgreSQL TLS 는 `sslmode=require`(암호화, 서버 인증서 미검증 — 자체 서명 인증서). `verify-full` 은 차트의 CA 마운트 미지원으로 보류. 외부 Secret Manager 미연동.
-- k3s SG 80/443 은 운영자 IP `/32` 만 허용(2026-11-12 적용, #40). 새 접속자는 SG 에 `/32` 를 추가해야 한다.
+- k3s SG: 443 공개(HTTPS, 검증단 접속), 80 공개(HTTP-01 검증·301 전용). 6443/22 는 bastion 에서만.
 - 멀티아키 이미지·레지스트리 push 경로·재배포 자동화는 #37/#38/#39/#41에서 다룬다.
 
 제한된 개발/검증용 배포 경로이며 production-ready를 의미하지 않는다.

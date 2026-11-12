@@ -197,3 +197,4 @@
 - **노출 축소**: K3s 노드 SG 80/443 `0.0.0.0/0` 회수 → 운영자 `/32` 2개. 정지한 옛 K3s VM(10/25, 키 분실)의 EIP 반납.
 - **구조**: 클라우드별 값을 `deploy/providers/{local,zadara,aws,gcp}/` 로 분리(차트는 하나). 번들 PostgreSQL 은 `local` 만 켤 수 있다(시험으로 고정). `push-images.sh` macOS bash 3.2 호환.
 - 한계: DB VM·K3s 노드 모두 단일(비HA). DB VM 볼륨 스냅샷은 수동 1회. `sslmode=require`(서버 인증서 미검증). 전체 E2E 는 토큰 4종이 없어 이번에 다시 돌리지 않았다(`/readyz`·로그인·쓰기·관측·백업으로 확인).
+- **HTTPS**: Zadara 는 인증서를 발급하지 않음을 API 로 확인(ACM 호환 `RequestCertificate` 미지원). cert-manager v1.21.3 + Let's Encrypt HTTP-01 로 `<EIP>.nip.io` 인증서 발급(staging 시험 후 prod). 웹 이미지를 `https://` API 주소로 재빌드, `insecureCookies=false`(쿠키 `__Host-`·Secure), HTTP→HTTPS 301, Traefik 보안 헤더(HSTS·frameDeny·nosniff·Server 제거). default-deny 아래 검증 파드가 502 로 막히던 것을 `networkPolicy.allowAcmeHttp01` 로 해결. 공개 전 admin 비밀번호 교체·세션 폐기 후 443 공개(검증단 접속). 남은 경고: CSP.

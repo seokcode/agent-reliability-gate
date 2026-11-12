@@ -21,8 +21,8 @@ image:
   eval: { repository: arg-eval-runner, tag: zadara }
 api:
   executor: k8s
-  insecureCookies: true   # ⚠ 데모 전용: nip.io HTTP(비 TLS) 접속이라 세션 쿠키의 Secure/__Host- 를 해제한다. 실 TLS 도입 시 false.
-  # publicOrigin 은 설치 시 --set api.publicOrigin=http://<host> 로 주입(접속 host 와 같아야 쿠키 CSRF 통과).
+  insecureCookies: false  # HTTPS(Let's Encrypt, 2026-11-12)라 세션 쿠키에 Secure/__Host- 를 쓴다
+  # publicOrigin 은 설치 시 --set api.publicOrigin=https://<host> 로 주입(접속 host 와 같아야 쿠키 CSRF 통과).
   secrets:
     databaseUrl: { name: arg-db-external, key: url }   # postgresql+psycopg://arg_app:<pw>@<DB VM 사설 IP>:5432/arg?sslmode=require
 networkPolicy:
@@ -30,6 +30,7 @@ networkPolicy:
   # DB 는 클러스터 밖(DB VM)이라 클러스터 안 DB 파드 규칙을 쓰지 않는다. externalDb.cidr 를 빠뜨리면 렌더가 실패한다.
   dbPodLabels: null
   ingressNamespace: kube-system   # K3s 내장 Traefik 이 있는 곳. 비우면 웹·API 접속이 막힌다
+  allowAcmeHttp01: true           # Let's Encrypt HTTP-01 검증 파드 허용(tls/ 참고)
   # 설치 시 반드시 준다(실제 IP 는 여기에 쓰지 않는다. 빠뜨리면 렌더가 실패한다):
   #   --set networkPolicy.kubeApiCidr=<K3s 노드 private IP>/32
   #   --set networkPolicy.externalDb.cidr=<DB VM private IP>/32
@@ -49,7 +50,12 @@ observability:
 # host 는 설치 시 주입한다(실 DNS 없으면 <EIP>.nip.io). web 이미지의 VITE_ARG_API_URL 은
 # 이 host 와 같아야 한다(빈 값=데모 모드라 API 호출 안 함).
 #   --set ingress.enabled=true --set ingress.className=traefik --set ingress.host=<EIP>.nip.io
-# 보안: 노드 SG 의 80/443 인바운드는 운영자 IP/32 로만 연다(#40, 2026-11-12 적용). 접속할 사람이 늘면 SG 에 /32 를 추가한다.
+# 보안: HTTPS 만 서비스한다. SG 80 은 Let's Encrypt HTTP-01 검증·301 전용으로 공개, 443 공개(검증단 접속). 6443/22 는 bastion 만.
 ingress:
-  enabled: false   # 설치 시 --set 으로 켠다(위 참고)
+  enabled: false   # 설치 시 --set ingress.enabled=true --set ingress.host=<EIP>.nip.io 로 켠다(위 참고)
   className: traefik
+  # HTTPS: cert-manager + Let's Encrypt(HTTP-01). 먼저 tls/ 의 ClusterIssuer·Middleware 를 적용한다(docs/cloud/zadara.md 8절).
+  tlsSecretName: arg-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.middlewares: arg-data-redirect-https@kubernetescrd,arg-data-security-headers@kubernetescrd   # <릴리스 ns>-<이름>
