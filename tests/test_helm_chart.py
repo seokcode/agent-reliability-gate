@@ -17,6 +17,11 @@ DIGESTS = ["--set", "image.api.digest=sha256:" + "a" * 64, "--set", "image.web.d
            "--set", "image.eval.digest=sha256:" + "c" * 64]
 
 
+PROVIDERS = ROOT / "deploy" / "providers"
+LOCAL = PROVIDERS / "local" / "values.yaml"
+ZADARA = PROVIDERS / "zadara" / "values.yaml"
+# Zadara 설치 시 --set 으로 넣는 값(실제 IP 대신 시험용). values 파일에는 IP 를 쓰지 않으므로 이 값 없이는 렌더가 실패해야 한다.
+ZADARA_SETS = ["--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "networkPolicy.externalDb.cidr=10.8.8.8/32"]
 PROD = ROOT / "tests" / "fixtures" / "values-prod-contract.yaml"     # 운영 계약 상태(DB 비생성·netpol 켬·digest 고정). 실제 배포 값 파일과 분리했다
 
 
@@ -128,7 +133,7 @@ def test_ingress_never_exposes_metrics_and_is_off_by_default():
 
 
 def test_local_values_render_with_tags_and_without_netpol():
-    out = render(values="values-local.yaml")
+    out = render(values=LOCAL)
     assert out.returncode == 0, out.stderr
     ds = [d for d in yaml.safe_load_all(out.stdout) if d]
     assert not any(d["kind"] == "NetworkPolicy" for d in ds)
@@ -150,13 +155,13 @@ def test_install_fails_when_db_pod_labels_empty():
 
 def test_guards_do_not_affect_local_without_netpol():
     # 로컬은 netpol off 라 kubeApiCidr/dbPodLabels 가 비어도 설치가 막히지 않는다.
-    out = render(values="values-local.yaml")
+    out = render(values=LOCAL)
     assert out.returncode == 0, out.stderr
 
 
 def test_local_postgres_renders_only_when_enabled():
     # 로컬 opt-in: enabled=true 면 영속 PostgreSQL(StatefulSet+PVC/Service)과 arg-db Secret 을 만든다(#14, PVC 전환).
-    out = render("--set", "image.allowTag=true", "--set", "localPostgres.enabled=true", values="values-local.yaml")
+    out = render("--set", "image.allowTag=true", "--set", "localPostgres.enabled=true", values=LOCAL)
     assert out.returncode == 0, out.stderr
     ds = [d for d in yaml.safe_load_all(out.stdout) if d]
     pg = [d for d in ds if d["metadata"].get("name") == "arg-postgres"]
@@ -188,7 +193,7 @@ def test_local_postgres_off_for_prod_contract():
 
 
 def test_migrate_job_waits_for_db_only_in_local_mode():
-    local = render("--set", "image.allowTag=true", "--set", "localPostgres.enabled=true", values="values-local.yaml")
+    local = render("--set", "image.allowTag=true", "--set", "localPostgres.enabled=true", values=LOCAL)
     ld = [d for d in yaml.safe_load_all(local.stdout) if d]
     mig = next(d for d in ld if d["kind"] == "Job" and d["metadata"]["name"] == "arg-migrate")
     inits = mig["spec"]["template"]["spec"].get("initContainers", [])
@@ -199,15 +204,22 @@ def test_migrate_job_waits_for_db_only_in_local_mode():
 
 
 def test_zadara_values_render_and_document_their_experimental_deviations():
-    """values-zadara.yaml 은 단일 노드 실험 배포용이다(PR #44). 렌더링이 되는지와, 운영 계약에서 벗어난 점을 시험이 명시적으로 기록한다.
-    (이 시험이 실패하면 값 파일이 바뀐 것이므로 docs/ 의 설명과 함께 의도한 변경인지 확인한다.)"""
-    out = render(values="values-zadara.yaml")
+    """deploy/providers/zadara/values.yaml 은 단일 노드 실험 배포용이다(PR #44). 렌더링이 되는지와, 운영 계약에서 벗어난 점을 시험이 명시적으로 기록한다.
+    (이 시험이 실패하면 값 파일이 바뀐 것이므로 docs/ 의 설명과 함께 의도한 변경인지 확인한다.)
+    2026-11-12: DB 를 클러스터 밖 DB 전용 VM 으로 옮겼다(docs/cloud/zadara.md 6절). 번들 PostgreSQL 은 더 이상 편차가 아니다."""
+    out = render(*ZADARA_SETS, values=ZADARA)
     assert out.returncode == 0, out.stderr
     ds = [d for d in yaml.safe_load_all(out.stdout) if d]
-    assert any(d["kind"] == "StatefulSet" and d["metadata"]["name"] == "arg-postgres" for d in ds)     # 편차 1: 차트가 로컬 PostgreSQL(StatefulSet+PVC)을 만든다
-    assert not any(d["kind"] == "NetworkPolicy" for d in ds)                                           # 편차 2: 1단계에서는 netpol 꺼짐
+    # 계약 준수: 차트는 DB 를 만들지 않고, API·migrate·백업이 모두 운영자가 만든 같은 Secret 을 읽는다
+    assert not any(d["metadata"].get("name") == "arg-postgres" for d in ds)
+    assert not any(d["kind"] == "Secret" and d["metadata"]["name"] == "arg-db" for d in ds)
+    refs = {e["valueFrom"]["secretKeyRef"]["name"]
+            for _, s in pod_specs(ds) for c in s["containers"] for e in c.get("env", [])
+            if e["name"] == "ARG_DATABASE_URL" and "valueFrom" in e}
+    assert refs == {"arg-db-external"}
+    assert any(d["kind"] == "NetworkPolicy" for d in ds)                                               # 2단계(2026-11-12): netpol 켬
     api = next(s for n, s in pod_specs(ds) if n == "arg-api")["containers"][0]
-    assert "@sha256:" not in api["image"]                                                              # 편차 3: digest 가 아니라 태그(레지스트리 없는 import)
+    assert "@sha256:" not in api["image"]                                                              # 편차: digest 가 아니라 태그(레지스트리 없는 import)
 
 
 # ---- #16: 외부 DB 상호배타, OTLP 헤더 Secret ------------------------------------------------------------------
@@ -215,7 +227,7 @@ def test_zadara_values_render_and_document_their_experimental_deviations():
 def test_local_postgres_and_external_db_secret_are_mutually_exclusive():
     # 로컬 번들을 켠 채 API 가 다른 DB Secret 을 읽게 하면 조용한 불일치가 생기므로 설치를 막는다.
     out = render("--set", "image.allowTag=true", "--set", "localPostgres.enabled=true", "--set", "api.secrets.databaseUrl.name=my-external-db",
-                 values="values-local.yaml")
+                 values=LOCAL)
     assert out.returncode != 0 and "localPostgres.enabled=true" in out.stderr and "external-db.md" in out.stderr
     # 외부 DB: 로컬 번들 끄고 Secret 이름만 바꾸면 정상 렌더, 로컬 postgres/Secret 은 만들어지지 않는다.
     ok = docs("--set", "api.secrets.databaseUrl.name=my-external-db")
@@ -251,7 +263,7 @@ def test_local_postgres_with_netpol_allows_only_app_pods_to_reach_the_db():
     """localPostgres.enabled + networkPolicy.enabled 일 때 default-deny 가 로컬 DB 파드에도 적용되어 API 가 DB 에 접속하지 못했다
     (k3d 에서 arg-api 가 Ready 가 되지 않음). 로컬 DB 파드로 향하는 5432 ingress 를 API·마이그레이션·백업 파드에만 허용해야 한다."""
     out = render("--set", "image.allowTag=true", "--set", "networkPolicy.enabled=true", "--set", "networkPolicy.dbNamespace=arg-app",
-                 "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "backup.enabled=true", values="values-local.yaml")
+                 "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "backup.enabled=true", values=LOCAL)
     assert out.returncode == 0, out.stderr
     ds = [d for d in yaml.safe_load_all(out.stdout) if d]
     np = next(d for d in ds if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "arg-postgres-local")
@@ -266,17 +278,17 @@ def test_local_postgres_with_netpol_allows_only_app_pods_to_reach_the_db():
 def test_local_postgres_policy_is_absent_without_local_postgres_or_without_netpol():
     prod = docs()                                                                        # localPostgres 꺼짐 + netpol 켜짐(운영 계약)
     assert not any(d["metadata"].get("name") == "arg-postgres-local" for d in prod)
-    local = render(values="values-local.yaml")                                          # localPostgres 켜짐 + netpol 꺼짐
+    local = render(values=LOCAL)                                          # localPostgres 켜짐 + netpol 꺼짐
     assert "arg-postgres-local" not in local.stdout
 
 
 def test_prometheus_renders_only_when_enabled_and_is_internal_only():
     # 관측(#49): Grafana 는 없고 Prometheus 단독. 기본 off, enabled 면 StatefulSet+PVC(ClusterIP 전용).
-    off = render(values="values-local.yaml")                                             # observability.prometheus 기본 off
+    off = render(values=LOCAL)                                             # observability.prometheus 기본 off
     assert "arg-prometheus" not in off.stdout
     on = render("--set", "image.allowTag=true", "--set", "observability.prometheus.enabled=true",
                 "--set", "networkPolicy.enabled=true", "--set", "networkPolicy.kubeApiCidr=10.0.0.1/32",
-                "--set", "api.executor=noop", values="values-local.yaml")
+                "--set", "api.executor=noop", values=LOCAL)
     ds = [d for d in yaml.safe_load_all(on.stdout) if d]
     prom = [d for d in ds if d["metadata"].get("name", "").startswith("arg-prometheus")]
     kinds = {d["kind"] for d in prom}
@@ -293,7 +305,7 @@ def test_prometheus_renders_only_when_enabled_and_is_internal_only():
 
 
 def test_prometheus_scrape_config_targets_arg_api_metrics():
-    on = render("--set", "image.allowTag=true", "--set", "observability.prometheus.enabled=true", values="values-local.yaml")
+    on = render("--set", "image.allowTag=true", "--set", "observability.prometheus.enabled=true", values=LOCAL)
     ds = [d for d in yaml.safe_load_all(on.stdout) if d]
     cm = next(d for d in ds if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arg-prometheus-config")
     cfg = yaml.safe_load(cm["data"]["prometheus.yml"])
@@ -315,7 +327,7 @@ def test_model_key_secret_name_is_configurable_and_reaches_the_api_environment()
 
 # ---- #72: 게이트웨이·외부 DB egress, 백업 파드 egress ---------------------------------------------------------
 
-def policies(*extra, values="values-local.yaml", backup=True):
+def policies(*extra, values=LOCAL, backup=True):
     out = render("--set", "image.allowTag=true", "--set", "networkPolicy.enabled=true", "--set", "networkPolicy.dbNamespace=arg-app",
                  "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", f"backup.enabled={'true' if backup else 'false'}", *extra, values=values)
     assert out.returncode == 0, out.stderr
@@ -375,6 +387,78 @@ def test_backup_pods_get_their_own_egress_policy_only_when_backup_is_enabled():
 
 def test_backup_scripts_wait_for_the_database_after_pod_start():
     """파드가 막 시작한 직후 몇 초는 NetworkPolicy 가 아직 적용되지 않아 접속이 거부된다(k3d 실측). 스크립트가 DB 를 기다려야 한다."""
-    out = render("--set", "image.allowTag=true", "--set", "backup.enabled=true", values="values-local.yaml")
+    out = render("--set", "image.allowTag=true", "--set", "backup.enabled=true", values=LOCAL)
     cm = next(d for d in yaml.safe_load_all(out.stdout) if d and d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arg-db-backup-scripts")
     assert "pg_isready" in cm["data"]["backup.sh"] and "pg_isready" in cm["data"]["restore_check.sh"]
+
+
+# ---- 클라우드별 값(deploy/providers): 클라우드에서는 DB 를 클러스터 안에 두지 않는다 ---------------------------
+
+@pytest.mark.parametrize("cloud", ["zadara", "aws", "gcp"])
+def test_cloud_provider_values_never_bundle_postgres_and_share_one_db_secret(cloud):
+    extra = ZADARA_SETS if cloud == "zadara" else [*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32",
+                                                   "--set", "networkPolicy.externalDb.cidr=10.8.8.8/32"]
+    out = render(*extra, values=PROVIDERS / cloud / "values.yaml")
+    assert out.returncode == 0, out.stderr
+    ds = [d for d in yaml.safe_load_all(out.stdout) if d]
+    assert not any(d["kind"] == "StatefulSet" and d["metadata"]["name"] == "arg-postgres" for d in ds)
+    assert not any(d["kind"] == "Secret" and d["metadata"]["name"] == "arg-db" for d in ds)
+    refs = {e["valueFrom"]["secretKeyRef"]["name"]
+            for _, s in pod_specs(ds) for c in s["containers"] for e in c.get("env", [])
+            if e["name"] == "ARG_DATABASE_URL" and "valueFrom" in e}
+    assert refs == {"arg-db-external"}
+
+
+def test_only_local_provider_enables_bundled_postgres():
+    enabled = {p.parent.name for p in PROVIDERS.glob("*/values.yaml")
+               if (yaml.safe_load(p.read_text(encoding="utf-8")).get("localPostgres") or {}).get("enabled")}
+    assert enabled == {"local"}
+
+
+# ---- NetworkPolicy + 클러스터 밖 DB (2026-11-12 리뷰 지적) --------------------------------------------------
+
+ZADARA_STAGE2 = ZADARA_SETS
+
+
+def _netpols(ds):
+    return {d["metadata"]["name"]: d for d in ds if d["kind"] == "NetworkPolicy"}
+
+
+def test_external_db_policies_open_only_the_db_cidr_and_never_the_in_cluster_db_pod():
+    out = render(*ZADARA_STAGE2, values=ZADARA)
+    assert out.returncode == 0, out.stderr
+    pols = _netpols([d for d in yaml.safe_load_all(out.stdout) if d])
+    for name in ("arg-api", "arg-migrate", "arg-db-backup", "arg-bootstrap-admin"):
+        egress = pols[name]["spec"]["egress"]
+        cidrs = [b["ipBlock"]["cidr"] for r in egress for b in r.get("to", []) if "ipBlock" in b]
+        assert "10.8.8.8/32" in cidrs, name
+        assert not any("podSelector" in b and "arg-postgres" in str(b) for r in egress for b in r.get("to", [])), name
+
+
+def test_bootstrap_admin_job_has_its_own_post_hook_policy_with_dns_and_db():
+    out = render(*ZADARA_STAGE2, values=ZADARA)
+    pol = _netpols([d for d in yaml.safe_load_all(out.stdout) if d])["arg-bootstrap-admin"]
+    assert pol["metadata"]["annotations"]["helm.sh/hook"] == "post-install,post-upgrade"
+    assert pol["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "arg-bootstrap-admin"}
+    ports = {p["port"] for r in pol["spec"]["egress"] for p in r["ports"]}
+    assert {53, 5432} <= ports
+
+
+def test_ingress_namespace_reaches_web_and_api():
+    out = render(*ZADARA_STAGE2, values=ZADARA)
+    pols = _netpols([d for d in yaml.safe_load_all(out.stdout) if d])
+    for name in ("arg-api", "arg-web"):
+        assert "kube-system" in str(pols[name]["spec"]["ingress"]), name
+
+
+def test_external_db_without_cidr_fails_loudly_when_netpol_is_on():
+    pairs = list(zip(ZADARA_STAGE2[::2], ZADARA_STAGE2[1::2]))
+    args = [x for flag, val in pairs if "externalDb" not in val for x in (flag, val)]
+    out = render(*args, values=ZADARA)
+    assert out.returncode != 0 and "externalDb.cidr" in out.stderr
+
+
+def test_zadara_values_alone_refuse_to_render_without_operator_cidrs():
+    # values 파일에는 실제 IP 를 쓰지 않는다. 설치 시 CIDR 을 빠뜨리면 netpol 이 조용히 틀린 채로 깔리지 않고 실패해야 한다.
+    out = render(values=ZADARA)
+    assert out.returncode != 0 and ("kubeApiCidr" in out.stderr or "externalDb.cidr" in out.stderr)

@@ -1,5 +1,5 @@
-# 운영 계약 시험 전용 값(tests/test_helm_chart.py). 실제 배포 값 파일(values-zadara.yaml 등)과 분리한 이유:
-# values-zadara.yaml 은 단일 노드 실험 배포(PR #44)를 위해 localPostgres 와 allowTag 를 켜고 NetworkPolicy 를 꺼 둔 상태라,
+# 운영 계약 시험 전용 값(tests/test_helm_chart.py). 실제 배포 값 파일(deploy/providers/*/values.yaml)과 분리한 이유:
+# deploy/providers/zadara/values.yaml 은 단일 노드 실험 배포(PR #44)를 위해 allowTag 를 켜고 NetworkPolicy 를 꺼 둔 상태라,
 # '차트는 DB 를 만들지 않는다', 'NetworkPolicy 로 격리한다', 'digest 로만 배포한다' 같은 운영 계약을 검사하는 기준이 될 수 없다.
 # 이 파일은 그 운영 계약 상태(infra owns the DB, netpol on, digest 고정)를 고정해서 회귀를 잡는다.
 localPostgres:
