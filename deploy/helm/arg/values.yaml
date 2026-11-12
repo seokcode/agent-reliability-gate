@@ -3,7 +3,7 @@
 
 # 로컬 개발 전용 PostgreSQL. 기본 꺼짐. 운영/Zadara 는 인프라가 배포한 DB 를 쓰므로 반드시 false 로 둔다.
 # true 면 이 차트가 ephemeral PostgreSQL(Deployment+Service)과 arg-db Secret 을 만든다(원클릭 로컬 설치).
-# 'infra owns the DB' 불변식 보호: enabled=true 는 values-local.yaml 에서만 켠다.
+# 'infra owns the DB' 불변식 보호: enabled=true 는 deploy/providers/local/values.yaml 에서만 켠다.
 localPostgres:
   enabled: false
   image: { repository: postgres, tag: "17" }
@@ -12,7 +12,7 @@ localPostgres:
   password: localdev-only-change-me   # 로컬 전용 dev 비밀번호. 운영에서는 이 경로를 쓰지 않는다.
   dbSecret: { name: arg-db, key: url } # 로컬 모드에서 이 Secret 을 자동 생성한다(운영은 운영자가 공급)
   # PVC 기반 영속 스토리지. StatefulSet 의 volumeClaimTemplate 으로 쓰여 helm upgrade 를 해도 데이터가 남는다.
-  # storageClass 는 비워 두면 클러스터 기본값을 쓴다(kind/minikube 호환). Zadara 는 values-zadara 에서 local-path 지정.
+  # storageClass 는 비워 두면 클러스터 기본값을 쓴다(kind/minikube 호환). Zadara 는 deploy/providers/zadara/values.yaml 에서 local-path 지정.
   persistence:
     size: 5Gi
     storageClass: ""
@@ -126,7 +126,7 @@ observability:
     retentionSize: 1GB
     persistence:
       size: 2Gi
-      storageClass: ""            # 비우면 클러스터 기본값(kind/minikube 호환). Zadara 는 values-zadara 에서 지정.
+      storageClass: ""            # 비우면 클러스터 기본값(kind/minikube 호환). Zadara 는 deploy/providers/zadara/values.yaml 에서 지정.
     resources:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { cpu: "1", memory: 512Mi }
