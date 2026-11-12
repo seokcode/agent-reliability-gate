@@ -158,49 +158,83 @@ values에서 `image.pullSecrets: [ghcr-pull]`로 참조한다. public 패키지�
 
 ## 6. 배포 (helm)
 
-단일 노드라 `localPostgres.enabled=true`로 클러스터 내 PostgreSQL을 쓰고, 릴리스 네임스페이스를 `arg-data`로 두어 networkPolicy의 `dbNamespace`와 일치시킨다. 실제 외부 DB로 바꾸면 `localPostgres=false`로 하고 운영자가 `arg-db` Secret을 공급한다.
+DB 는 **클러스터 밖**에 둔다('infra owns the DB'). Zadara zCompute 에는 관리형 PostgreSQL 이 없으므로(아래 6.1) 같은 VPC 의 **DB 전용 VM** 에 PostgreSQL 을 두고, 차트는 `localPostgres.enabled=false` 로 운영자가 만든 Secret `arg-db-external` 을 쓴다. 번들 `localPostgres` 는 로컬 체험 전용이다.
 
 ```sh
 # 네임스페이스·Secret (비밀값은 로컬에서만)
 kubectl create namespace arg-data; kubectl create namespace arg-eval
 kubectl -n arg-data create secret generic arg-api-tokens --from-file=tokens.json=scripts/secrets/tokens.json
 kubectl -n arg-eval create secret generic arg-eval-job-token --from-literal=token="<evaluator token>"
+# DB 연결 문자열(6.2 에서 만든 DB VM). 값은 파일/stdin 으로 넣고 명령줄·history 에 남기지 않는다
+printf '%s' "$ARG_DB_URL" | kubectl -n arg-data create secret generic arg-db-external --from-file=url=/dev/stdin   # 끝 개행 없이. postgresql+psycopg://arg_app:<pw>@<DB VM IP>:5432/arg?sslmode=require
 
 # 설치
-helm install arg deploy/helm/arg -f deploy/helm/arg/values-zadara.yaml -n arg-data
+helm install arg deploy/helm/arg -f deploy/providers/zadara/values.yaml -n arg-data
 ```
 
-`values-zadara.yaml`은 이미지(중립 이름:zadara 태그)·localPostgres·networkPolicy 기본값을 담는다. 2단계로 networkPolicy를 켤 때 `--set networkPolicy.enabled=true --set networkPolicy.kubeApiCidr=<노드 private IP>/32`.
+`deploy/providers/zadara/values.yaml`은 이미지(중립 이름)·외부 DB Secret·networkPolicy 기본값을 담는다. NetworkPolicy 는 켜져 있다(2026-11-12). 설치 시 `--set networkPolicy.kubeApiCidr=<노드 private IP>/32 --set networkPolicy.externalDb.cidr=<DB VM private IP>/32` 를 반드시 준다(빠뜨리면 렌더 실패). 끄면 flannel 이 파드 트래픽을 노드 IP 로 SNAT 하므로 DB VM 의 '노드 /32 만 허용'이 사실상 '클러스터의 모든 파드 허용'이 된다.
 
-### DB 영속성 — StatefulSet + PVC (재배포해도 데이터 보존)
+적용 후 실측(2026-11-12): Ingress→web/API 200, API→DB VM·kube-apiserver·Prometheus 연결, 백업 CronJob 덤프 성공, migrate·bootstrap hook 성공, eval Job→API 연결, **eval Job→DB VM 차단**.
 
-`localPostgres`는 **StatefulSet + PVC(`volumeClaimTemplate`, `local-path`)**로 뜬다. 일반 리소스라 `helm upgrade`를 해도 PG 파드·볼륨이 유지되고 데이터(사용자·프로젝트·감사로그)가 **보존**된다. 마이그레이션은 `migrate` hook(`post-install,pre-upgrade`)이 새 리비전만 `alembic upgrade head`로 적용한다. **따라서 재배포마다 수동 `pg_dump`를 뜰 필요가 없다.**
+### 6.1 Zadara 에서 쓸 수 있는 DB 선택지 (2026-11-12 확인)
 
-> 이전 구조는 PG가 helm hook + `emptyDir`라 `helm upgrade`마다 삭제·재생성되어 데이터가 전멸했다. 아래 1회성 전환으로 PVC 기반으로 바꾼다.
+콘솔 계정의 프로젝트 범위 토큰으로 `/api/v2/engines` 를 조회한 결과, 켜져 있는 관리형 엔진은 Kubernetes 1.16·Docker Registry·LBaaS·VPC DNS·NAT 뿐이었다. DB 서비스(`dbc-manager`) 프로필은 모두 `enabled: false` 이고 DB 이미지는 MySQL 8.0 하나뿐이라 **관리형 PostgreSQL 은 쓸 수 없다**. 그래서 DB 전용 VM 을 쓴다. 다른 클라우드는 관리형(RDS, Cloud SQL 등)을 우선한다([external-db.md](../external-db.md)).
 
-**⚠ 1회성 전환 (emptyDir → PVC, 최초 1번만)**
+### 6.2 DB 전용 VM (최소 사양)
 
-기존 릴리스에 hook 으로 만들어진 PG 리소스는 Helm 소유 메타데이터가 없어 그대로 upgrade 하면 `invalid ownership metadata` 로 실패하거나 옛 파드가 고아로 남아 Service 가 트래픽을 나눠 보낸다. 다음 순서로 전환한다(기존 데이터는 버리는 전제 — 데모 데이터뿐일 때):
+| 항목 | 값 | 이유 |
+|---|---|---|
+| 인스턴스 | `z2.medium`(1 vCPU, 약 2 GiB) | 현재 데이터 수십 MB |
+| 부트 디스크 | Ubuntu 24.04, 10 GiB | 기본 3 GiB 루트는 자동 업데이트만으로 찬다(아래 함정 4) |
+| 데이터 볼륨 | 별도 10 GiB `gp2`, `/var/lib/postgresql` 에 마운트(`nofail`) | 볼륨 스냅샷으로 백업, VM 교체 시 볼륨만 옮김 |
+| 네트워크 | ARG 서브넷 사설 IP, **공개 IP 없음** | 설치 중에만 임시 EIP, 끝나면 해제 |
+| 보안그룹 | 인바운드 5432 ← K3s 노드 `/32`, 22 ← bastion `/32` | 그 외 없음 |
+| PostgreSQL | 17(PGDG), `ssl=on`, `scram-sha-256`, `pg_hba` 는 `hostssl arg arg_app <K3s 노드>/32` 만 | 나머지 원격 접속은 `reject` |
+
+절차(EC2 호환 API, 1절):
+
+1. `CreateKeyPair`(개인키는 받은 즉시 `~/.arg/zadara/` 0600 저장, 재조회 불가) → `CreateSecurityGroup` + `AuthorizeSecurityGroupIngress`(위 표).
+2. `RunInstances`(`BlockDeviceMapping.1` 로 루트 10 GiB). ⚠ 같은 호출의 두 번째 `BlockDeviceMapping` 은 무시됐다 → 데이터 볼륨은 `CreateVolume` + `AttachVolume` 으로 따로 붙인다.
+3. **기존 SG egress 도 연다**(함정 1과 같은 원리): bastion SG egress 22 → DB VM, K3s 노드 SG egress 5432 → DB VM. K3s 노드 egress 는 허용 목록 방식이라 빠뜨리면 API 가 DB 에 못 붙는다.
+4. 임시 EIP(`AllocateAddress`/`AssociateAddress`)로 패키지 설치. 이 VPC 는 IPv6 경로가 막혀 있어 apt 가 IPv6 로 붙다 실패하므로 `Acquire::ForceIPv4 "true";` 를 둔다. PostgreSQL 17 은 PGDG 저장소(`/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh`)로 설치.
+5. 앱 계정·DB: `CREATE ROLE arg_app LOGIN PASSWORD ...; CREATE DATABASE arg OWNER arg_app;` (비밀번호는 VM 안에서 생성, root 0600 파일).
+6. 설치가 끝나면 EIP 를 `DisassociateAddress` + `ReleaseAddress`, journald 크기 제한, `snap refresh --hold`.
+7. 클러스터 안에서 접속 시험: `postgres:17` 일회성 파드에서 Secret 의 URL 로 `psql`(psql 은 `+psycopg` 드라이버 접미사를 모르므로 bash 로 `${URL/+psycopg/}` 처럼 떼고 쓴다) → `pg_stat_ssl.ssl = t` 확인.
+
+### 6.3 번들 DB → DB VM 전환 (1회, 2026-11-12 실행)
+
+데이터를 잃지 않도록 API 만 잠시 멈추고 옮긴다(실측 중단 약 1분).
 
 ```sh
-# 1) 기존 hook 리소스 제거(새 일반 리소스와 이름 충돌·고아 방지)
-kubectl -n arg-data delete deploy/arg-postgres svc/arg-postgres secret/arg-db job/arg-migrate --ignore-not-found
-# 2) hook 없이 PG StatefulSet+PVC 먼저 생성(migrate 는 아직 안 돎 → pre-upgrade 데드락 회피)
-helm -n arg-data upgrade arg deploy/helm/arg -f deploy/helm/arg/values-zadara.yaml <...--set 이미지/ingress...> --no-hooks --wait
-# 3) 정상 upgrade(이번엔 pre-upgrade migrate 가 준비된 DB 에 스키마 적용)
-helm -n arg-data upgrade arg deploy/helm/arg -f deploy/helm/arg/values-zadara.yaml <...--set...> --wait
-# 4) 확인: PVC 가 Bound, 데이터는 이후 upgrade 에서 보존된다
-kubectl -n arg-data get sts,pvc | grep postgres
+# 0) 기존 PV 보호: 회수 정책 Delete → Retain (PVC 를 지워도 데이터 유지)
+kubectl patch pv <data-arg-postgres-0 의 PV> -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+# 1) 쓰기 중단
+kubectl -n arg-data scale deploy/arg-api --replicas=0
+# 2) 덤프 → DB VM 복원(소유자는 arg_app)
+kubectl -n arg-data exec arg-postgres-0 -- sh -c 'pg_dump -U "$POSTGRES_USER" -d arg -Fc' > cutover.dump
+#    (DB VM) sudo -u postgres pg_restore --no-owner --role=arg_app --exit-on-error -d arg cutover.dump
+# 3) 테이블별 정확한 행 수를 양쪽에서 비교(같아야 진행)
+# 4) 전환: Secret 이름을 바꿔 helm 이 arg-db(차트 소유)를 지울 때 영향받지 않게 한다
+helm upgrade arg deploy/helm/arg -n arg-data --reuse-values \
+  --set localPostgres.enabled=false \
+  --set api.secrets.databaseUrl.name=arg-db-external \
+  --set backup.databaseUrlSecret.name=arg-db-external --set api.replicas=1 --wait
 ```
 
-보존을 로컬 k3d(`k3d-arg-local`)에서 실증함: 전환 후 프로젝트 1건을 넣고 `helm upgrade`를 재실행했을 때 PVC 볼륨 ID가 동일하게 유지되고 행이 그대로 남았다.
+- helm 은 `arg-postgres` StatefulSet·Service·`arg-db` Secret 을 지우지만 StatefulSet 의 PVC 는 남는다. 안정화 확인 전까지 PVC·PV 를 지우지 않는다.
+- 덤프 파일(`cutover.dump`)은 전체 데이터다. 안정화 확인 후 운영자 PC·DB VM 에서 지운다.
+- 되돌리기: `helm rollback` 으로 직전 리비전에 돌아가면 StatefulSet 이 같은 PVC 로 다시 뜬다(전환 이후 새 DB 에 쓰인 데이터는 반영되지 않는다).
 
-**이후 재배포(정상 경로)** — 전환이 끝나면 `redeploy.sh`(또는 `helm upgrade`)만으로 충분하다. PG·PVC 는 유지되고 migrate 가 새 리비전만 적용한다.
+### 6.4 백업
 
-**주의**
-- `volumeClaimTemplate`의 `size`/`storageClass`는 생성 후 바꿀 수 없다(바꾸려면 `kubectl delete sts arg-postgres --cascade=orphan` 후 재배포).
-- `POSTGRES_PASSWORD`는 최초 initdb 때만 적용된다. 데이터가 보존되므로 이후 values 의 password 를 바꿔도 DB 비밀번호는 그대로다(바꾸려면 `ALTER USER` 직접 실행).
-- 전환 지점을 넘는 `helm rollback`은 금지(StatefulSet 이 사라지고 빈 DB 로 붙을 수 있다). 롤백은 전환 이후 리비전 사이에서만.
+- DB VM 데이터 볼륨 스냅샷(`CreateSnapshot`) — 전환 직후 1회 생성. 주기 스냅샷은 아직 수동이다.
+- 차트 `backup` CronJob(`pg_dump`)이 `arg-db-external` 로 DB VM 을 덤프해 K3s 노드 PVC 에 저장한다. DB 와 다른 호스트지만 같은 계정·같은 장애영역이다.
+
+### ⚠ 함정 4 — 3 GiB 루트 디스크가 자동 업데이트로 가득 참
+
+순정 Ubuntu 이미지 루트(약 2.8 GiB)는 apt 목록·캐시, journal, snap 자동 갱신(lxd 새 리비전 다운로드)만으로 100% 가 된다. 2026-10-31 K3s 노드가 `DiskPressure` taint 로 모든 파드를 쫓아내 약 12일간 서비스가 멈췄다. K3s 데이터가 별도 볼륨(`/var/lib/rancher`)에 있어도 kubelet 은 루트(nodefs) 기준으로 판정한다.
+- 새 VM 은 루트를 10 GiB 이상으로 만든다.
+- 기존 노드: `apt-get clean`, `/var/lib/apt/lists` 정리, journald `SystemMaxUse=50M`, `snap refresh --hold`, `snap set system refresh.retain=2`.
 
 ## 7. 검증
 
@@ -223,7 +257,7 @@ ARG 웹을 브라우저로 쓰려면 Ingress를 켠다. 웹(`/`)과 API(`/v1`,`/
   ```
 - 실 DNS가 없으면 **`<EIP>.nip.io`**(공개 와일드카드 DNS, EIP를 그대로 해석)를 host로 쓴다.
   ```sh
-  helm upgrade arg deploy/helm/arg -f deploy/helm/arg/values-zadara.yaml -n arg-data \
+  helm upgrade arg deploy/helm/arg -f deploy/providers/zadara/values.yaml -n arg-data \
     --set ingress.enabled=true --set ingress.className=traefik \
     --set ingress.host=<EIP>.nip.io --reuse-values
   ```
@@ -239,23 +273,21 @@ ARG 웹을 브라우저로 쓰려면 Ingress를 켠다. 웹(`/`)과 API(`/v1`,`/
 
 ## PostgreSQL 접속 (개발용)
 
-ClusterIP 전용, 외부 5432 비공개. 로컬에서 port-forward로만 접근한다.
+DB VM 은 공개 IP 가 없고 5432 는 K3s 노드에서만 받는다. 운영자는 bastion 을 거쳐 DB VM 에 SSH 로 들어가 로컬 소켓으로 접속한다.
 
 ```sh
-kubectl -n arg-data port-forward --address 127.0.0.1 svc/arg-postgres 25432:5432
-# 별도 터미널: 로컬 전용 비밀정보로 접속(값·history 노출 금지)
-set -a; source .arg/zadara/developer-db.env; set +a
-psql "$DATABASE_URL" -c "SELECT current_database(), current_user, version();"
+ssh -J ubuntu@<bastion>:443 -i ~/.arg/zadara/<db key> ubuntu@<DB VM private IP>
+sudo -u postgres psql -d arg -c "SELECT current_database(), version();"
 ```
 
-DB 비밀번호·연결 문자열은 `.arg/zadara/developer-db.env`(0600, git 제외)와 승인된 내부 시트에만 둔다. `kubectl get secret -o yaml`로 Secret 값을 출력하지 않는다.
+연결 문자열(앱 계정)은 Kubernetes Secret `arg-data/arg-db-external` 과 DB VM 의 root 0600 파일에만 둔다. Secret 값을 출력하지 않는다.
 
 ## 운영상 미완료 (Zadara 환경 기준)
 
-- 단일 PostgreSQL·단일 K3s 노드 → **비HA**. 노드 장애 시 복구 없음. (DB 데이터는 PVC 로 재배포에는 보존되나, 노드/디스크 장애는 별개다.)
-- `pg_dump` CronJob + PVC(`backup.enabled=true`)는 있으나 외부 백업 target·복구 rehearsal 상시화는 미구성. 데이터 디스크만으로는 백업이 아니다.
-- PostgreSQL TLS(`sslmode=disable`)·외부 Secret Manager 미연동.
-- k3s SG가 80/443을 `0.0.0.0/0`에 개방 → 공개 운영이 아니면 축소 권장(#40).
+- 단일 DB VM·단일 K3s 노드 → **비HA**. DB 는 K3s 와 분리됐지만 각 VM 장애 시 자동 복구는 없다.
+- 백업: DB VM 볼륨 스냅샷(수동) + `pg_dump` CronJob(K3s 노드 PVC). 다른 계정·장애영역의 백업 target 과 복구 rehearsal 상시화는 미구성.
+- PostgreSQL TLS 는 `sslmode=require`(암호화, 서버 인증서 미검증 — 자체 서명 인증서). `verify-full` 은 차트의 CA 마운트 미지원으로 보류. 외부 Secret Manager 미연동.
+- k3s SG 80/443 은 운영자 IP `/32` 만 허용(2026-11-12 적용, #40). 새 접속자는 SG 에 `/32` 를 추가해야 한다.
 - 멀티아키 이미지·레지스트리 push 경로·재배포 자동화는 #37/#38/#39/#41에서 다룬다.
 
 제한된 개발/검증용 배포 경로이며 production-ready를 의미하지 않는다.

@@ -187,3 +187,13 @@
 - #159: 결과 `agent.prompt_digest`(프롬프트 내용 sha256 앞 16자, CRLF/LF 정규화) 기록. 같은 이름인데 내용이 다르거나 이름이 달라도 내용이 같으면 **권고로 알린다 — 비교를 막지 않는다**(PR 에서 같은 이름의 파일을 고쳐 쓰는 것이 정상 사용). 해시가 없는 예전 결과는 조용히 통과.
 - #160: `MAX_COUNT` 하드 오류 제거. `WARN_COUNT`(100,000) 초과 시 경고 + 재확인(대화형 y/N, 비대화형은 `--yes`). `count` 형식 검사(양의 정수)와 unique 생성 무한 루프 방지는 유지. 가져오기(`gen import`)의 `MAX_ROWS` 는 파일 파싱 안전 한도라 그대로 둠.
 - 프론트: 케이스 표를 10건씩 이전/다음으로 이동(필터·라벨을 바꾸거나 다른 비교를 열면 첫 쪽). 무작위 표본은 하지 않기로 했다. PR 코멘트(마크다운)는 상호작용이 없어 앞 10건 + "화면에서 확인" 그대로.
+
+## 2026-11-12 Zadara 장애 복구 · DB 를 클러스터 밖 VM 으로 · 클라우드별 값 분리
+
+- **장애**: 10/31 06:22(UTC)부터 K3s 노드 루트 디스크(2.8 GiB) 100% → `DiskPressure` taint 로 ARG 파드 전부 축출·Pending, 약 12일 서비스 중단. 원인은 apt 목록·캐시, journal, snap 자동 갱신(lxd). 정리 + journald 50M + `snap refresh --hold` 로 복구(함정 4, [cloud/zadara.md](../cloud/zadara.md)).
+- **최신 이미지 배포**: `e549e30`(main) api/web/eval, 마이그레이션 변경 없음(0009).
+- **DB 분리**: Zadara 에 관리형 PostgreSQL 이 없음을 API 로 확인(활성 엔진은 K8s·Registry·LBaaS·DNS·NAT, DB 프로필 전부 비활성, PostgreSQL 이미지 없음). 같은 VPC 에 DB 전용 VM(`z2.medium`, 루트 10 GiB + 데이터 10 GiB, 사설 IP, PostgreSQL 17, `hostssl` 만)을 만들고 API 를 멈춘 채 덤프·복원(테이블 21개 행 수 일치), helm 으로 전환. 중단 약 1분. 옛 PVC·PV 는 `Retain` 으로 보관.
+- **NetworkPolicy 2단계**: 켬. 실측으로 Ingress·DB·kube-apiserver·Prometheus·백업 경로 허용, eval Job→DB 차단 확인. 리뷰에서 나온 결함 2건을 함께 고쳤다: 부트스트랩 관리자 Job 에 허용 정책이 없던 것(post-hook 전용 정책 추가), 외부 DB 인데 클러스터 안 DB 파드 규칙을 강요·렌더하던 것(`arg.dbEgress` helper, CIDR 누락 시 렌더 실패).
+- **노출 축소**: K3s 노드 SG 80/443 `0.0.0.0/0` 회수 → 운영자 `/32` 2개. 정지한 옛 K3s VM(10/25, 키 분실)의 EIP 반납.
+- **구조**: 클라우드별 값을 `deploy/providers/{local,zadara,aws,gcp}/` 로 분리(차트는 하나). 번들 PostgreSQL 은 `local` 만 켤 수 있다(시험으로 고정). `push-images.sh` macOS bash 3.2 호환.
+- 한계: DB VM·K3s 노드 모두 단일(비HA). DB VM 볼륨 스냅샷은 수동 1회. `sslmode=require`(서버 인증서 미검증). 전체 E2E 는 토큰 4종이 없어 이번에 다시 돌리지 않았다(`/readyz`·로그인·쓰기·관측·백업으로 확인).

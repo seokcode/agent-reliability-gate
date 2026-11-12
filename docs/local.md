@@ -27,7 +27,7 @@ k3d image import arg-api:dev arg-eval:dev arg-web:dev -c arg-local   # kind 는 
 ```sh
 python scripts/make_dev_tokens.py   # scripts/secrets/tokens.{json,env} (git 제외)
 ```
-로컬 opt-in PostgreSQL(`values-local.yaml`의 `localPostgres.enabled=true`)이 `arg-db` Secret을 자동 생성하므로, DB Secret을 수동으로 만들 필요가 없다. API 토큰 Secret만 만든다:
+로컬 opt-in PostgreSQL(`deploy/providers/local/values.yaml`의 `localPostgres.enabled=true`)이 `arg-db` Secret을 자동 생성하므로, DB Secret을 수동으로 만들 필요가 없다. API 토큰 Secret만 만든다:
 ```sh
 kubectl create namespace arg-eval 2>/dev/null; true
 kubectl create secret generic arg-api-tokens --from-file=tokens.json=scripts/secrets/tokens.json
@@ -36,9 +36,9 @@ kubectl -n arg-eval create secret generic arg-eval-job-token \
 ```
 
 ## 4. 배포 (helm, 로컬 값)
-`values-local.yaml`은 로컬 전용이다: `localPostgres.enabled=true`(ephemeral PostgreSQL + arg-db Secret 자동 생성), `image.allowTag=true`(로컬 빌드 태그 사용), `networkPolicy.enabled=false`(로컬 CNI가 NetworkPolicy를 지원 안 할 수 있음).
+`deploy/providers/local/values.yaml`은 로컬 전용이다: `localPostgres.enabled=true`(ephemeral PostgreSQL + arg-db Secret 자동 생성), `image.allowTag=true`(로컬 빌드 태그 사용), `networkPolicy.enabled=false`(로컬 CNI가 NetworkPolicy를 지원 안 할 수 있음).
 ```sh
-helm install arg deploy/helm/arg -f deploy/helm/arg/values-local.yaml
+helm install arg deploy/helm/arg -f deploy/providers/local/values.yaml
 ```
 
 ## 5. 검증
