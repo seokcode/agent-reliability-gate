@@ -38,6 +38,12 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
         {{- end }}
+        {{- if .Values.observability.prometheus.enabled }}
+        # 번들 Prometheus(같은 네임스페이스)가 /metrics 를 scrape 한다. 없으면 default-deny 에 막혀 관측 데이터가 끊긴다
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: arg-prometheus
+        {{- end }}
       ports:
         - port: 8000
           protocol: TCP

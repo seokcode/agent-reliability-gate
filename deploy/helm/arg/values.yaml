@@ -36,6 +36,7 @@ api:
   corsOrigins: ""                 # Web 과 API 가 같은 호스트면 비운다
   publicOrigin: ""                # ARG_PUBLIC_ORIGIN: 세션 쿠키 CSRF Origin 검사 기준(쿠키 로그인 시 접속 host 와 같게)
   insecureCookies: false          # ⚠ 데모 전용: HTTP(비 TLS)에서 세션 쿠키를 쓰려면 true. 운영(HTTPS)은 false.
+  trustedProxies: ""              # FORWARDED_ALLOW_IPS: X-Forwarded-For 를 믿을 프록시 IP/CIDR(쉼표). Ingress 뒤면 컨트롤러 파드 CIDR. 비우면 프록시 IP 가 클라이언트로 보인다
   env: {}                         # 추가 비비밀 환경변수 {NAME: value}
   upstream:                       # 선택. 비워 두면 해당 기능은 꺼진다(/readyz 는 DB 만 본다)
     litellmBaseUrl: ""

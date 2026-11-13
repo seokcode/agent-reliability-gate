@@ -2,6 +2,7 @@
 helm 이 없으면 건너뛴다(UNVERIFIED 로 보고)."""
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 
@@ -495,3 +496,38 @@ def test_acme_http01_policy_only_admits_the_ingress_namespace_on_solver_port():
     assert rule["ports"] == [{"port": 8089, "protocol": "TCP"}]
     # 기본값(꺼짐)에서는 만들지 않는다
     assert "arg-acme-http01-solver" not in _netpols(docs())
+
+
+# ---- 실제 클라이언트 IP(로그인 잠금 #126, 2026-11-12) ---------------------------------------------------------
+
+def test_trusted_proxies_sets_forwarded_allow_ips_only_when_given():
+    api = next(s for n, s in pod_specs(docs()) if n == "arg-api")["containers"][0]
+    assert not any(e["name"] == "FORWARDED_ALLOW_IPS" for e in api["env"])          # 기본: 안 믿는다
+    out = render(*ZADARA_SETS, values=ZADARA)
+    api = next(s for n, s in pod_specs([d for d in yaml.safe_load_all(out.stdout) if d]) if n == "arg-api")["containers"][0]
+    env = {e["name"]: e.get("value") for e in api["env"]}
+    assert env["FORWARDED_ALLOW_IPS"] == "10.42.0.0/16"
+
+
+def test_web_nginx_sends_security_headers_on_every_location():
+    conf = (ROOT / "deploy" / "docker" / "nginx.conf").read_text(encoding="utf-8")
+    code = "\n".join(l.split("#", 1)[0] for l in conf.splitlines())          # 주석 제외
+    assert "server_tokens off" in code
+    # location 안에 add_header 가 하나라도 있으면 server 단 보안 헤더가 그 location 에 상속되지 않는다
+    for block in re.findall(r"location[^{]*\{([^}]*)\}", code):
+        assert "add_header" not in block, block
+    for header in ("Content-Security-Policy", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy"):
+        assert f"add_header {header}" in code
+    csp = next(l for l in code.splitlines() if "Content-Security-Policy" in l)
+    assert "'unsafe-inline'" not in csp and "'unsafe-eval'" not in csp and "frame-ancestors 'none'" in csp
+
+
+def test_bundled_prometheus_can_scrape_api_metrics_under_netpol():
+    out = render(*ZADARA_SETS, values=ZADARA)                       # zadara: netpol 켬 + 번들 Prometheus 켬
+    api = _netpols([d for d in yaml.safe_load_all(out.stdout) if d])["arg-api"]
+    sources = api["spec"]["ingress"][0]["from"]
+    assert {"podSelector": {"matchLabels": {"app.kubernetes.io/name": "arg-prometheus"}}} in sources
+    # 번들 Prometheus 를 끄면 그 허용도 없다
+    off = render(*ZADARA_SETS, "--set", "observability.prometheus.enabled=false", values=ZADARA)
+    api_off = _netpols([d for d in yaml.safe_load_all(off.stdout) if d])["arg-api"]
+    assert "arg-prometheus" not in str(api_off["spec"]["ingress"])
