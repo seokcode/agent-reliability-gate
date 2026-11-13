@@ -22,6 +22,7 @@ LABELS = [
     "dependency_conflict", "compile_error", "test_failure", "image_pull_error",
     "oom_killed", "missing_secret_or_config", "network_timeout", "permission_denied",
     "unsupported",          # 정식 라벨(#207): 버전·이미지·플랫폼·형식 자체를 버렸거나 지원 종료, 더 이상 유효로 다루지 않음
+    "build_error", "not_found", "rate_exceeded", "other",   # 추가 라벨(#202)
 ]
 
 
