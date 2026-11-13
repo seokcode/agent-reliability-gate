@@ -201,3 +201,11 @@
 - **로그인 잠금이 전원에게 걸리던 문제**: Ingress 뒤에서 API 가 클라이언트 IP 를 Traefik 파드 IP 로, Traefik 은 다시 CNI 게이트웨이로 보고 있었다. 이전 비밀번호로 `admin` 에 10번 실패하자 그 계정은 누구든 5분간 429(모든 계정 잠금은 같은 IP 축 50번). `externalTrafficPolicy=Local` + `api.trustedProxies`(uvicorn `FORWARDED_ALLOW_IPS`)로 실제 IP 기준으로 바꿨고, 외부에서 위조한 `X-Forwarded-For` 가 무시됨을 확인(클러스터 안 파드의 위조는 수용한 위험, 비-IP 값은 한 버킷으로). 공개 서비스에서 누구나 전원 잠금을 걸 수 있던 DoS 경로였다.
 - **리뷰 후 추가 수정**: NetworkPolicy 2단계 이후 번들 Prometheus 가 API `/metrics` 를 못 긁던 회귀(타깃 down)를 같은 네임스페이스 허용으로 고쳤다. CSP `connect-src` 가 다른 출처 API(try_it·로컬)를 막던 회귀를 빌드 인자 origin 자동 삽입으로 고쳤다.
 - **CSP**: 웹 nginx 에 CSP(`'self'` 만, inline·eval 없음)·X-Frame-Options·Permissions-Policy·COOP·CORP·`server_tokens off`. location 의 `add_header` 가 server 단 헤더 상속을 끊어 `/sw.js` 등에 보안 헤더가 빠지던 것도 `expires epoch` 로 바꿔 고쳤다. 실제 브라우저로 주요 화면 CSP 위반 0건, `arg web-check` PASS, ARG 자체 `pr-check` 의 `web_headers_core` 도 통과로 바뀌었다.
+
+## 2026-11-13 Zadara 전환 후 정리
+
+- 정리 전 안전장치: DB VM 에서 새 논리 덤프(테이블 21개)를 운영자 로컬로 받고, DB 데이터 볼륨 스냅샷을 한 번 더 떴다.
+- 옛 번들 DB 의 PVC·PV(`Retain`)와 노드의 hostPath 디렉터리, 전환용 임시 보관 디렉터리, 운영자 로컬의 전환 전 백업을 지웠다. **`arg-db-backup` PVC 는 지우지 않는다** — 외부 DB 를 매일 덤프하는 helm CronJob 의 현재 저장소다(전날 백업 성공 확인).
+- 정지해 둔 옛 K3s VM(10/25, 키 분실)을 종료하고 볼륨 2개를 지웠다. 내용을 확인할 수 없어 종료 전에 두 볼륨의 스냅샷을 남겼다(필요 없다고 확인되면 지워도 된다). 주의: zCompute 는 `deleteOnTermination` 표시와 다르게 루트가 지워지고 데이터 볼륨이 남았다 — 종료 후 볼륨 목록을 꼭 다시 본다.
+- 노드 루트가 다시 91%(252 MiB 남음)였다. `apt-get clean` 으로 84%(451 MiB). 이미지 정리(`crictl rmi --prune`)는 `/var/lib/rancher` 볼륨 쪽이라 루트에는 효과가 없다. 루트 확장(또는 10 GiB 루트 새 노드)이 여전히 필요하다.
+- 확인: 파드 정상, `arg web-check` PASS.
