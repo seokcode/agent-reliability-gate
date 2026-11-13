@@ -4,7 +4,7 @@ import pathlib
 
 import pytest
 
-from arg import common as ac, labels, rescore
+from arg import common as ac, labels
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 NEW = ["unsupported", "build_error", "not_found", "rate_exceeded"]
@@ -42,6 +42,7 @@ def test_no_label_is_a_substring_of_another():
 
 
 def test_new_labels_work_as_gold_and_accept_in_rescore(tmp_path):
+    rescore = pytest.importorskip("arg.rescore")   # rescore 는 #209(accept·재채점) PR 에 있다. 그 PR 이 병합되기 전에는 건너뛴다
     rows = [{"id": "c1", "category": "x", "expected_root_cause": "not_found", "evidence": "sh: foo: command not found", "accept": ["build_error"]},
             {"id": "c2", "category": "x", "expected_root_cause": "rate_exceeded", "evidence": "429 Too Many Requests"}]
     p = tmp_path / "cases.jsonl"
@@ -57,6 +58,7 @@ def test_new_labels_work_as_gold_and_accept_in_rescore(tmp_path):
 
 
 def test_accept_with_unregistered_label_is_rejected(tmp_path):
+    rescore = pytest.importorskip("arg.rescore")
     rows = [{"id": "c1", "category": "x", "expected_root_cause": "not_found", "evidence": "e", "accept": ["made_up"]}]
     p = tmp_path / "cases.jsonl"
     p.write_text(json.dumps(rows[0]) + "\n", encoding="utf-8")
