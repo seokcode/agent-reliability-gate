@@ -141,3 +141,20 @@ def test_successful_login_not_blocked_within_limit(api_rl, engine):
     # 성공 후 실패 카운트 리셋 → 다시 실패해도 바로 차단되지 않는다
     r2 = api_rl.post("/auth/login", json={"email": "admin@x.io", "password": "wrong"}, headers=LOGIN_HDR)
     assert r2.status_code == 401
+
+
+# ── 클라이언트 IP 정규화(2026-11-12): 위조된 비-IP 값이 잠금 키·감사 기록을 불리지 못한다 ───────────
+@pytest.mark.parametrize("host, expected", [
+    ("203.0.113.7", "203.0.113.7"),
+    ("2001:db8::1", "2001:db8::1"),
+    ("2001:DB8:0::1", "2001:db8::1"),             # 같은 주소의 다른 표기는 한 키로 센다
+    ("not-an-ip", "invalid"),
+    ("x" * 4096, "invalid"),
+    ("", "invalid"),
+])
+def test_client_ip_is_normalized_or_bucketed(host, expected):
+    from types import SimpleNamespace
+
+    from arg.api.auth_routes import _client_ip
+    req = SimpleNamespace(client=SimpleNamespace(host=host) if host else None)
+    assert _client_ip(req) == expected
