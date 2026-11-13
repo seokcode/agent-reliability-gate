@@ -268,7 +268,11 @@ python3 scripts/e2e.py --api http://127.0.0.1:18000   # 33/33 통과 기대(결�
 5. **helm**: `values.yaml` 이 `ingress.tlsSecretName=arg-tls`, cert-manager·Traefik 미들웨어 annotation, `insecureCookies=false`, `networkPolicy.allowAcmeHttp01=true` 를 담는다. 설치 시 `--set ingress.enabled=true --set ingress.host=<EIP>.nip.io --set api.publicOrigin=https://<EIP>.nip.io`.
    - ⚠ NetworkPolicy default-deny 아래에서는 cert-manager 검증 파드에 Traefik 이 닿지 못해 **502** 로 검증이 멈춘다. `allowAcmeHttp01` 이 kube-system → solver 8089 만 허용한다.
 
-**검증(2026-11-12)**: 인증서 `CN=<EIP>.nip.io`, 발급자 Let's Encrypt, 시스템 신뢰 저장소로 검증 통과, http→https 301, 로그인 쿠키 `__Host-arg_session`(Secure·HttpOnly·SameSite), API·관측 200, `arg web-check` 경고는 CSP 하나(웹 UI 시험 후 추가 예정). 갱신은 cert-manager 가 만료 30일 전에 자동으로 한다.
+6. **실제 클라이언트 IP**: K3s ServiceLB 기본(`externalTrafficPolicy=Cluster`)은 출발지를 CNI 게이트웨이(`10.42.0.1`)로 바꾼다. 그대로면 API 가 모든 사용자를 한 IP 로 보아, **같은 계정은 실패 10번, 모든 계정은 실패 50번이면 전원이 5분간 잠긴다**(2026-11-12 `admin` 계정에서 실제 발생). [`traefik-client-ip.yaml`](../../deploy/providers/zadara/traefik-client-ip.yaml)(`Local`) + `api.trustedProxies=10.42.0.0/16` 으로 해결. 확인: 실패 로그인의 감사 기록 IP 가 실제 공인 IP, **외부 클라이언트**가 위조한 `X-Forwarded-For` 는 무시됨(uvicorn 0.54 는 오른쪽부터 신뢰 프록시를 건너뛴다).
+   - 수용한 위험: 신뢰 대역(파드 CIDR) 안의 파드(예: 평가 Job)는 XFF 를 위조해 잠금을 우회하거나 남의 IP 를 잠글 수 있다. flannel 단일 노드에서는 Traefik 파드만 따로 좁힐 방법이 없다. API 는 IP 형식이 아닌 값을 한 버킷(`invalid`)으로 세어 키·감사 기록이 불어나지 않게 한다.
+7. **CSP 등 웹 보안 헤더**는 웹 이미지 nginx 가 보낸다(Swagger `/docs` 는 API 가 서빙하므로 영향 없음). `connect-src` 에는 빌드 인자 `VITE_ARG_API_URL` 의 origin 이 자동으로 들어간다(웹·API 가 다른 출처인 try_it·로컬도 동작). 실제 브라우저로 로그인·대시보드·비교·사용량·관측을 열어 CSP 위반 0건을 확인했다.
+
+**검증(2026-11-12)**: 인증서 `CN=<EIP>.nip.io`, 발급자 Let's Encrypt, 시스템 신뢰 저장소로 검증 통과, http→https 301, 로그인 쿠키 `__Host-arg_session`(Secure·HttpOnly·SameSite), API·관측 200, `arg web-check` **PASS**. 갱신은 cert-manager 가 만료 30일 전에 자동으로 한다.
 
 - 사람은 자체 세션 로그인(#83), CI·머신은 API 키(Bearer). 관리자 비밀번호는 `.env`(git 제외)와 `arg-admin-bootstrap` Secret 에만 둔다.
 - E2E: `python3 scripts/e2e.py --api https://<EIP>.nip.io`.
@@ -290,7 +294,6 @@ sudo -u postgres psql -d arg -c "SELECT current_database(), version();"
 
 - 단일 DB VM·단일 K3s 노드 → **비HA**. DB 는 K3s 와 분리됐지만 각 VM 장애 시 자동 복구는 없다.
 - 백업: DB VM 볼륨 스냅샷(수동) + `pg_dump` CronJob(K3s 노드 PVC). 다른 계정·장애영역의 백업 target 과 복구 rehearsal 상시화는 미구성.
-- 웹 CSP 미적용(`arg web-check` WARN). 웹 UI 를 깨지 않는 정책을 시험한 뒤 추가한다.
 - PostgreSQL TLS 는 `sslmode=require`(암호화, 서버 인증서 미검증 — 자체 서명 인증서). `verify-full` 은 차트의 CA 마운트 미지원으로 보류. 외부 Secret Manager 미연동.
 - k3s SG: 443 공개(HTTPS, 검증단 접속), 80 공개(HTTP-01 검증·301 전용). 6443/22 는 bastion 에서만.
 - 멀티아키 이미지·레지스트리 push 경로·재배포 자동화는 #37/#38/#39/#41에서 다룬다.

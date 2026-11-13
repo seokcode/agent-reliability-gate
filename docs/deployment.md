@@ -75,6 +75,38 @@ api.otlpEndpoint: http://<기존-OTLP-수집기>            # 트레이스를 �
 
 ---
 
+## 공통: HTTPS (어느 클라우드든)
+
+ARG 차트는 인증서를 **만들지 않는다**(클러스터마다 도메인·인증서 공급자가 달라서다). 대신 표준 부품 두 개가 있으면 **값 몇 줄로 자동 발급·갱신**된다.
+
+| 준비물 | 내용 |
+|---|---|
+| 도메인 | ARG 를 가리키는 호스트 이름(예: `arg.example.com`). 없으면 `<공인IP>.nip.io` 같은 와일드카드 DNS 도 된다(공유 도메인이라 발급 한도가 공유될 수 있다) |
+| cert-manager | 클러스터에 1회 설치 + Let's Encrypt `ClusterIssuer`(HTTP-01 이면 80 포트가 인터넷에 열려 있어야 함, DNS-01 이면 DNS API 토큰) |
+
+```yaml
+ingress:
+  enabled: true
+  className: <traefik|nginx|...>
+  host: arg.example.com
+  tlsSecretName: arg-tls                          # cert-manager 가 이 Secret 에 인증서를 넣는다
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+api:
+  publicOrigin: https://arg.example.com
+  insecureCookies: false                          # 기본값. Secure·__Host- 쿠키
+  trustedProxies: <Ingress 컨트롤러 파드 IP/CIDR> # 로그인 잠금이 실제 사용자 IP 로 동작하게(비우면 전원이 한 IP 로 보인다)
+networkPolicy:
+  ingressNamespace: <Ingress 컨트롤러 네임스페이스>
+  allowAcmeHttp01: true                           # HTTP-01 + NetworkPolicy 일 때 검증 파드 허용
+```
+
+- **웹 이미지는 접속 주소로 빌드한다**: `VITE_ARG_API_URL=https://<host>` 가 번들에 박힌다(http 로 두면 https 페이지가 http API 를 불러 브라우저가 막는다).
+- `trustedProxies` 는 **그 대역 안의 모든 파드가 `X-Forwarded-For` 를 위조할 수 있다**는 뜻이다. 가능하면 Ingress 컨트롤러 IP 만 준다. hostNetwork Ingress 나 앞단 클라우드 LB 가 있으면 믿을 대상은 노드 IP·LB IP 다.
+- 웹 이미지(nginx)는 CSP·X-Frame-Options·nosniff 등 보안 헤더를 기본으로 보낸다. CSP `connect-src` 에는 `VITE_ARG_API_URL` 의 origin 이 빌드 때 자동으로 들어간다. HSTS·HTTP→HTTPS 리다이렉트는 TLS 를 끝내는 Ingress 에서 건다(Traefik 예: [providers/zadara/tls/](../deploy/providers/zadara/tls/)).
+- Ingress 컨트롤러가 실제 클라이언트 IP 를 받는지 확인한다. 클라우드 LB·`externalTrafficPolicy=Cluster` 는 출발지를 바꿀 수 있다(K3s 예: [traefik-client-ip.yaml](../deploy/providers/zadara/traefik-client-ip.yaml)).
+- 실제 적용 기록과 함정: [cloud/zadara.md](cloud/zadara.md) 8절.
+
 ## 공통: 전부 번들 vs 기존 것 전환 요약
 
 | 구성요소 | 번들로 쓰기 | 기존 것에 붙이기 |

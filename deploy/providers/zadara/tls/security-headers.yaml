@@ -1,6 +1,7 @@
 # 보안 응답 헤더(K3s 내장 Traefik). ARG Ingress 에 redirect-https 와 함께 붙인다:
 #   traefik.ingress.kubernetes.io/router.middlewares: <ns>-redirect-https@kubernetescrd,<ns>-security-headers@kubernetescrd
-# CSP 는 웹 UI(Vite PWA)를 깨뜨릴 수 있어 여기서 넣지 않는다(별도 시험 후 추가).
+# CSP 는 여기서 넣지 않는다 — 웹 이미지 nginx 가 보낸다(Swagger /docs 는 CDN 을 쓰므로 Ingress 전체에 걸면 깨진다).
+# Referrer-Policy 는 이 값이 nginx 값(no-referrer)을 덮는다(응답에는 한 번만 나간다).
 # HSTS 는 includeSubDomains/preload 없이 이 호스트에만 건다(nip.io 는 공유 도메인).
 # 적용: kubectl -n arg-data apply -f deploy/providers/zadara/tls/security-headers.yaml
 apiVersion: traefik.io/v1alpha1
