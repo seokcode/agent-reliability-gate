@@ -132,8 +132,8 @@ export default function ApiKeysScreen() {
           style={{
             margin: "1rem 0",
             padding: "1rem",
-            border: "2px solid #d4a017",
-            background: "#fff8e1",
+            border: "2px solid var(--warn)",
+            background: "var(--warn-bg)",
             borderRadius: 6,
           }}
         >

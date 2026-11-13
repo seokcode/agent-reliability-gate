@@ -576,7 +576,8 @@ function Sparklines({ series, unit }: { series: PanelData['series']; unit: strin
   if (all.length === 0) return <p className="muted">데이터 없음</p>
   const max = Math.max(...all, unit === 'ratio' ? 1 : 0), min = Math.min(...all, 0)
   const span = max - min || 1
-  const colors = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed']
+  // 덱 팔레트 기반 계열색(청록·골드·빨강·초록·블루그레이). 어두운 면(#1b2943) 위에서 모두 대비 5:1 이상.
+  const colors = ['#4bacc6', '#e8a200', '#e57a76', '#3dbb82', '#93a6c2']
   const line = (pts: [number, number][]) => {
     const xs = pts.map(([t]) => t), tmin = Math.min(...xs), tmax = Math.max(...xs), trange = tmax - tmin || 1
     const coord = (t: number, v: number) => {
