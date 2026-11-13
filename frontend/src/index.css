@@ -129,7 +129,14 @@ header {
   padding: 24px 0 12px;
 }
 h1 { margin: 0 0 4px; font-size: 1.5rem; }
-h2 { margin: 28px 0 10px; font-size: 1.15rem; }
+/* 발표 덱 구성(2026-11-14 교체): 작은 금색 라벨 + 굵은 큰 제목 + 금색 밑줄. h2 는 섹션 제목에 쓰인다. */
+.eyebrow { margin: 28px 0 2px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+.eyebrow + h2 { margin-top: 2px; }
+h2 {
+  margin: 28px 0 0; padding-bottom: 10px; font-size: 1.4rem; font-weight: 800; letter-spacing: -0.01em;
+  border-bottom: 3px solid var(--accent);
+}
+h2 + * { margin-top: 14px; }
 h3 { margin: 0 0 8px; font-size: 0.95rem; color: var(--muted); font-weight: 600; }
 p { margin: 4px 0; }
 .muted { color: var(--muted); }
@@ -242,9 +249,10 @@ tbody tr:hover > * { background: color-mix(in srgb, var(--text) 4%, transparent)
 tbody tr:last-child > * { border-bottom: 0; }
 .scroll { overflow-x: auto; }
 .cases { min-width: 720px; }
-.pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; line-height: 1.5; background: var(--border); color: var(--text); border: 1px solid color-mix(in srgb, var(--text) 12%, transparent); }
-.pill.tone-good { background: var(--good-bg); color: var(--good); border-color: color-mix(in srgb, var(--good) 35%, transparent); }
-.pill.tone-bad { background: var(--bad-bg); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+/* 덱 구성(2026-11-14): pass/warn/fail/not_ready 를 덱의 채워진 색 칩으로. 안에 글자는 어두운 바탕에서도 또렷하게(on-* 토큰). */
+.pill { display: inline-block; padding: 4px 12px; border-radius: var(--radius-sm); font-size: 0.8rem; font-weight: 700; line-height: 1.5; background: var(--border-strong); color: var(--text); }
+.pill.tone-good { background: var(--good); color: #0d2b1d; }
+.pill.tone-bad { background: var(--bad); color: #3a0d0b; }
 td.tone-bad { color: var(--bad); font-weight: 600; }
 td.tone-good { color: var(--good); font-weight: 600; }
 .advisory { margin: 0; padding-left: 20px; }
@@ -278,24 +286,49 @@ ul.plain { list-style: none; padding: 0; }
 ul.plain li { padding: 6px 0; border-bottom: 1px solid var(--border); }
 [role='tab'][aria-selected='true'] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
 button { cursor: pointer; }
-.pill.tone-warn { background: var(--warn-bg); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.pill.tone-warn { background: var(--warn); color: #3a2d00; }
+/* 결정 범례(덱의 pass/warn/fail/not_ready 칩+캡션 카드, slide "DECISION"): DecisionBadge 를 칩으로 쓰고 아래에 짧은 설명을 둔다. */
+.decision-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); margin: var(--space-3) 0 var(--space-5); }
+.decision-legend .dl-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-3); }
+.decision-legend .pill { font-size: 0.85rem; padding: 6px 14px; }
+.decision-legend .dl-desc { margin: 8px 0 0; font-size: 0.82rem; color: var(--muted); }
 
 .help { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); margin: 16px 0; max-width: 760px; box-shadow: var(--shadow-sm); }
 .help h2 { margin-top: 0; font-size: 1.05rem; }
 .help code { overflow-wrap: anywhere; }
 
-/* 온보딩 흐름도(#102): CI 평가 → API 업로드 → 웹 비교·승인 → PR 게이트 */
-.onboarding .flow { margin-top: 10px; color: var(--muted); max-width: 100%; }
-.flow .flow-box { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
-.flow .flow-title { fill: var(--text); font-size: 15px; font-weight: 600; }
-.flow .flow-line { stroke: var(--muted); stroke-width: 2; }
-/* 설명: foreignObject 안 HTML — 실제 줄바꿈된다(글자수 자르기 아님) */
-.flow .flow-desc {
-  color: var(--muted); font-size: 11px; line-height: 1.35; text-align: center;
-  font-family: inherit; padding: 0 4px;
+/* 온보딩 흐름도(#102, 2026-11-14 교체): 덱의 화살표 쉐브론(slide "삽입 위치와 구성"/"대시보드가 아니라 릴리스 게이트") —
+   단계마다 채워진 색 블록이 화살표 모양으로 겹쳐 이어진다. role=img 는 그대로 쓰고 안은 aria-hidden. */
+.onboarding .chevron-flow { margin-top: 10px; max-width: 100%; }
+.chevron-flow { display: flex; flex-wrap: wrap; }
+.chevron-flow .chev {
+  --notch: 16px;
+  flex: 1 1 150px; min-width: 130px; display: flex; flex-direction: column; justify-content: center; gap: 4px;
+  padding: 14px 20px 14px 28px; margin-left: calc(-1 * var(--notch));
+  clip-path: polygon(0 0, calc(100% - var(--notch)) 0, 100% 50%, calc(100% - var(--notch)) 100%, 0 100%, var(--notch) 50%);
+  color: #0d1424; position: relative;
+}
+.chevron-flow .chev:first-child { margin-left: 0; clip-path: polygon(0 0, calc(100% - var(--notch)) 0, 100% 50%, calc(100% - var(--notch)) 100%, 0 100%); }
+.chevron-flow .chev:nth-child(5n+1) { background: var(--accent); }
+.chevron-flow .chev:nth-child(5n+2) { background: var(--link); color: #06202b; }
+.chevron-flow .chev:nth-child(5n+3) { background: var(--good); }
+.chevron-flow .chev:nth-child(5n+4) { background: var(--warn); }
+.chevron-flow .chev:nth-child(5n+5) { background: var(--bad); }
+.chevron-flow .chev .chev-title { font-weight: 800; font-size: 0.92rem; line-height: 1.25; }
+.chevron-flow .chev .chev-desc { font-size: 0.75rem; line-height: 1.3; opacity: 0.85; }
+@media (max-width: 720px) {
+  .chevron-flow { flex-direction: column; }
+  .chevron-flow .chev, .chevron-flow .chev:first-child {
+    margin-left: 0; margin-top: calc(-1 * var(--notch));
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--notch)), 50% 100%, 0 calc(100% - var(--notch)));
+    padding: 20px 16px 28px;
+  }
+  .chevron-flow .chev:first-child { margin-top: 0; }
 }
 
-.big { font-size: 1.8rem; font-weight: 700; margin: 4px 0; }
+/* 통계 카드(덱의 큰 숫자 카드): 위쪽 금색 띠 + 큰 숫자 */
+.run { position: relative; border-top: 3px solid var(--accent); }
+.big { font-size: 2.2rem; font-weight: 800; margin: 4px 0; color: var(--accent); letter-spacing: -0.01em; }
 .bar { display: inline-block; width: 160px; height: 8px; margin-left: 10px; background: var(--border); border-radius: 4px; vertical-align: middle; overflow: hidden; }
 .bar-fill { display: block; height: 100%; background: var(--muted); }
 .bar-fill.tone-good { background: var(--good); }

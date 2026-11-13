@@ -18,6 +18,23 @@ export function DecisionBadge({ d }: { d: Decision }) {
   return <span className={`pill tone-${TONE[d]}`} data-decision={d}>{DECISION_LABEL[d]}</span>
 }
 
+// 결정 범례(2026-11-14, 발표 덱 구성: slide "DECISION" — 칩 4개 + 한 줄 설명). 대시보드 맨 위에서 용어를 먼저 보여 준다.
+const DECISION_HINT: Record<Decision, string> = {
+  pass: '회귀 없음', warn: '주의 필요(차단 아님)', fail: '기준 넘는 회귀 → 차단', not_ready: '근거 부족 → 차단',
+}
+export function DecisionLegend() {
+  return (
+    <div className="decision-legend" aria-hidden="true">
+      {DECISIONS.map((d) => (
+        <div key={d} className="dl-card">
+          <DecisionBadge d={d} />
+          <p className="dl-desc">{DECISION_HINT[d]}</p>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 // 결정 사유: {rule, message, enforced, severity}. enforced=false 는 승인 전이라 아직 차단에 쓰이지 않는 규칙이다.
 export function reasonText(r: unknown): string {
   if (typeof r === 'string') return r
@@ -113,33 +130,19 @@ export function OnboardingGuide() {
   )
 }
 
-// 의존성 없는 SVG 흐름도: 네 단계를 화살표로 잇는다. 설명은 foreignObject 안 HTML 로 실제 줄바꿈한다(글자수 자르기 금지).
+// 쉐브론(화살표) 흐름도(2026-11-14, 발표 덱 구성으로 교체): 색이 채워진 화살표 블록이 겹쳐 이어진다(CSS clip-path, SVG 없이).
+// role=img 계약은 그대로 유지한다(ApiApp.test.tsx 가 /데이터 흐름/ 으로 찾는다): 바깥에 aria-label, 안쪽은 aria-hidden.
 export function FlowDiagram() {
-  const W = 760, H = 150, bw = 160, bh = 58, gap = (W - bw * FLOW_STEPS.length) / (FLOW_STEPS.length - 1)
   const label = FLOW_STEPS.map(([t]) => t).join(' → ')
   return (
-    <svg className="flow" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`데이터 흐름: ${label}`}>
-      <defs>
-        <marker id="flow-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-          <path d="M0,0 L6,3 L0,6 Z" fill="currentColor" />
-        </marker>
-      </defs>
-      {FLOW_STEPS.map(([title, desc], i) => {
-        const x = i * (bw + gap)
-        return (
-          <g key={title}>
-            <rect x={x} y={14} width={bw} height={bh} rx={10} className="flow-box" />
-            <text x={x + bw / 2} y={47} textAnchor="middle" className="flow-title">{title}</text>
-            <foreignObject x={x} y={bh + 20} width={bw} height={H - bh - 22}>
-              <div className="flow-desc">{desc}</div>
-            </foreignObject>
-            {i < FLOW_STEPS.length - 1 && (
-              <line x1={x + bw + 2} y1={43} x2={x + bw + gap - 2} y2={43} className="flow-line" markerEnd="url(#flow-arrow)" />
-            )}
-          </g>
-        )
-      })}
-    </svg>
+    <div className="chevron-flow" role="img" aria-label={`데이터 흐름: ${label}`}>
+      {FLOW_STEPS.map(([title, desc]) => (
+        <div key={title} className="chev" aria-hidden="true">
+          <span className="chev-title">{title}</span>
+          <span className="chev-desc">{desc}</span>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -482,6 +485,7 @@ export function Dashboard({ slug }: { slug: string }) {
       <p className="note">이 프로젝트의 <strong>최근 실행 {rs.length}건</strong>과 <strong>최근 release 결정 {ds.length}건</strong>(각각 최대 50·100건)을 요약합니다. 서버 지표(CPU·지연 등)는 여기서 보여 주지 않습니다.</p>
       <Err msg={runs.error || decisions.error} />
       {loading && <p className="muted">불러오는 중…</p>}
+      <DecisionLegend />
       <div className="runs" aria-label="요약">
         <div className="run">
           <h3>release 통과율</h3>
