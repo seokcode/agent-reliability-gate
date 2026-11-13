@@ -4,7 +4,7 @@
 # provider 비종속: 노드 주소·bastion·플랫폼을 환경변수로 받는다(특정 클라우드 하드코딩 없음).
 #
 # 필수 env (deploy/registryless/target.env.example 참고):
-#   ARG_NODE_HOST        K3s 노드 private IP (예: 10.241.0.172)
+#   ARG_NODE_HOST        K3s 노드 private IP (예: 10.0.0.10)
 #   ARG_NODE_USER        노드 SSH 사용자 (예: ubuntu)
 #   ARG_NODE_KEY         노드 SSH private key 경로 (예: ~/.arg/zadara/arg-k3s-operator-dkim)
 #   ARG_PLATFORM         노드 아키텍처에 맞춘 플랫폼 (linux/amd64 | linux/arm64)
@@ -37,8 +37,8 @@ if [[ -n "${ARG_BASTION:-}" ]]; then
   bhostport="${ARG_BASTION%:*}"; bport="${ARG_BASTION##*:}"
   SSH_PROXY=(-o "ProxyCommand=ssh -i ${bkey} -p ${bport} -W %h:%p ${bhostport}")
 fi
-ssh_node() { ssh -o ConnectTimeout=30 -o StrictHostKeyChecking=accept-new "${SSH_PROXY[@]}" -i "$ARG_NODE_KEY" "${ARG_NODE_USER}@${ARG_NODE_HOST}" "$@"; }
-scp_node() { scp -o ConnectTimeout=30 -o StrictHostKeyChecking=accept-new "${SSH_PROXY[@]}" -i "$ARG_NODE_KEY" "$1" "${ARG_NODE_USER}@${ARG_NODE_HOST}:$2"; }
+ssh_node() { ssh -o ConnectTimeout=30 -o StrictHostKeyChecking=accept-new ${SSH_PROXY[@]+"${SSH_PROXY[@]}"} -i "$ARG_NODE_KEY" "${ARG_NODE_USER}@${ARG_NODE_HOST}" "$@"; }
+scp_node() { scp -o ConnectTimeout=30 -o StrictHostKeyChecking=accept-new ${SSH_PROXY[@]+"${SSH_PROXY[@]}"} -i "$ARG_NODE_KEY" "$1" "${ARG_NODE_USER}@${ARG_NODE_HOST}:$2"; }
 
 echo "== 1. 노드 아키텍처 검사 (플랫폼 일치, #37) =="
 node_arch="$(ssh_node 'uname -m')"
@@ -56,11 +56,14 @@ echo "   노드 $node_arch → $ARG_PLATFORM OK"
 
 echo "== 2. 이미지 빌드 ($ARG_PLATFORM, 태그 $TAG) =="
 # 중립 이름(레지스트리 접두사 없음) → CRI 가 docker.io/library/* 로 정규화
-declare -A TARGETS=( ["arg-api"]="deploy/docker/Dockerfile:api"
-                     ["arg-eval-runner"]="deploy/docker/Dockerfile:eval"
-                     ["arg-web"]="deploy/docker/Dockerfile.web:" )
-for name in "${!TARGETS[@]}"; do
-  file="${TARGETS[$name]%:*}"; target="${TARGETS[$name]##*:}"
+# "이름:Dockerfile:target" 목록. macOS 기본 bash 3.2 에는 연관 배열(declare -A)이 없어 평범한 배열을 쓴다.
+TARGETS=( "arg-api:deploy/docker/Dockerfile:api"
+          "arg-eval-runner:deploy/docker/Dockerfile:eval"
+          "arg-web:deploy/docker/Dockerfile.web:" )
+NAMES=()
+for spec in "${TARGETS[@]}"; do
+  name="${spec%%:*}"; rest="${spec#*:}"; file="${rest%%:*}"; target="${rest#*:}"
+  NAMES+=("$name")
   args=(buildx build --platform "$ARG_PLATFORM" -f "$ROOT/$file" -t "${name}:${TAG}" --load "$ROOT")
   [[ -n "$target" ]] && args=(buildx build --platform "$ARG_PLATFORM" -f "$ROOT/$file" --target "$target" -t "${name}:${TAG}" --load "$ROOT")
   # web 은 브라우저가 호출할 API 주소를 빌드 시점에 박는다(#83/#96). 비우면 정적 데모 모드로 빌드되어
@@ -75,7 +78,7 @@ done
 
 echo "== 3. save + 전송 + import (플랫폼 명시) =="
 ssh_node "sudo mkdir -p ${STAGING} && sudo chown ${ARG_NODE_USER} ${STAGING}"
-for name in "${!TARGETS[@]}"; do
+for name in "${NAMES[@]}"; do
   echo "   save ${name}:${TAG}"
   docker save "${name}:${TAG}" | gzip > "$WORK/${name}.tar.gz"
   scp_node "$WORK/${name}.tar.gz" "${STAGING}/${name}.tar.gz"

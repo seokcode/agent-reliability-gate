@@ -13,7 +13,7 @@
 | Google OAuth refresh/access 토큰 | `scripts/token.json` | **로컬 전용** |
 | ARG dev API 토큰 (sha256 해시 + 평문) | `scripts/secrets/tokens.{json,env}` | **로컬 전용** |
 | bastion SSH 키, k3s operator SSH 키, kubeconfig | `~/.arg/zadara/` | **로컬 전용, 공유 금지** |
-| 클러스터 k8s Secret | `arg-data/arg-api-tokens`, `arg-data/arg-db`, `arg-eval/arg-eval-job-token` | 클러스터 내부 |
+| 클러스터 k8s Secret | `arg-data/arg-api-tokens`, `arg-data/arg-db-external`(외부 DB) 또는 `arg-db`(로컬 번들), `arg-eval/arg-eval-job-token` | 클러스터 내부 |
 
 - 현재 내부 인프라 시트를 약 6명이 열람하며 수동 공유입니다(secret manager 없음). 시트에는 위치·절차만 두고 값은 두지 않습니다.
 - SSH 키·kubeconfig·refresh 토큰은 개인 머신에만 두고 어떤 경로로도 전달하지 않습니다. 필요한 사람은 각자 발급받습니다.

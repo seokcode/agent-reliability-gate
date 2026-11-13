@@ -8,8 +8,16 @@ COPY frontend/ ./
 ARG VITE_ARG_API_URL=
 ENV VITE_ARG_API_URL=${VITE_ARG_API_URL}
 RUN npm run build
+# CSP connect-src 에 API origin 을 넣는다(같은 출처면 'self' 와 중복이라 무해, 비우면 'self' 만).
+# origin 은 scheme://host[:port] 만 허용한다 — 따옴표·공백·세미콜론이 끼면 빌드를 실패시킨다(헤더 주입 방지).
+COPY deploy/docker/nginx.conf /w/nginx.conf
+RUN set -eu; \
+    o=$(printf '%s' "$VITE_ARG_API_URL" | sed -nE 's#^(https?://[A-Za-z0-9.-]+(:[0-9]+)?)(/.*)?$#\1#p'); \
+    if [ -n "$VITE_ARG_API_URL" ] && [ -z "$o" ]; then echo "VITE_ARG_API_URL 이 http(s)://host[:port] 형식이 아니다" >&2; exit 1; fi; \
+    sed -i "s#__ARG_API_ORIGIN__#${o:+ $o}#" /w/nginx.conf; \
+    ! grep -q __ARG_API_ORIGIN__ /w/nginx.conf
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
-COPY deploy/docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /w/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /w/dist /usr/share/nginx/html
 EXPOSE 8080

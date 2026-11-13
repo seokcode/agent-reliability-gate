@@ -38,6 +38,12 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
         {{- end }}
+        {{- if .Values.observability.prometheus.enabled }}
+        # 번들 Prometheus(같은 네임스페이스)가 /metrics 를 scrape 한다. 없으면 default-deny 에 막혀 관측 데이터가 끊긴다
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: arg-prometheus
+        {{- end }}
       ports:
         - port: 8000
           protocol: TCP
@@ -50,26 +56,8 @@ spec:
       ports:
         - { port: 53, protocol: UDP }
         - { port: 53, protocol: TCP }
-    # ARG PostgreSQL (5432 만)
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.networkPolicy.dbNamespace }}
-          podSelector:
-            matchLabels:
-              {{- toYaml .Values.networkPolicy.dbPodLabels | nindent 14 }}
-      ports:
-        - port: 5432
-          protocol: TCP
-    {{- with .Values.networkPolicy.externalDb.cidr }}
-    # 클러스터 밖 외부 DB(networkPolicy.externalDb). 이 CIDR 하나와 지정한 포트만 연다.
-    - to:
-        - ipBlock:
-            cidr: {{ . | quote }}
-      ports:
-        - port: {{ $.Values.networkPolicy.externalDb.port }}
-          protocol: TCP
-    {{- end }}
+    # ARG PostgreSQL (5432 만): 외부 DB CIDR 또는 클러스터 안 DB 파드
+    {{- include "arg.dbEgress" . | nindent 4 }}
     {{- with .Values.networkPolicy.gateway.namespace }}
     # 클러스터 안 모델 게이트웨이(networkPolicy.gateway). 지정한 네임스페이스(+파드 라벨)의 지정 포트만 연다.
     - to:
@@ -162,25 +150,59 @@ spec:
       ports:
         - { port: 53, protocol: UDP }
         - { port: 53, protocol: TCP }
+    {{- include "arg.dbEgress" . | nindent 4 }}
+{{- end }}
+{{- if .Values.networkPolicy.allowAcmeHttp01 }}
+---
+# cert-manager HTTP-01 검증 파드(이 네임스페이스에 임시로 뜬다)는 default-deny 대상이라 Ingress 컨트롤러가 닿지 못해 502 가 난다.
+# ingressNamespace 에서 solver 포트(8089)로 들어오는 것만 허용한다. 나가는 트래픽은 열지 않는다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: arg-acme-http01-solver
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "allowAcmeHttp01 은 networkPolicy.ingressNamespace 가 필요하다" .Values.networkPolicy.ingressNamespace }}
+      ports:
+        - { port: 8089, protocol: TCP }
+{{- end }}
+{{- if .Values.bootstrapAdmin.enabled }}
+---
+# 부트스트랩 관리자 Job(post-install,post-upgrade hook)은 DNS 와 DB 로만 나간다. arg-migrate 정책은 pre-hook 이라
+# 이 Job 이 돌 때는 이미 지워져 있으므로 같은 단계(post hook, Job 보다 낮은 weight)에 별도 정책을 둔다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: arg-bootstrap-admin
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: arg-bootstrap-admin
+  policyTypes: [Egress]
+  egress:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.networkPolicy.dbNamespace }}
-          podSelector:
-            matchLabels:
-              {{- toYaml .Values.networkPolicy.dbPodLabels | nindent 14 }}
+              kubernetes.io/metadata.name: kube-system
       ports:
-        - port: 5432
-          protocol: TCP
-    {{- with .Values.networkPolicy.externalDb.cidr }}
-    # 클러스터 밖 외부 DB(networkPolicy.externalDb). 이 CIDR 하나와 지정한 포트만 연다.
-    - to:
-        - ipBlock:
-            cidr: {{ . | quote }}
-      ports:
-        - port: {{ $.Values.networkPolicy.externalDb.port }}
-          protocol: TCP
-    {{- end }}
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    {{- include "arg.dbEgress" . | nindent 4 }}
 {{- end }}
 {{- if .Values.localPostgres.enabled }}
 ---
@@ -275,25 +297,7 @@ spec:
       ports:
         - { port: 53, protocol: UDP }
         - { port: 53, protocol: TCP }
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.networkPolicy.dbNamespace }}
-          podSelector:
-            matchLabels:
-              {{- toYaml .Values.networkPolicy.dbPodLabels | nindent 14 }}
-      ports:
-        - port: 5432
-          protocol: TCP
-    {{- with .Values.networkPolicy.externalDb.cidr }}
-    # 클러스터 밖 외부 DB(networkPolicy.externalDb). 이 CIDR 하나와 지정한 포트만 연다.
-    - to:
-        - ipBlock:
-            cidr: {{ . | quote }}
-      ports:
-        - port: {{ $.Values.networkPolicy.externalDb.port }}
-          protocol: TCP
-    {{- end }}
+    {{- include "arg.dbEgress" . | nindent 4 }}
 {{- end }}
 ---
 # 평가 Job 네임스페이스: 기본 거부, API(결과 업로드)·DNS·선택 upstream 으로만 나간다. DB 로는 나가지 않는다.

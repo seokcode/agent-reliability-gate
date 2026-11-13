@@ -1,0 +1,15 @@
+# K3s 내장 Traefik 이 실제 클라이언트 IP 를 보게 한다(ServiceLB + externalTrafficPolicy=Local).
+# 기본(Cluster)에서는 진입 시 출발지가 CNI 게이트웨이(예: 10.42.0.1)로 바뀌어, ARG 로그인 잠금이 모든 사용자를 한 IP 로 센다.
+# 단일 노드라 Local 의 단점(다른 노드로 분산 안 됨)은 없다. 적용하면 Traefik 이 잠깐 재시작된다.
+# 주의: kube-system 에 이미 HelmChartConfig traefik 이 있으면 valuesContent 가 통째로 바뀐다 — 먼저 확인하고 합친다.
+# 적용: kubectl apply -f deploy/providers/zadara/traefik-client-ip.yaml
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local

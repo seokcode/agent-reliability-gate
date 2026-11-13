@@ -1,0 +1,27 @@
+# Let's Encrypt 발급자(cert-manager). Zadara 는 인증서를 발급하지 않는다(ACM 호환 API 는 가져오기만, RequestCertificate 미지원).
+# HTTP-01 검증이라 노드 SG 의 80 은 전 세계에 열려 있어야 한다(80 은 HTTPS 리다이렉트와 검증 경로만 응답).
+# 먼저 staging 으로 발급을 시험하고(발급 한도 소모 없음, 브라우저는 신뢰 안 함) 성공하면 prod 로 바꾼다.
+# 적용: kubectl apply -f deploy/providers/zadara/tls/cluster-issuers.yaml
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: { name: letsencrypt-staging-account }
+    solvers:
+      - http01:
+          ingress: { ingressClassName: traefik }
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: { name: letsencrypt-prod-account }
+    solvers:
+      - http01:
+          ingress: { ingressClassName: traefik }

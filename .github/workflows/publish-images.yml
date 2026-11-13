@@ -177,7 +177,7 @@ jobs:
           API: ${{ steps.dg.outputs.api }}
           EVAL: ${{ steps.dg.outputs.eval }}
           WEB: ${{ steps.dg.outputs.web }}
-          VALUES: ${{ vars.ARG_DEPLOY_VALUES || 'deploy/helm/arg/values-zadara.yaml' }}
+          VALUES: ${{ vars.ARG_DEPLOY_VALUES || 'deploy/providers/zadara/values.yaml' }}
           NS: ${{ vars.ARG_DEPLOY_NAMESPACE || 'arg-app' }}
         run: |
           # kubeconfig 는 러너 로컬(~/.kube/config)에 있어야 한다(GitHub Secret 에 올리지 않음).

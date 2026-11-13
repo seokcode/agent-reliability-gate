@@ -1,0 +1,63 @@
+# Zadara 단일 노드 K3s(개발·검증, 비HA) 값. 실제 주소·IP·digest 는 여기에 쓰지 않고 설치 시 --set 또는 별도 비공개 values 로 넣는다.
+#
+# 이 실험 배포의 전제:
+# - 단일 노드 K3s(비HA). DB 는 클러스터 밖에 둔다('infra owns the DB'). Zadara 에는 관리형 PostgreSQL 이 없어
+#   같은 VPC 의 DB 전용 VM(사설 IP, TLS)에 PostgreSQL 을 둔다. 절차: docs/cloud/zadara.md 6절.
+#   번들 localPostgres 는 로컬 체험(deploy/providers/local/values.yaml) 전용이다.
+# - DB 연결 문자열은 운영자가 만든 Secret arg-db-external(키 url)에 둔다. 차트가 소유하던 arg-db 와 이름을 달리해
+#   localPostgres 를 끌 때 helm 이 Secret 을 지우지 않게 한다.
+# - 이미지는 노드 containerd 에 미리 import 된 로컬 빌드. GHCR push 스코프가 없어
+#   digest 고정 대신 allowTag=true + tag 로 쓴다. 레지스트리 pull 은 하지 않는다(pullPolicy=IfNotPresent).
+localPostgres:
+  enabled: false
+image:
+  allowTag: true
+  pullPolicy: IfNotPresent
+  # 노드 containerd 에 미리 import 한 로컬 빌드(레지스트리 접두사 없음 → CRI 가 docker.io/library/* 로 정규화).
+  # 레지스트리 pull 이 전혀 발생하지 않으므로 계정명/벤더에 종속되지 않는다(멀티클라우드 중립).
+  # 멀티아키(amd64+arm64) 는 레지스트리 push 경로(CI/런북)의 책임이고, 이 레지스트리-없는 단일 노드 실험은 노드 arch 에 맞춘 단일 플랫폼을 import 한다.
+  api:  { repository: arg-api,  tag: zadara }
+  web:  { repository: arg-web,  tag: zadara }
+  eval: { repository: arg-eval-runner, tag: zadara }
+api:
+  executor: k8s
+  insecureCookies: false  # HTTPS(Let's Encrypt, 2026-11-12)라 세션 쿠키에 Secure/__Host- 를 쓴다
+  # Traefik(K3s 파드 CIDR 10.42.0.0/16)에서 온 X-Forwarded-For 만 믿는다. traefik-client-ip.yaml 과 함께 써야 실제 IP 가 들어온다.
+  trustedProxies: "10.42.0.0/16"
+  # publicOrigin 은 설치 시 --set api.publicOrigin=https://<host> 로 주입(접속 host 와 같아야 쿠키 CSRF 통과).
+  secrets:
+    databaseUrl: { name: arg-db-external, key: url }   # postgresql+psycopg://arg_app:<pw>@<DB VM 사설 IP>:5432/arg?sslmode=require
+networkPolicy:
+  enabled: true    # 2026-11-12 적용(K3s 내장 netpol 컨트롤러). 꺼 두면 flannel SNAT 때문에 모든 파드가 DB VM 에 닿는다
+  # DB 는 클러스터 밖(DB VM)이라 클러스터 안 DB 파드 규칙을 쓰지 않는다. externalDb.cidr 를 빠뜨리면 렌더가 실패한다.
+  dbPodLabels: null
+  ingressNamespace: kube-system   # K3s 내장 Traefik 이 있는 곳. 비우면 웹·API 접속이 막힌다
+  allowAcmeHttp01: true           # Let's Encrypt HTTP-01 검증 파드 허용(tls/ 참고)
+  # 설치 시 반드시 준다(실제 IP 는 여기에 쓰지 않는다. 빠뜨리면 렌더가 실패한다):
+  #   --set networkPolicy.kubeApiCidr=<K3s 노드 private IP>/32
+  #   --set networkPolicy.externalDb.cidr=<DB VM private IP>/32
+  kubeApiCidr: ""
+backup:
+  enabled: true
+  # 클러스터 밖 DB 를 K3s 노드의 PVC 로 pg_dump 한다(DB 와 다른 호스트). DB VM 데이터 볼륨 스냅샷과 함께 쓴다.
+  databaseUrlSecret: { name: arg-db-external, key: url }
+  persistence: { enabled: true, size: 5Gi, storageClass: local-path }
+# 관측(#49): Prometheus 수집 스택을 켠다(Grafana 없음 — 시각화는 웹이 흡수). ClusterIP 전용, 외부 미노출.
+observability:
+  prometheus:
+    enabled: true
+    persistence: { size: 2Gi, storageClass: local-path }
+# L7 진입점: K3s 내장 Traefik Ingress (ALB/API Gateway 불필요).
+# 웹(/)·API(/v1,/docs)가 단일 host 로 same-origin 서빙되어 CORS 가 필요 없다.
+# host 는 설치 시 주입한다(실 DNS 없으면 <EIP>.nip.io). web 이미지의 VITE_ARG_API_URL 은
+# 이 host 와 같아야 한다(빈 값=데모 모드라 API 호출 안 함).
+#   --set ingress.enabled=true --set ingress.className=traefik --set ingress.host=<EIP>.nip.io
+# 보안: HTTPS 만 서비스한다. SG 80 은 Let's Encrypt HTTP-01 검증·301 전용으로 공개, 443 공개(검증단 접속). 6443/22 는 bastion 만.
+ingress:
+  enabled: false   # 설치 시 --set ingress.enabled=true --set ingress.host=<EIP>.nip.io 로 켠다(위 참고)
+  className: traefik
+  # HTTPS: cert-manager + Let's Encrypt(HTTP-01). 먼저 tls/ 의 ClusterIssuer·Middleware 를 적용한다(docs/cloud/zadara.md 8절).
+  tlsSecretName: arg-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.middlewares: arg-data-redirect-https@kubernetescrd,arg-data-security-headers@kubernetescrd   # <릴리스 ns>-<이름>

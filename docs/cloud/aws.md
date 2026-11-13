@@ -20,11 +20,12 @@
 - ECR 또는 GHCR. ECR이면 `aws ecr get-login-password`로 로그인 후 push.
 - 멀티아키(amd64+arm64) 빌드 권장(#37). Graviton(arm64) 노드면 arm64 필수.
 
-## 5. 저장소
+## 5. 저장소 / DB
+- DB: **Amazon RDS for PostgreSQL 17** 최소 사양(`db.t4g.micro`, gp3 20 GiB, Single-AZ, 자동 백업, 삭제 보호). 클러스터 안 번들 PostgreSQL 은 쓰지 않는다. RDS 보안그룹은 노드/파드 CIDR 의 5432 만 허용.
 - EBS 루트 볼륨 크기를 넉넉히(또는 추가 EBS를 `/var/lib/rancher`에).
 
 ## 6. 배포 / 검증
-- `values-aws.yaml`을 만들어 이미지·networkPolicy·ingress를 설정.
+- [`deploy/providers/aws/values.yaml`](../../deploy/providers/aws/values.yaml)을 쓰고 이미지 digest·ingress·CIDR 은 `--set` 으로 준다. DB 는 RDS(Secret `arg-db-external`).
 - `/readyz`, `scripts/e2e.py` 20/20.
 
 ## 특이사항 / 함정

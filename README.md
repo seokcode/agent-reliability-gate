@@ -19,11 +19,11 @@ ARG는 네 영역으로 구성되는 오픈소스 제품입니다: **ARG Web**, 
 
 ## 데이터와 보안 상태
 
-PostgreSQL Service는 `arg-data` namespace의 `arg-postgres` ClusterIP이며 외부 포트는 공개하지 않습니다. `arg_app` 계정과 URL은 Kubernetes Secret `arg-data/arg-db-credentials`에 저장되고, K3s Secret encryption을 활성화했습니다. DB 접속은 ARG namespace NetworkPolicy와 Bastion 경유 Kubernetes port-forward로 제한합니다. 개발자용 로컬 URL은 `.arg/zadara/developer-db.env`에 권한 `0600`으로 저장하고, 승인된 내부 인프라 시트에도 기록합니다. 실제 비밀값은 Git과 공개 문서에 포함하지 않습니다.
+Zadara 배포의 PostgreSQL은 K3s 밖의 **DB 전용 VM**(같은 VPC 사설 IP, 공개 IP 없음)에 있습니다. Zadara에는 관리형 PostgreSQL이 없어 VM을 쓰며, 다른 클라우드는 관리형 DB를 우선합니다. 5432는 K3s 노드에서 오는 TLS(`hostssl`, `sslmode=require`) 연결만 받습니다. 앱 계정 `arg_app`의 연결 문자열은 Kubernetes Secret `arg-data/arg-db-external`에 있고, K3s Secret encryption을 활성화했습니다. 실제 비밀값은 Git과 공개 문서에 포함하지 않습니다([providers/zadara.md](docs/cloud/zadara.md) 6절).
 
 이번 baseline에는 별도 외부 Secret Manager를 연동하지 않았습니다. 런타임 자격 증명은 K3s가 암호화하는 Kubernetes Secret으로 관리하며, 고객 관리형 암호화 키나 provider key custody는 확인되지 않았습니다.
 
-Zadara native built-in `gp2` Volume Type 설정은 encryption을 활성으로 보고합니다. zCompute EC2-compatible per-volume `Encrypted` 필드는 `false`로 반환되어 서로 일치하지 않으며, provider-managed key의 custody/고객별 키 통제 여부는 확인되지 않았습니다. 이를 고객 관리형 키 암호화로 표현하지 않습니다. PostgreSQL은 단일 인스턴스이며 HA, 자동 백업, 별도 장애영역 복구와 restore rehearsal는 아직 구성·검증하지 않았습니다. PostgreSQL client TLS도 미설정이며, 현재는 비공개 VPC·ClusterIP·NetworkPolicy 경계와 개발자 port-forward를 사용합니다.
+Zadara native built-in `gp2` Volume Type 설정은 encryption을 활성으로 보고합니다. zCompute EC2-compatible per-volume `Encrypted` 필드는 `false`로 반환되어 서로 일치하지 않으며, provider-managed key의 custody/고객별 키 통제 여부는 확인되지 않았습니다. 이를 고객 관리형 키 암호화로 표현하지 않습니다. PostgreSQL은 단일 인스턴스이며 HA, 다른 장애영역 백업과 restore rehearsal는 아직 구성·검증하지 않았습니다. 백업은 DB VM 볼륨 스냅샷(수동)과 `pg_dump` CronJob(K3s 노드 PVC)입니다. client TLS는 `sslmode=require`(자체 서명, 서버 인증서 미검증)입니다.
 
 Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출이 HTTP 200을 반환했습니다. API key는 `arg-system/upstage-api-key` Kubernetes Secret에 넣었고 테스트 응답 내용은 로그에 남기지 않았습니다. 이는 Zadara에서 외부 모델 API 연결이 되는 smoke 결과이며, 아직 ARG API에 모델 adapter가 통합된 것은 아닙니다.
 

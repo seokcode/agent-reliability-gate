@@ -20,11 +20,12 @@
 - Artifact Registry 또는 GHCR. Artifact Registry면 `gcloud auth configure-docker`로 로그인.
 - 멀티아키(amd64+arm64) 빌드 권장(#37). Tau T2A(arm64) 노드면 arm64 필수.
 
-## 5. 저장소
+## 5. 저장소 / DB
+- DB: **Cloud SQL for PostgreSQL 17** 최소 사양(shared-core, 10 GiB SSD, 단일 영역, 자동 백업, 삭제 보호), 사설 IP 연결. 클러스터 안 번들 PostgreSQL 은 쓰지 않는다.
 - 부팅 디스크 크기를 넉넉히(또는 추가 영구 디스크를 `/var/lib/rancher`에).
 
 ## 6. 배포 / 검증
-- `values-gcp.yaml`을 만들어 이미지·networkPolicy·ingress를 설정.
+- [`deploy/providers/gcp/values.yaml`](../../deploy/providers/gcp/values.yaml)을 쓰고 이미지 digest·ingress·CIDR 은 `--set` 으로 준다. DB 는 Cloud SQL(Secret `arg-db-external`, 사설 IP).
 - `/readyz`, `scripts/e2e.py` 20/20.
 
 ## 특이사항 / 함정

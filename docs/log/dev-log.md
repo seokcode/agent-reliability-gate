@@ -188,6 +188,28 @@
 - #160: `MAX_COUNT` 하드 오류 제거. `WARN_COUNT`(100,000) 초과 시 경고 + 재확인(대화형 y/N, 비대화형은 `--yes`). `count` 형식 검사(양의 정수)와 unique 생성 무한 루프 방지는 유지. 가져오기(`gen import`)의 `MAX_ROWS` 는 파일 파싱 안전 한도라 그대로 둠.
 - 프론트: 케이스 표를 10건씩 이전/다음으로 이동(필터·라벨을 바꾸거나 다른 비교를 열면 첫 쪽). 무작위 표본은 하지 않기로 했다. PR 코멘트(마크다운)는 상호작용이 없어 앞 10건 + "화면에서 확인" 그대로.
 
+## 2026-11-12 Zadara 장애 복구 · DB 를 클러스터 밖 VM 으로 · 클라우드별 값 분리
+
+- **장애**: 10/31 06:22(UTC)부터 K3s 노드 루트 디스크(2.8 GiB) 100% → `DiskPressure` taint 로 ARG 파드 전부 축출·Pending, 약 12일 서비스 중단. 원인은 apt 목록·캐시, journal, snap 자동 갱신(lxd). 정리 + journald 50M + `snap refresh --hold` 로 복구(함정 4, [cloud/zadara.md](../cloud/zadara.md)).
+- **최신 이미지 배포**: `e549e30`(main) api/web/eval, 마이그레이션 변경 없음(0009).
+- **DB 분리**: Zadara 에 관리형 PostgreSQL 이 없음을 API 로 확인(활성 엔진은 K8s·Registry·LBaaS·DNS·NAT, DB 프로필 전부 비활성, PostgreSQL 이미지 없음). 같은 VPC 에 DB 전용 VM(`z2.medium`, 루트 10 GiB + 데이터 10 GiB, 사설 IP, PostgreSQL 17, `hostssl` 만)을 만들고 API 를 멈춘 채 덤프·복원(테이블 21개 행 수 일치), helm 으로 전환. 중단 약 1분. 옛 PVC·PV 는 `Retain` 으로 보관.
+- **NetworkPolicy 2단계**: 켬. 실측으로 Ingress·DB·kube-apiserver·Prometheus·백업 경로 허용, eval Job→DB 차단 확인. 리뷰에서 나온 결함 2건을 함께 고쳤다: 부트스트랩 관리자 Job 에 허용 정책이 없던 것(post-hook 전용 정책 추가), 외부 DB 인데 클러스터 안 DB 파드 규칙을 강요·렌더하던 것(`arg.dbEgress` helper, CIDR 누락 시 렌더 실패).
+- **노출 축소**: K3s 노드 SG 80/443 `0.0.0.0/0` 회수 → 운영자 `/32` 2개. 정지한 옛 K3s VM(10/25, 키 분실)의 EIP 반납.
+- **구조**: 클라우드별 값을 `deploy/providers/{local,zadara,aws,gcp}/` 로 분리(차트는 하나). 번들 PostgreSQL 은 `local` 만 켤 수 있다(시험으로 고정). `push-images.sh` macOS bash 3.2 호환.
+- 한계: DB VM·K3s 노드 모두 단일(비HA). DB VM 볼륨 스냅샷은 수동 1회. `sslmode=require`(서버 인증서 미검증). 전체 E2E 는 토큰 4종이 없어 이번에 다시 돌리지 않았다(`/readyz`·로그인·쓰기·관측·백업으로 확인).
+- **HTTPS**: Zadara 는 인증서를 발급하지 않음을 API 로 확인(ACM 호환 `RequestCertificate` 미지원). cert-manager v1.21.3 + Let's Encrypt HTTP-01 로 `<EIP>.nip.io` 인증서 발급(staging 시험 후 prod). 웹 이미지를 `https://` API 주소로 재빌드, `insecureCookies=false`(쿠키 `__Host-`·Secure), HTTP→HTTPS 301, Traefik 보안 헤더(HSTS·frameDeny·nosniff·Server 제거). default-deny 아래 검증 파드가 502 로 막히던 것을 `networkPolicy.allowAcmeHttp01` 로 해결. 공개 전 admin 비밀번호 교체·세션 폐기 후 443 공개(검증단 접속). 남은 경고: CSP.
+- **로그인 잠금이 전원에게 걸리던 문제**: Ingress 뒤에서 API 가 클라이언트 IP 를 Traefik 파드 IP 로, Traefik 은 다시 CNI 게이트웨이로 보고 있었다. 이전 비밀번호로 `admin` 에 10번 실패하자 그 계정은 누구든 5분간 429(모든 계정 잠금은 같은 IP 축 50번). `externalTrafficPolicy=Local` + `api.trustedProxies`(uvicorn `FORWARDED_ALLOW_IPS`)로 실제 IP 기준으로 바꿨고, 외부에서 위조한 `X-Forwarded-For` 가 무시됨을 확인(클러스터 안 파드의 위조는 수용한 위험, 비-IP 값은 한 버킷으로). 공개 서비스에서 누구나 전원 잠금을 걸 수 있던 DoS 경로였다.
+- **리뷰 후 추가 수정**: NetworkPolicy 2단계 이후 번들 Prometheus 가 API `/metrics` 를 못 긁던 회귀(타깃 down)를 같은 네임스페이스 허용으로 고쳤다. CSP `connect-src` 가 다른 출처 API(try_it·로컬)를 막던 회귀를 빌드 인자 origin 자동 삽입으로 고쳤다.
+- **CSP**: 웹 nginx 에 CSP(`'self'` 만, inline·eval 없음)·X-Frame-Options·Permissions-Policy·COOP·CORP·`server_tokens off`. location 의 `add_header` 가 server 단 헤더 상속을 끊어 `/sw.js` 등에 보안 헤더가 빠지던 것도 `expires epoch` 로 바꿔 고쳤다. 실제 브라우저로 주요 화면 CSP 위반 0건, `arg web-check` PASS, ARG 자체 `pr-check` 의 `web_headers_core` 도 통과로 바뀌었다.
+
+## 2026-11-13 Zadara 전환 후 정리
+
+- 정리 전 안전장치: DB VM 에서 새 논리 덤프(테이블 21개)를 운영자 로컬로 받고, DB 데이터 볼륨 스냅샷을 한 번 더 떴다.
+- 옛 번들 DB 의 PVC·PV(`Retain`)와 노드의 hostPath 디렉터리, 전환용 임시 보관 디렉터리, 운영자 로컬의 전환 전 백업을 지웠다. **`arg-db-backup` PVC 는 지우지 않는다** — 외부 DB 를 매일 덤프하는 helm CronJob 의 현재 저장소다(전날 백업 성공 확인).
+- 정지해 둔 옛 K3s VM(10/25, 키 분실)을 종료하고 볼륨 2개를 지웠다. 내용을 확인할 수 없어 종료 전에 두 볼륨의 스냅샷을 남겼다(필요 없다고 확인되면 지워도 된다). 주의: zCompute 는 `deleteOnTermination` 표시와 다르게 루트가 지워지고 데이터 볼륨이 남았다 — 종료 후 볼륨 목록을 꼭 다시 본다.
+- 노드 루트가 다시 91%(252 MiB 남음)였다. `apt-get clean` 으로 84%(451 MiB). 이미지 정리(`crictl rmi --prune`)는 `/var/lib/rancher` 볼륨 쪽이라 루트에는 효과가 없다. 루트 확장(또는 10 GiB 루트 새 노드)이 여전히 필요하다.
+- 확인: 파드 정상, `arg web-check` PASS.
+
 ## 2026-11-13 웹 콘솔 다크 테마 — 발표 덱 팔레트 (#203)
 
 - 기본 화면을 다크로 전환(OS 설정과 무관). 팔레트는 팀 최종 발표 자료(.pptx)에서 추출: 네이비 `#16233B`, 골드 `#E8A200`, 슬레이트 `#46566F`, 블루그레이 `#93A6C2`, 짙은 배경 `#151F33`, 청록 `#4BACC6`, 초록 `#2E9E6B`, 빨강 `#C0504D`. 글자용 초록·빨강은 어두운 바탕에서 대비가 모자라 밝게 조정(`#5CC795`, `#F08A86`).

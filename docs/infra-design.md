@@ -25,8 +25,8 @@
 | 대상 | 클러스터 | DB | 검증 |
 |---|---|---|---|
 | 로컬 (k3d/kind/OrbStack) | 개발자 소유 단일 노드 | localPostgres(ephemeral) | ✅ helm install → E2E 20/20 ([local.md](local.md)) |
-| Zadara zCompute | IaaS 노드 + K3s | localPostgres 또는 인프라 DB | ✅ helm install → E2E 20/20 ([cloud/zadara.md](cloud/zadara.md)) |
-| AWS / GCP | EC2/GCE+K3s 또는 EKS/GKE | 인프라 DB(RDS/CloudSQL 등) 또는 차트 | 📝 미검증 템플릿 |
+| Zadara zCompute | IaaS 노드 + K3s | DB 전용 VM(관리형 PostgreSQL 없음) | ✅ helm install → E2E 20/20 ([cloud/zadara.md](cloud/zadara.md)) |
+| AWS / GCP | EC2/GCE+K3s 또는 EKS/GKE | 관리형 DB(RDS/Cloud SQL) | 📝 미검증 템플릿 |
 
 대상별 차이(클러스터 준비, 이미지 로드, 네트워크, 레지스트리)는 [providers/](cloud/README.md)에서 다룬다.
 
@@ -40,7 +40,7 @@
 | 네트워크 | 기본 거부 + API→DB 5432, DNS, kube-apiserver(IP 지정 시), 선택 upstream 443(사설 대역 제외). Job 네임스페이스는 DB 로 나갈 수 없음 | 위 시험(렌더링). 실제 차단은 CNI 의존 — K3s(flannel) 단일 노드에서 설치 확인 |
 | 노출 | Ingress(Traefik/nginx), `/metrics` 경로는 만들지 않음 | 위 시험 |
 | 모니터링 | `/metrics` 내부 scrape, ServiceMonitor 는 CRD 가 있을 때만 | 렌더링 |
-| 값 | `values.yaml`(기본, 중립), `values-local.yaml`, `values-zadara.yaml`. 새 provider 는 `values-<provider>.yaml` 를 추가 | `helm lint`, `helm template`, 로컬 k3d + Zadara K3s 설치 |
+| 값 | `values.yaml`(기본, 중립), `deploy/providers/local/values.yaml`, `deploy/providers/zadara/values.yaml`. 새 provider 는 `deploy/providers/<provider>/values.yaml` + `README.md` 를 추가([providers](../deploy/providers/README.md)) | `helm lint`, `helm template`, 로컬 k3d + Zadara K3s 설치 |
 
 **검증 상태:** **로컬 k3d 단일 노드**와 **Zadara 단일 노드 K3s** 양쪽에서 `helm install` → migrate hook → API/Web Running → `/readyz` database:true → E2E 20/20 확인(구현됨). 관리형 K8s(EKS/GKE)·멀티 노드·HA는 미검증.
 

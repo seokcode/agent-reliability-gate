@@ -24,7 +24,7 @@
 - 루트 디스크 크기 확인, 필요 시 추가 볼륨을 `/var/lib/rancher`에.
 
 ## 6. 배포 / 검증
-- `helm install -f values-<provider>.yaml ...`
+- `helm install -f deploy/providers/<provider>/values.yaml ...`
 - `/readyz`(database:true), `scripts/e2e.py` 20/20.
 
 ## 특이사항 / 함정

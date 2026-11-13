@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -36,7 +37,13 @@ def _email_hash(email: str) -> str:
 
 
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "-"
+    """잠금·감사에 쓰는 클라이언트 IP. 신뢰 프록시 뒤에서는 uvicorn 이 X-Forwarded-For 로 채운 값이다.
+    IP 형식이 아니면(위조된 임의 문자열 등) 하나의 고정 버킷으로 센다 — 잠금 키·감사 기록이 임의로 불어나지 않게."""
+    host = request.client.host if request.client else ""
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return "invalid"
 
 
 @router.post("/login")

@@ -6,11 +6,11 @@
 # 필수 env: push-images.sh 와 동일 (ARG_NODE_HOST/USER/KEY/PLATFORM [+ ARG_BASTION*])
 #   KUBECONFIG           대상 클러스터 kubeconfig (bastion 터널 포함 설정)
 #   ARG_NAMESPACE        릴리스 네임스페이스 (예: arg-data)
-#   ARG_VALUES           helm values 파일 (예: deploy/helm/arg/values-zadara.yaml)
+#   ARG_VALUES           helm values 파일 (예: deploy/providers/zadara/values.yaml)
 # 선택 env:
 #   ARG_RELEASE          helm 릴리스 이름 (기본: arg)
 #   ARG_IMAGE_TAG        이미지 태그 (기본: git short SHA). push 와 반드시 같은 값
-#   ARG_SET              추가 --set 인자 (예: "networkPolicy.kubeApiCidr=10.241.0.172/32")
+#   ARG_SET              추가 --set 인자 (예: "networkPolicy.kubeApiCidr=<노드 private IP>/32")
 #   ARG_SKIP_PUSH=1      이미지 전달을 건너뛰고 helm 만 (이미 push 한 경우)
 #
 # 사용: KUBECONFIG=... ARG_NAMESPACE=arg-data ARG_VALUES=... ARG_NODE_HOST=... \
