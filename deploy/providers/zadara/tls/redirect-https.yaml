@@ -1,0 +1,12 @@
+# HTTP → HTTPS 영구 리다이렉트(K3s 내장 Traefik). ARG Ingress 에만 붙인다:
+#   ingress.annotations."traefik.ingress.kubernetes.io/router.middlewares" = <ns>-redirect-https@kubernetescrd
+# cert-manager 의 HTTP-01 검증 Ingress 는 별도 라우터라 리다이렉트되지 않는다. 이미 https 인 요청은 그대로 통과한다.
+# 적용: kubectl -n arg-data apply -f deploy/providers/zadara/tls/redirect-https.yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true

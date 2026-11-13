@@ -21,8 +21,11 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
      - kubeApiCidr: executor=k8s 면 API 가 Job 을 만들러 kube-apiserver 로 나가야 한다. 비면 egress 규칙이 통째로 누락돼 Job 생성이 조용히 막힌다. */}}
 {{- define "arg.validateNetworkPolicy" -}}
 {{- if .Values.networkPolicy.enabled -}}
-{{- if not .Values.networkPolicy.dbPodLabels -}}
-{{- fail "networkPolicy.dbPodLabels 가 비었다. 인프라가 만든 DB 파드의 실제 라벨을 넣어야 DB egress 가 그 파드로만 제한된다(예: --set networkPolicy.dbPodLabels.app\\.kubernetes\\.io/name=arg-postgres)." -}}
+{{- if and (not .Values.localPostgres.enabled) (not .Values.networkPolicy.externalDb.cidr) (not .Values.networkPolicy.dbPodLabels) -}}
+{{- fail "외부 DB 를 쓰는데(localPostgres.enabled=false) networkPolicy.externalDb.cidr 도 networkPolicy.dbPodLabels 도 비었다. 클러스터 밖 DB 면 --set networkPolicy.externalDb.cidr=<DB IP 또는 서브넷 CIDR>, 클러스터 안 인프라 DB 면 그 파드 라벨을 넣어라. 비우면 API·migrate·백업이 DB 로 나가지 못한다." -}}
+{{- end -}}
+{{- if and .Values.localPostgres.enabled (not .Values.networkPolicy.dbPodLabels) -}}
+{{- fail "networkPolicy.dbPodLabels 가 비었다. DB 파드의 실제 라벨을 넣어야 DB egress 가 그 파드로만 제한된다(예: --set networkPolicy.dbPodLabels.app\\.kubernetes\\.io/name=arg-postgres)." -}}
 {{- end -}}
 {{- if and (eq .Values.api.executor "k8s") (not .Values.networkPolicy.kubeApiCidr) -}}
 {{- fail "networkPolicy.kubeApiCidr 가 비었다. executor=k8s 면 API 가 평가 Job 을 만들러 kube-apiserver 로 나가야 한다. K3s 노드 private IP 를 넣어라(예: --set networkPolicy.kubeApiCidr=10.0.0.5/32). netpol 을 안 쓰는 로컬은 networkPolicy.enabled=false 로 둔다." -}}
@@ -68,4 +71,32 @@ imagePullSecrets:
   - name: {{ . }}
 {{- end }}
 {{- end }}
+{{- end -}}
+
+
+{{/* DB 로 나가는 egress 규칙(API·migrate·백업·부트스트랩 공통).
+     externalDb.cidr 가 있으면 클러스터 밖 DB(그 CIDR:port)만, 없으면 클러스터 안 DB 파드(dbNamespace + dbPodLabels)의 5432 만 연다.
+     외부 DB 를 쓰면서 클러스터 안 DB 규칙까지 남기지 않도록 둘 중 하나만 렌더한다. */}}
+{{- define "arg.dbEgress" -}}
+{{- if .Values.networkPolicy.externalDb.cidr -}}
+# 클러스터 밖 외부 DB(networkPolicy.externalDb). 이 CIDR 하나와 지정한 포트만 연다.
+- to:
+    - ipBlock:
+        cidr: {{ .Values.networkPolicy.externalDb.cidr | quote }}
+  ports:
+    - port: {{ .Values.networkPolicy.externalDb.port }}
+      protocol: TCP
+{{- else -}}
+# 클러스터 안 ARG PostgreSQL(dbNamespace 의 dbPodLabels 파드, 5432 만)
+- to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .Values.networkPolicy.dbNamespace }}
+      podSelector:
+        matchLabels:
+          {{- toYaml .Values.networkPolicy.dbPodLabels | nindent 10 }}
+  ports:
+    - port: 5432
+      protocol: TCP
+{{- end -}}
 {{- end -}}

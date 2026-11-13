@@ -154,8 +154,8 @@ def test_the_projects_own_container_and_web_files_give_the_expected_findings():
     f = lambda i: [x["file"] for x in item(res, i)["findings"]]
     assert item(res, "image_nonroot_user")["status"] == "pass"                       # base 의 USER 10001 을 api/eval 이 상속, web 은 nginx-unprivileged
     assert f("image_healthcheck") == ["deploy/docker/Dockerfile.web"] or item(res, "image_healthcheck")["status"] == "pass"
-    core = " ".join(x["excerpt"] for x in item(res, "web_headers_core")["findings"])
-    assert "Content-Security-Policy" in core and "프레임 삽입 방어" in core and "X-Content-Type-Options" not in core and "Referrer-Policy" not in core
+    # 2026-11-12: nginx.conf 에 CSP·X-Frame-Options 등을 server 단에 직접 두어 핵심 헤더 규칙이 통과한다
+    assert item(res, "web_headers_core")["status"] == "pass" and not item(res, "web_headers_core")["findings"]
     assert item(res, "web_headers_hsts")["status"] == "pass"                         # 8080 평문 — HSTS 요구 없음
     assert item(res, "image_base_digest")["status"] == "fail" and item(res, "image_base_digest")["severity"] == "info"
     assert res["decision"] in ("warn", "pass")                                       # 차단하지 않는다

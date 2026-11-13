@@ -5,7 +5,7 @@ ARG 는 같은 Helm 차트로 **로컬**과 **클라우드**에 올라가며, �
 | 시나리오 | 서버 | DB | 모니터링 | 한 줄 |
 |---|---|---|---|---|
 | **A. 로컬에 전부** | 로컬 k3d/k8s | 번들 PostgreSQL | 번들 Prometheus | 노트북에서 전부 자급자족으로 띄워 체험 |
-| **B. 클라우드에 전부** | 클라우드 k8s | 번들 PostgreSQL | 번들 Prometheus | 단일 노드 클라우드에 셀프컨테인으로 배포 |
+| **B. 클라우드** | 클라우드 k8s | **관리형 PostgreSQL**(없으면 DB 전용 VM) | 번들 Prometheus | 클라우드에서는 DB 를 클러스터 밖에 둔다 |
 | **C. 기존 인프라에 붙이기** | 로컬/클라우드 | **기존 DB** | **기존 Datadog/Grafana/Prometheus** | 이미 쓰는 저장소·관측에 ARG 를 연결 |
 
 세 경우 모두 **배포하면 관리자 계정이 자동 생성**됩니다(아이디 `admin`, 랜덤 비번). 비번 확인·첫 로그인은 [getting-started.md](getting-started.md#2-첫-로그인-부트스트랩-관리자).
@@ -30,12 +30,17 @@ api.insecureCookies: true            # HTTP 로컬 전용(운영 금지)
 - 설치 후 비번: `kubectl -n <ns> logs job/<release>-bootstrap-admin` (로컬은 `bootstrapAdmin.revealPassword=console` 권장) 또는 Secret.
 - 데이터 넣기: `python scripts/demo_seed.py` 로 실제 평가 흐름을 태워 비교·결정·검토 큐까지 채웁니다.
 
-## B. 클라우드에 전부
+## B. 클라우드
 
-같은 차트를 클라우드 단일 노드 k8s 에 올립니다. DB·관측은 번들.
+같은 차트를 클라우드 k8s 에 올립니다. **DB 는 클러스터 안에 두지 않습니다.** 번들 PostgreSQL(`localPostgres`)은 노드 하나에 데이터가 묶여 노드·디스크 장애에 같이 사라지므로 로컬 체험(A) 전용입니다.
+
+- DB: 그 클라우드의 관리형 PostgreSQL(AWS RDS, GCP Cloud SQL 등)을 최소 사양으로 만들고 Secret 에 연결 문자열을 넣습니다(절차: [external-db.md](external-db.md)). 관리형이 없는 IaaS(예: Zadara zCompute)는 같은 VPC 의 DB 전용 VM 을 씁니다([cloud/zadara.md](cloud/zadara.md) 6절).
+- 관측: 번들 Prometheus 를 쓰거나 C 처럼 기존 것에 붙입니다.
 
 ```yaml
-localPostgres.enabled: true
+localPostgres.enabled: false
+api.secrets.databaseUrl: { name: arg-db-external, key: url }   # 운영자가 만드는 Secret
+backup.databaseUrlSecret: { name: arg-db-external, key: url }
 observability.prometheus.enabled: true
 ingress.enabled: true
 ingress.host: <your-host>            # 예: arg.example.com 또는 <ip>.nip.io
@@ -70,11 +75,43 @@ api.otlpEndpoint: http://<기존-OTLP-수집기>            # 트레이스를 �
 
 ---
 
+## 공통: HTTPS (어느 클라우드든)
+
+ARG 차트는 인증서를 **만들지 않는다**(클러스터마다 도메인·인증서 공급자가 달라서다). 대신 표준 부품 두 개가 있으면 **값 몇 줄로 자동 발급·갱신**된다.
+
+| 준비물 | 내용 |
+|---|---|
+| 도메인 | ARG 를 가리키는 호스트 이름(예: `arg.example.com`). 없으면 `<공인IP>.nip.io` 같은 와일드카드 DNS 도 된다(공유 도메인이라 발급 한도가 공유될 수 있다) |
+| cert-manager | 클러스터에 1회 설치 + Let's Encrypt `ClusterIssuer`(HTTP-01 이면 80 포트가 인터넷에 열려 있어야 함, DNS-01 이면 DNS API 토큰) |
+
+```yaml
+ingress:
+  enabled: true
+  className: <traefik|nginx|...>
+  host: arg.example.com
+  tlsSecretName: arg-tls                          # cert-manager 가 이 Secret 에 인증서를 넣는다
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+api:
+  publicOrigin: https://arg.example.com
+  insecureCookies: false                          # 기본값. Secure·__Host- 쿠키
+  trustedProxies: <Ingress 컨트롤러 파드 IP/CIDR> # 로그인 잠금이 실제 사용자 IP 로 동작하게(비우면 전원이 한 IP 로 보인다)
+networkPolicy:
+  ingressNamespace: <Ingress 컨트롤러 네임스페이스>
+  allowAcmeHttp01: true                           # HTTP-01 + NetworkPolicy 일 때 검증 파드 허용
+```
+
+- **웹 이미지는 접속 주소로 빌드한다**: `VITE_ARG_API_URL=https://<host>` 가 번들에 박힌다(http 로 두면 https 페이지가 http API 를 불러 브라우저가 막는다).
+- `trustedProxies` 는 **그 대역 안의 모든 파드가 `X-Forwarded-For` 를 위조할 수 있다**는 뜻이다. 가능하면 Ingress 컨트롤러 IP 만 준다. hostNetwork Ingress 나 앞단 클라우드 LB 가 있으면 믿을 대상은 노드 IP·LB IP 다.
+- 웹 이미지(nginx)는 CSP·X-Frame-Options·nosniff 등 보안 헤더를 기본으로 보낸다. CSP `connect-src` 에는 `VITE_ARG_API_URL` 의 origin 이 빌드 때 자동으로 들어간다. HSTS·HTTP→HTTPS 리다이렉트는 TLS 를 끝내는 Ingress 에서 건다(Traefik 예: [providers/zadara/tls/](../deploy/providers/zadara/tls/)).
+- Ingress 컨트롤러가 실제 클라이언트 IP 를 받는지 확인한다. 클라우드 LB·`externalTrafficPolicy=Cluster` 는 출발지를 바꿀 수 있다(K3s 예: [traefik-client-ip.yaml](../deploy/providers/zadara/traefik-client-ip.yaml)).
+- 실제 적용 기록과 함정: [cloud/zadara.md](cloud/zadara.md) 8절.
+
 ## 공통: 전부 번들 vs 기존 것 전환 요약
 
 | 구성요소 | 번들로 쓰기 | 기존 것에 붙이기 |
 |---|---|---|
-| DB | `localPostgres.enabled=true` | `localPostgres.enabled=false` + Secret `arg-db` |
+| DB | `localPostgres.enabled=true`(로컬 전용) | `localPostgres.enabled=false` + 운영자 Secret(예: `arg-db-external`) |
 | 지표(Prometheus) | `observability.prometheus.enabled=true` | `=false` + `observability.prometheus.externalUrl=<기존>` |
 | 트레이스 | (수집기 없으면 꺼짐) | `api.otlpEndpoint=<기존 OTLP>` |
 | 관리자 | 자동 생성(아이디 `admin`) | 동일 — 또는 `bootstrapAdmin.enabled=false` 후 `arg user create-admin` |

@@ -3,7 +3,7 @@
 
 # 로컬 개발 전용 PostgreSQL. 기본 꺼짐. 운영/Zadara 는 인프라가 배포한 DB 를 쓰므로 반드시 false 로 둔다.
 # true 면 이 차트가 ephemeral PostgreSQL(Deployment+Service)과 arg-db Secret 을 만든다(원클릭 로컬 설치).
-# 'infra owns the DB' 불변식 보호: enabled=true 는 values-local.yaml 에서만 켠다.
+# 'infra owns the DB' 불변식 보호: enabled=true 는 deploy/providers/local/values.yaml 에서만 켠다.
 localPostgres:
   enabled: false
   image: { repository: postgres, tag: "17" }
@@ -12,7 +12,7 @@ localPostgres:
   password: localdev-only-change-me   # 로컬 전용 dev 비밀번호. 운영에서는 이 경로를 쓰지 않는다.
   dbSecret: { name: arg-db, key: url } # 로컬 모드에서 이 Secret 을 자동 생성한다(운영은 운영자가 공급)
   # PVC 기반 영속 스토리지. StatefulSet 의 volumeClaimTemplate 으로 쓰여 helm upgrade 를 해도 데이터가 남는다.
-  # storageClass 는 비워 두면 클러스터 기본값을 쓴다(kind/minikube 호환). Zadara 는 values-zadara 에서 local-path 지정.
+  # storageClass 는 비워 두면 클러스터 기본값을 쓴다(kind/minikube 호환). Zadara 는 deploy/providers/zadara/values.yaml 에서 local-path 지정.
   persistence:
     size: 5Gi
     storageClass: ""
@@ -36,6 +36,7 @@ api:
   corsOrigins: ""                 # Web 과 API 가 같은 호스트면 비운다
   publicOrigin: ""                # ARG_PUBLIC_ORIGIN: 세션 쿠키 CSRF Origin 검사 기준(쿠키 로그인 시 접속 host 와 같게)
   insecureCookies: false          # ⚠ 데모 전용: HTTP(비 TLS)에서 세션 쿠키를 쓰려면 true. 운영(HTTPS)은 false.
+  trustedProxies: ""              # FORWARDED_ALLOW_IPS: X-Forwarded-For 를 믿을 프록시 IP/CIDR(쉼표). Ingress 뒤면 컨트롤러 파드 CIDR. 비우면 프록시 IP 가 클라이언트로 보인다
   env: {}                         # 추가 비비밀 환경변수 {NAME: value}
   upstream:                       # 선택. 비워 두면 해당 기능은 꺼진다(/readyz 는 DB 만 본다)
     litellmBaseUrl: ""
@@ -92,6 +93,7 @@ networkPolicy:
   enabled: true
   dbNamespace: arg-data           # ARG PostgreSQL 이 있는 네임스페이스(5432 만 허용)
   dbPodLabels: { app.kubernetes.io/name: arg-postgres }   # DB 파드 라벨(인프라 manifest 와 맞춰야 한다. 확인 필요)
+  allowAcmeHttp01: false          # cert-manager HTTP-01 검증 파드로 ingressNamespace 에서 들어오는 것만 허용(인증서 자동 발급 시 true)
   ingressNamespace: ""            # ingress controller 네임스페이스(예: kube-system, ingress-nginx). 비우면 모든 네임스페이스에서 허용하지 않음
   monitoringNamespace: ""         # Prometheus 네임스페이스(/metrics scrape 허용). 비우면 scrape 불가
   kubeApiCidr: ""                 # API 가 Job 을 만들려면 kube-apiserver 로 나가야 한다. K3s 단일 노드의 private IP/32 를 넣는다(확인 필요)
@@ -107,6 +109,7 @@ ingress:
   className: ""
   host: ""
   tlsSecretName: ""
+  annotations: {}                 # 컨트롤러·인증서 연동(예: cert-manager.io/cluster-issuer, traefik 미들웨어). 값은 provider 가 정한다
   # /metrics 는 ingress 에 노출하지 않는다(경로를 만들지 않음).
 
 serviceMonitor:
@@ -126,7 +129,7 @@ observability:
     retentionSize: 1GB
     persistence:
       size: 2Gi
-      storageClass: ""            # 비우면 클러스터 기본값(kind/minikube 호환). Zadara 는 values-zadara 에서 지정.
+      storageClass: ""            # 비우면 클러스터 기본값(kind/minikube 호환). Zadara 는 deploy/providers/zadara/values.yaml 에서 지정.
     resources:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { cpu: "1", memory: 512Mi }

@@ -1,0 +1,29 @@
+# AWS 값 (📝 템플릿, 미검증). 실제 주소·digest·IP 는 여기에 쓰지 않고 설치 시 --set 또는 git 밖 values 로 넣는다.
+#
+# 전제
+# - DB 는 관리형 Amazon RDS for PostgreSQL 17 (최소 사양 예: db.t4g.micro, gp3 20 GiB, Single-AZ, 자동 백업, 삭제 보호).
+#   클러스터 안 번들 PostgreSQL(localPostgres)은 쓰지 않는다.
+# - 연결 문자열은 운영자가 Secret arg-db-external(키 url)에 넣는다:
+#     postgresql+psycopg://<user>:<pw>@<rds-endpoint>:5432/arg?sslmode=require
+#   (verify-full 은 차트가 CA 마운트를 아직 지원하지 않아 보류 — docs/external-db.md)
+# - 이미지는 ECR(또는 GHCR)의 검증된 digest 로 고정한다(allowTag 쓰지 않음).
+localPostgres:
+  enabled: false
+api:
+  executor: k8s
+  secrets:
+    databaseUrl: { name: arg-db-external, key: url }
+  # publicOrigin 은 설치 시 --set api.publicOrigin=https://<host>
+backup:
+  enabled: true
+  databaseUrlSecret: { name: arg-db-external, key: url }
+  # RDS 자동 백업이 1차 백업이다. 이 pg_dump 는 보조(다른 저장소로 내보낼 때 쓴다).
+  persistence: { enabled: true, size: 5Gi }
+networkPolicy:
+  enabled: true
+  # 설치 시 --set 으로 준다:
+  #   --set networkPolicy.kubeApiCidr=<API server CIDR>
+  #   --set networkPolicy.externalDb.cidr=<RDS 서브넷 CIDR>
+  kubeApiCidr: ""
+ingress:
+  enabled: false   # 설치 시 --set ingress.enabled=true --set ingress.className=<traefik|nginx|alb> --set ingress.host=<host>

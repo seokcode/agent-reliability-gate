@@ -2,7 +2,7 @@
 
 이미 운영 중인 PostgreSQL 을 ARG 의 DB 로 쓰는 방법입니다. **지원되는 경로입니다** — ARG 는 `ARG_DATABASE_URL` 하나로 DB 를 찾고, 차트는 `arg-db` Secret 의 `url` 키를 그 환경변수로 넘길 뿐입니다. 새 기능이 아니라 설정 문서입니다.
 
-> 검증 범위: 마이그레이션·API·백업/복구 스크립트는 **PostgreSQL 17(컨테이너)과 18** 에서 실행해 확인했습니다. 다른 버전·관리형 서비스(RDS, Cloud SQL 등)·TLS 필수 환경은 이 저장소에서 **확인하지 못했습니다**. 운영 DB 의 백업·고가용성·보존은 DB 소유자의 책임입니다(ARG 차트는 DB 를 만들지 않습니다).
+> 검증 범위: 마이그레이션·API·백업/복구 스크립트는 **PostgreSQL 17(컨테이너)과 18** 에서 실행해 확인했습니다. 클러스터 밖 **VM 의 PostgreSQL 17.11(PGDG, `sslmode=require`, `hostssl` 전용)** 에 Zadara K3s 의 API 를 붙여 `/readyz`·로그인·쓰기를 확인했습니다(2026-11-12, [cloud/zadara.md](cloud/zadara.md) 6절). 관리형 서비스(RDS, Cloud SQL 등)와 `verify-full` 은 **확인하지 못했습니다**. 운영 DB 의 백업·고가용성·보존은 DB 소유자의 책임입니다(ARG 차트는 DB 를 만들지 않습니다).
 
 ## 1. 먼저 알아 둘 것
 - 로컬 번들 DB(`localPostgres.enabled=true`)와 외부 DB 는 **동시에 쓸 수 없습니다.** 로컬 번들을 켠 채 `api.secrets.databaseUrl` 을 다른 Secret 으로 바꾸면 `helm install` 이 실패합니다(조용한 불일치 방지). 외부 DB 를 쓰려면 `localPostgres.enabled=false`(기본값)로 두세요.
@@ -35,13 +35,13 @@ arg db check       # 연결 + 스키마가 head 인지 검사. 종료 코드로 
 
 전형적 흐름: 빈 DB 를 만든 뒤 `arg db check`(→ exit 1, 미마이그레이션) → `arg db upgrade`(스키마 생성) → `arg db check`(→ exit 0). 차트의 migrate hook 과 같은 일을 로컬·수동으로 하는 경로입니다.
 
-## 3. 연결 문자열 (Secret `arg-db`, 키 `url`)
+## 3. 연결 문자열 (Secret `arg-db` 또는 운영자가 정한 이름(예: `arg-db-external`), 키 `url`)
 형식은 둘 다 받습니다. ARG 가 `postgresql://` 를 psycopg 3 드라이버 형식으로 자동 변환합니다(`arg/db/session.py`).
 ```
 postgresql://<user>:<password>@<host>:5432/<database>?sslmode=require
 postgresql+psycopg://<user>:<password>@<host>:5432/<database>?sslmode=require
 ```
-- `sslmode`: 외부 DB 는 `require` 이상을 권장합니다(`verify-full` 이면 서버 인증서를 검증할 CA 를 컨테이너에 제공해야 하는데, 이 차트는 CA 마운트를 아직 지원하지 않습니다 — **미지원**). 클러스터 내부 DB 를 NetworkPolicy 로만 보호하는 현재 Zadara 단일 노드 구성은 `sslmode=disable` 입니다.
+- `sslmode`: 외부 DB 는 `require` 이상을 권장합니다(`verify-full` 이면 서버 인증서를 검증할 CA 를 컨테이너에 제공해야 하는데, 이 차트는 CA 마운트를 아직 지원하지 않습니다 — **미지원**). 현재 Zadara 구성(클러스터 밖 DB VM)은 `sslmode=require` 입니다(자체 서명 인증서, 서버 인증서 미검증).
 - 비밀번호에 `@ : / ? #` 가 들어 있으면 URL 인코딩(퍼센트 인코딩)해야 합니다.
 
 ### Secret 만들기(값을 셸 기록에 남기지 않는 방법)

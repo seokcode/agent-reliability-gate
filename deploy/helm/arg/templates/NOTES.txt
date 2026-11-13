@@ -1,7 +1,7 @@
-ARG {{ .Chart.AppVersion }} 를 네임스페이스 {{ .Release.Namespace }} 에 설치했습니다. (지원 상태: Preview — 로컬 단일 노드에서 설치·E2E 확인, 대상 환경은 미검증)
+ARG {{ .Chart.AppVersion }} 를 네임스페이스 {{ .Release.Namespace }} 에 설치했습니다. (지원 상태: Preview — 로컬과 Zadara 단일 노드에서 확인. 대상별 값: deploy/providers/)
 
 설치 전에 운영자가 만들어 두어야 하는 것(값은 이 차트·Git 에 쓰지 않습니다):
-  1. Secret {{ .Values.api.secrets.databaseUrl.name }} (키 {{ .Values.api.secrets.databaseUrl.key }}) — ARG PostgreSQL 연결 문자열. 인프라의 arg-data/arg-db-credentials 는 다른 네임스페이스라 직접 참조할 수 없으므로 {{ .Release.Namespace }} 로 복사하는 절차가 필요합니다.
+  1. Secret {{ .Values.api.secrets.databaseUrl.name }} (키 {{ .Values.api.secrets.databaseUrl.key }}) — ARG PostgreSQL 연결 문자열{{ if .Values.localPostgres.enabled }}(localPostgres 가 자동 생성){{ else }}. 클러스터 밖 DB 의 URL 을 {{ .Release.Namespace }} 에 운영자가 만듭니다(docs/external-db.md){{ end }}.
   2. Secret {{ .Values.api.secrets.tokensFile.name }} (키 {{ .Values.api.secrets.tokensFile.key }}) — sha256 해시 토큰 표.
   3. 네임스페이스 {{ .Values.evalJob.namespace }} 와 그 안의 Secret {{ .Values.evalJob.jobTokenSecret.name }} (키 {{ .Values.evalJob.jobTokenSecret.key }}).
   4. (모델 평가 시 필수) 네임스페이스 {{ .Values.evalJob.namespace }} 안의 Secret {{ .Values.evalJob.modelKeySecret.name | default "(키 없이 실행하도록 설정됨)" }} (키 {{ .Values.evalJob.modelKeySecret.key }}) — 평가 Job 이 모델 게이트웨이(LiteLLM) 를 호출할 API 키. 이름·키는 evalJob.modelKeySecret 로 바꿀 수 있습니다. 만들지 않으면 평가 Job 의 Pod 가 CreateContainerConfigError 로 즉시 실패하고 실행(run)의 오류에 사유가 표시됩니다.
