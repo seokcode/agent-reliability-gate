@@ -26,7 +26,7 @@
 |---|---|
 | 숫자 범위·불리언·선택지·고정 길이 문자열로 서술되는 구조화 입력(CSV/SQL 결과 한 행처럼 컬럼으로 쪼개지는 것) | 코드, 컨테이너 이미지, 바이너리, 이미지·오디오 같은 **임의 형식을 새로 만들어 내는 것** |
 | 출력이 닫힌 라벨 집합이거나, 같은 입력에 같은 출력을 내는 결정적 오라클이 있는 과제 | 정답이 하나로 정해지지 않는 서술형 출력(요약, 코드 리뷰 의견, 설명) → LLM 판정/사람 검토 경로 |
-| 정답 먼저 합성: CI 실패 로그 → 원인 8종(`arg gen synth`) | 같은 입력에 매번 다른 답을 내는 오라클(외부 API·시간에 의존하는 것) |
+| 정답 먼저 합성: CI 실패 로그 → 원인 8종, v2 는 10종(`arg gen synth`) | 같은 입력에 매번 다른 답을 내는 오라클(외부 API·시간에 의존하는 것) |
 | 정답 라벨이 붙은 텍스트 가져오기(`arg gen import`, `evidence` + `label`) | 사용자 코드를 **서버에서** 실행하는 것(사용자 자기 CI 러너에서만, 위 "오라클과 자동 검증") |
 
 - "임의 입력을 코드로 다 만든다"는 것은 목표가 아니다. 11/2 회의에서 동석 님이 지적한 대로 모든 형식을 코드로 생성하는 것은 비현실적이며, 지원 범위는 위 왼쪽 칸으로 **제한**한다. 오른쪽 칸 과제는 이 평가 방식을 쓰지 않는다.
@@ -88,6 +88,24 @@ properties: ["output in ['small', 'big']"]                               # 모�
 ## 정답 먼저 합성 (`arg gen synth`)
 
 라벨을 먼저 정하고 그 라벨의 증상 줄을 심어 CI 실패 로그를 만든다. 라벨 8종(기존 `labels.json` 과 같음)을 균형 있게 배정한다.
+
+### 버전 (#207)
+
+| 버전 | 라벨 | 용도 |
+|---|---|---|
+| **v1**(기본) | 8종 | **같은 시드면 이전과 바이트 단위로 같은 케이스**를 낸다. 이미 승인된 데이터셋의 지문을 보존하려는 약속이며, 고정 지문 시험이 이를 지킨다 |
+| **v2**(`--synth-version 2`) | 10종: v1 + **`unsupported`** + `other` | 정식 라벨 `unsupported`(버전·이미지·플랫폼·형식 자체를 버렸거나 지원 종료, 더 이상 유효로 다루지 않음)와 경계 쌍 시그니처 |
+
+v2 가 추가한 경계(독립 판독기가 구분한다):
+
+| 겉모습 | 정답 |
+|---|---|
+| `401 Unauthorized`, `Bad credentials`, `personal access token is expired`, `authentication required` | `missing_secret_or_config` (자격 증명이 없음·틀림·만료) |
+| `403 Forbidden`, `Resource not accessible`, `not authorized to perform`, `insufficient scopes` | `permission_denied` (자격 증명은 인정되나 권한이 모자람) |
+| `denied: unsupported manifest media type`, `... was not found for Ubuntu 26.04`, `schema 1 support is disabled`, `discontinued Node.js Version` | `unsupported` (`denied`·`not found` 단어가 있어도) |
+| `N files would be reformatted`, `N vulnerabilities found`, `please run 'make ...'`, `Artifact not found for name` | `other` (검사 도구의 의도적 실패, 이전 단계 산출물 없음) |
+
+**한계:** `other` 의 정의(검사 도구 실패·산출물 없음)는 작성자의 가정이며 팀 확정이 필요하다(#202). `dependency_conflict` 는 "쓰고 있는" 라이브러리·도구의 버전 충돌·불일치이고, `unsupported` 는 그 버전 자체를 버린 경우다.
 
 | 층 | 모양 | 의도 |
 |---|---|---|

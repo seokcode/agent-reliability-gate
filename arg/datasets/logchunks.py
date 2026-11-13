@@ -35,6 +35,9 @@ RULES = {
     "network_timeout": r"timed out|timeout|eai_again|failed to resolve|i/o timeout|connection (?:refused|reset|timed)|could not resolve host|network is unreachable|econnreset|etimedout",
     "permission_denied": r"permission denied|eacces|forbidden|access denied|not authorized|unauthorized|denied:|operation not permitted|403",
 }
+# 정식 라벨 unsupported(#207) 후보 규칙. 폐기·지원 종료·환경이 제공하지 않는 버전·플랫폼·형식 같은 명시적 표현만 잡는다.
+RULES["unsupported"] = (r"unsupported|not supported|no longer supported|discontinued|end[- ]of[- ]life|was not found for|"
+                        r"schema 1 support is disabled|unknown manifest class|does not support")
 RULES_RE = {k: re.compile(v, re.I) for k, v in RULES.items()}
 
 

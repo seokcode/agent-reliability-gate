@@ -7,7 +7,7 @@
               각 행에 `label_status: provisional-claude`가 붙는다. 사람 라벨이 모이면 `agreement`로 일치도를 본다.
 3. `agreement`: 두 사람 이상의 라벨 파일에서 일치율과 Cohen's kappa를 계산한다.
 
-라벨 값은 8종 + `other`(8종에 해당하지 않음). `other`를 쓸지 말지는 팀 결정 사항이며,
+라벨 값은 9종(`unsupported` 포함, #207) + `other`(9종에 해당하지 않음). `other`를 쓸지 말지는 팀 결정 사항이며,
 여기서는 "결정 전까지 other로 표시된 케이스는 평가에서 제외"하는 쪽으로 구현한다.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ from pathlib import Path
 LABELS = [
     "dependency_conflict", "compile_error", "test_failure", "image_pull_error",
     "oom_killed", "missing_secret_or_config", "network_timeout", "permission_denied",
+    "unsupported",          # 정식 라벨(#207): 버전·이미지·플랫폼·형식 자체를 버렸거나 지원 종료, 더 이상 유효로 다루지 않음
 ]
 
 
