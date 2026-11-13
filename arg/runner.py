@@ -38,15 +38,9 @@ def load_prompt(name, prompts_dir=None):
     return (d / f"{name}.txt").read_text(encoding="utf-8")
 
 
-def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
-        limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None):
-    from deepeval import evaluate
-    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig
-    from deepeval.metrics import BaseMetric, GEval
-    from deepeval.models import DeepEvalBaseLLM
-    from deepeval.test_case import LLMTestCase, LLMTestCaseParams
-
-    labels = load_labels(cases_path)
+def make_exact_label_metric(labels):
+    """규칙 지표 correctness 를 만든다(모듈 수준으로 꺼내 모델 호출 없이 시험할 수 있게 한다, #209)."""
+    from deepeval.metrics import BaseMetric
 
     class ExactLabelMetric(BaseMetric):
         """규칙 지표(결정적, LLM 없음): 에이전트가 낸 라벨이 정답과 정확히 같은가."""
@@ -57,9 +51,10 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         def measure(self, test_case, *args, **kwargs) -> float:
             pred, _ = ac.parse_label(test_case.actual_output, labels)
             exp = (test_case.expected_output or "").strip()
-            self.score = 1.0 if pred == exp else 0.0
+            extra = set((getattr(test_case, "metadata", None) or {}).get("accept") or [])      # 정답이 여럿인 케이스(#209)
+            self.score = 1.0 if (pred == exp or pred in extra) else 0.0
             self.success = self.score >= self.threshold
-            self.reason = f"pred={pred!r} expected={exp!r}"
+            self.reason = f"pred={pred!r} expected={exp!r}" + (f" accept={sorted(extra)}" if extra else "")
             return self.score
 
         async def a_measure(self, test_case, *args, **kwargs) -> float:
@@ -71,6 +66,20 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         @property
         def __name__(self):
             return "correctness"
+    return ExactLabelMetric
+
+
+def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
+        limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None):
+    from deepeval import evaluate
+    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig
+    from deepeval.metrics import BaseMetric, GEval
+    from deepeval.models import DeepEvalBaseLLM
+    from deepeval.test_case import LLMTestCase, LLMTestCaseParams
+
+    labels = load_labels(cases_path)
+
+    ExactLabelMetric = make_exact_label_metric(labels)
 
     class JudgeLLM(DeepEvalBaseLLM):
         """DeepEval 판정 모델 = LiteLLM 경유 모델. DeepEval 은 판정 비용을 알려 주지 않으므로(evaluation_cost=None)
@@ -106,6 +115,9 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
             return self.model
 
     cases = load_cases(cases_path, limit)
+    bad = [(c["id"], a) for c in cases for a in (c.get("accept") or []) if a not in labels]
+    if bad:
+        raise ValueError(f"accept 의 라벨이 labels.json 에 없다(오타이거나 라벨 집합을 먼저 고칠 것): {bad[:5]}")
     tmpl = load_prompt(prompt, prompts_dir)
     priced = ac.price_registered(model)
     if guard is not None and guard.max_cost is not None and not priced:
@@ -142,7 +154,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                             model=judge_llm, threshold=0.5, async_mode=True)
     by_id = {c["id"]: c for c in cases}
     tcs = [LLMTestCase(name=f"{c['case_id']}#r{c['rep']}", input=by_id[c["case_id"]]["evidence"],
-                       actual_output=c["text"], expected_output=by_id[c["case_id"]]["expected_root_cause"]) for c in calls]
+                       actual_output=c["text"], expected_output=by_id[c["case_id"]]["expected_root_cause"],
+                       metadata={"accept": list(by_id[c["case_id"]].get("accept") or [])}) for c in calls]
     use_judge = judge not in (None, "", "none")  # --judge none: Evidence(판정) 없이 규칙 지표만(빠르고 판정 비용 0)
     res = evaluate(test_cases=tcs, metrics=[ExactLabelMetric()] + ([evidence_metric] if use_judge else []),
                    async_config=AsyncConfig(run_async=True, max_concurrent=6),

@@ -204,8 +204,16 @@ CONTENT_FIELDS = ("id", "category", "expected_root_cause", "evidence")
 def cases_digest(path):
     """케이스 파일의 '비교에 영향을 주는' 내용 필드만 해시. status·검수 메타데이터가 바뀌어도 같은 데이터셋으로 본다."""
     rows = [json.loads(l) for l in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
-    canon = json.dumps([{k: r[k] for k in CONTENT_FIELDS} for r in rows], ensure_ascii=False, sort_keys=True)
+    # accept(#209)는 정답의 정의이므로 지문에 넣되, 있는 케이스에서만 넣어 기존 데이터셋의 지문은 바뀌지 않는다.
+    canon = json.dumps([{**{k: r[k] for k in CONTENT_FIELDS}, **({"accept": sorted(r["accept"])} if r.get("accept") else {})} for r in rows],
+                       ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()[:16]
+
+
+def accepted_labels(case):
+    """정답으로 인정하는 라벨 집합(스페셜 저지, #209): expected_root_cause + 선택 필드 accept."""
+    exp = (case.get("expected_root_cause") or "").strip()
+    return {exp} | {str(x).strip() for x in (case.get("accept") or [])}
 
 
 def trace_id_for(run_id, case_id, rep, kind="agent"):
