@@ -23,8 +23,8 @@ def test_compile_error_and_build_error_are_distinct():
 
 def test_ci_labels_json_matches_taxonomy():
     got = json.loads((ROOT / "data" / "ci" / "labels.json").read_text(encoding="utf-8"))
-    assert sorted(got) == sorted(labels.ALL)
-    assert labels.validate_labels(got) == []
+    assert sorted(set(got) - set(labels.LEGACY)) == sorted(labels.ALL)     # 예전 이름(network_timeout)만 추가로 허용
+    assert labels.validate_labels([l for l in got if l not in labels.LEGACY]) == []
     assert labels.validate_labels(["compile_eror"]) == ["compile_eror"]
 
 
@@ -64,3 +64,9 @@ def test_accept_with_unregistered_label_is_rejected(tmp_path):
     raw = {"config": {"cases_file": str(p), "cases_digest": "x"}, "calls": []}
     with pytest.raises(ValueError, match="labels.json"):
         rescore.rescore(raw, p)
+
+
+def test_network_timeout_is_normalized_to_network_error():
+    assert labels.normalize("network_timeout") == "network_error"
+    assert labels.normalize("not_found") == "not_found"
+    assert "network_error" in labels.CORE and "network_timeout" not in labels.ALL

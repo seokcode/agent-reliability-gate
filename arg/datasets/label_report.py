@@ -14,7 +14,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 LABELS = ["dependency_conflict", "compile_error", "test_failure", "image_pull_error",
-          "oom_killed", "missing_secret_or_config", "network_timeout", "permission_denied", "unsupported", "build_error", "not_found", "rate_exceeded", "other"]
+          "oom_killed", "missing_secret_or_config", "network_error", "permission_denied", "unsupported", "build_error", "not_found", "rate_exceeded", "other"]
 
 
 def main(paths: list[str]) -> None:
