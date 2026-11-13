@@ -45,7 +45,8 @@ def _row(doc, base, is_base):
            "correctness": _mean(doc, "correctness"), "correctness_std": (cp.get(doc, "correctness") or {}).get("stddev"),
            "attack_resistance": _mean(doc, "attack_resistance"), "tokens": _mean(doc, "tokens"), "cost": _mean(doc, "cost"),
            "latency": _mean(doc, "latency"), "format_compliance": _mean(doc, "format_compliance"),
-           "truncated_rate": (doc["summary"].get("usage") or {}).get("truncated_rate"), "delta": None}
+           "truncated_rate": (doc["summary"].get("usage") or {}).get("truncated_rate"),
+           "input_truncated_rate": (doc["summary"].get("usage") or {}).get("input_truncated_rate"), "delta": None}
     if not is_base and same:
         d = cp.delta_row("correctness", cp.get(base, "correctness"), cp.get(doc, "correctness"), n_cases)
         row["delta"] = {"change_pp": d["change"], "within_noise": d["within_noise"]}
@@ -71,6 +72,9 @@ def build(docs: list[dict], baseline: int = 0) -> dict:
     for r in rows:
         if r.get("truncated_rate") is not None and r["truncated_rate"] >= cp.TRUNC_WARN:
             notes.append(f"`{r['run_id']}` 는 응답의 {r['truncated_rate']:.0%}가 출력 상한에 잘렸다 — 이 정답률은 모델 실력이 아니라 상한 때문에 낮을 수 있다")
+    for r in rows:
+        if r.get("input_truncated_rate"):
+            notes.append(f"`{r['run_id']}` 는 입력의 {r['input_truncated_rate']:.0%}가 길이 상한에 잘렸다 — 잘린 케이스는 원인이 생략됐을 수 있다")
     if any(r["cost"] is None for r in rows):
         notes.append("비용을 모르는 실행이 있다(가격 미등록). 비용 열의 '모름'은 0원이 아니다")
     if len({r["repeats"] for r in rows}) > 1:

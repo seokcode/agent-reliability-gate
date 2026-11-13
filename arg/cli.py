@@ -62,7 +62,7 @@ def cmd_run(a):
     try:
         raw = runner.run(a.model, a.prompt, cases, a.repeats, a.workers, a.judge, a.max_tokens, a.temperature, a.limit,
                          run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True),
-                         tags=tags or None, guard=guard if guard.active else None)
+                         tags=tags or None, guard=guard if guard.active else None, max_input_chars=a.max_input_chars)
     except BudgetExceeded as e:
         print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
         return 1
@@ -92,6 +92,9 @@ def cmd_run(a):
     tr = (doc["summary"].get("usage") or {}).get("truncated_rate")
     if tr is not None and tr >= 0.05:
         print(f"경고: 응답의 {tr:.0%}가 출력 상한(max_tokens)에 잘렸다. 정답률이 상한 때문에 낮아졌을 수 있다 — --max-tokens 를 키워 다시 돌릴 것", file=sys.stderr)
+    itr = (doc["summary"].get("usage") or {}).get("input_truncated_rate")
+    if itr:
+        print(f"경고: 입력의 {itr:.0%}가 길이 상한({a.max_input_chars}자)에 잘렸다. 잘린 케이스는 원인이 생략됐을 수 있다 — 필요하면 --max-input-chars 를 조정할 것", file=sys.stderr)
     if a.queue and not a.no_trace and pend:
         n = 0
         for c in pend:
@@ -734,6 +737,7 @@ def main(argv=None):
     r.add_argument("--cases"); r.add_argument("--prompts-dir"); r.add_argument("--judge", default="solar-pro4")
     r.add_argument("--repeats", type=int, default=3); r.add_argument("--workers", type=int, default=4)
     r.add_argument("--limit", type=int, default=0); r.add_argument("--max-tokens", type=int, default=120)
+    r.add_argument("--max-input-chars", type=int, default=ac.DEFAULT_MAX_INPUT_CHARS, help="케이스 입력(로그)의 글자 수 상한(#201). 넘으면 앞 20%%와 뒤를 남기고 중간을 생략하며 결과에 표시한다. 0 이면 끔")
     r.add_argument("--temperature", type=float, default=0.0); r.add_argument("--out")
     r.add_argument("--no-trace", "--no-langfuse", dest="no_trace", action="store_true", help="trace(관측) 확인·큐 적재 건너뜀(--no-langfuse 는 하위호환 별칭)")
     r.add_argument("--queue", action="store_true", help="사람 검토 대상을 trace 큐(human-review)에 추가")
