@@ -50,7 +50,7 @@ export default function UsageScreen({ slug }: { slug: string }) {
           <KpiCard label="호출" tone="muted" value={`${num(sum((x) => x.calls))}회`} />
           <KpiCard label="토큰" value={`${num(sum((x) => x.tokens))}${anyUnknownTokens ? '+' : ''} tok`} />
           <KpiCard label="비용" tone={anyUnknownCost ? 'warn' : 'good'}
-            value={anyUnknownCost ? `≥ $${costKnown.toFixed(2)}` : `$${costKnown.toFixed(2)}`}
+            value={anyUnknownCost ? (costKnown > 0 ? `≥ $${costKnown.toFixed(2)}` : '가격 미등록') : `$${costKnown.toFixed(2)}`}
             sub={anyUnknownCost ? '가격 미등록 모델 포함(하한)' : '전부 측정됨'} />
         </KpiGrid>
       )}
