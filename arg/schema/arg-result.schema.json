@@ -136,7 +136,13 @@
                 "measured",
                 "unknown_price"
               ]
-            }
+            },
+            "judge_cross_model": {"type": ["string", "null"], "description": "교차 판정 모델(고위험 라벨 케이스만 한 번 더 채점). 교차 판정을 켜지 않았으면 이 필드들이 없다."},
+            "judge_cross_labels": {"type": "array", "items": {"type": "string"}},
+            "judge_cross_calls": {"type": "integer", "minimum": 0},
+            "judge_cross_cost_usd": {"type": ["number", "null"]},
+            "cross_disagreements": {"type": "integer", "minimum": 0, "description": "메인·교차 판정의 성공 여부가 갈린 호출 수(사람 검토로 보냄)"},
+            "cross_status": {"type": "string", "description": "ok | skipped_no_targets | unavailable(교차 모델 호출 실패로 건너뜀)"}
           }
         },
         "repeats": {

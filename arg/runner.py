@@ -39,7 +39,8 @@ def load_prompt(name, prompts_dir=None):
 
 
 def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
-        limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None):
+        limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
+        cross_judge=None, cross_labels=None):
     from deepeval import evaluate
     from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig
     from deepeval.metrics import BaseMetric, GEval
@@ -155,10 +156,51 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     for c in calls:
         c["judge_scores"] = scores.get(f"{c['case_id']}#r{c['rep']}", {})
         c["category"] = by_id[c["case_id"]].get("category")
+
+    # 교차 판정(arg/judges.py): 고위험 라벨 케이스만 다른 모델로 같은 기준(EVIDENCE_CRITERIA)을 한 번 더 채점한다.
+    # 교차 모델의 키가 없거나 호출이 실패해도 전체 실행은 실패시키지 않고 건너뛴 사실만 기록한다(오픈소스라 제공사가 사용자마다 다르다).
+    from . import judges
+    cross_on = use_judge and not judges.is_off(cross_judge)
+    cross_labels_t = judges.parse_labels(cross_labels)
+    cross_status, cross_usage = None, None
+    if cross_on:
+        idxs = judges.cross_targets(calls, cross_labels_t)
+        if not idxs:
+            cross_status = "skipped_no_targets"
+        else:
+            cross_llm = JudgeLLM(cross_judge)
+            cross_metric = GEval(name="evidence", criteria=EVIDENCE_CRITERIA,
+                                 evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT],
+                                 model=cross_llm, threshold=0.5, async_mode=True)
+            try:
+                cres = evaluate(test_cases=[tcs[i] for i in idxs], metrics=[cross_metric],
+                                async_config=AsyncConfig(run_async=True, max_concurrent=6),
+                                display_config=DisplayConfig(show_indicator=False, print_results=False),
+                                cache_config=CacheConfig(write_cache=False, use_cache=False))
+                cscores = {tr.name: {"score": m.score, "success": m.success, "reason": m.reason, "error": m.error}
+                           for tr in cres.test_results for m in tr.metrics_data}
+                got = 0
+                for i in idxs:
+                    c = calls[i]
+                    cs = cscores.get(tcs[i].name) or {}
+                    c["judge_cross_scores"] = {"evidence": cs}
+                    ms = (c["judge_scores"].get("evidence") or {})
+                    if cs.get("score") is not None and ms.get("score") is not None:
+                        got += 1
+                        c["cross_disagree"] = bool(ms.get("success")) != bool(cs.get("success"))
+                cross_status = "ok" if got else "unavailable"
+            except Exception as e:  # 잔액 부족·키 없음·미등록 모델 등: 교차만 건너뛴다
+                cross_status = "unavailable"
+                log(f"교차 판정 {cross_judge!r} 건너뜀(전체 실행은 계속): {type(e).__name__}: {str(e)[:160]}")
+            cross_usage = cross_llm.usage
+            if cross_status == "unavailable":
+                log(f"교차 판정 {cross_judge!r}: 사용할 수 있는 점수가 없어 이번 실행에서는 교차 판정 없이 진행했다")
     return {"config": {"cases_file": str(cases_path), "cases_digest": ac.cases_digest(cases_path),
                        "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt, "prompt_digest": prompt_digest(tmpl),
                        "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,
                        "agent_price_registered": priced, "runner": "deepeval", "run_id": run_id, "ref": ref,
                        **({"tags": tags} if tags else {}),
+                       **({"cross_judge_model": cross_judge, "cross_labels": list(cross_labels_t), "cross_status": cross_status} if cross_on else {}),
                        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
-            "calls": calls, "judge_usage": judge_llm.usage}
+            "calls": calls, "judge_usage": judge_llm.usage,
+            **({"judge_cross_usage": cross_usage} if cross_usage else {})}

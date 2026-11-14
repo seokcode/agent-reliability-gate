@@ -1,0 +1,75 @@
+"""판정 모델 구성(arg/judges.py): 기본값, 제공사 추정, 경고만(막지 않음), 교차 대상, CLI 기본값, 라우터·어댑터 연결."""
+from __future__ import annotations
+
+from arg import adapter, cli, judges, router
+
+
+def test_defaults():
+    assert judges.DEFAULT_MAIN == "solar-pro4"
+    assert judges.DEFAULT_CROSS == "gpt-6-luna"
+    assert set(judges.DEFAULT_CROSS_LABELS) == {"permission_denied", "missing_secret_or_config"}
+    assert set(judges.DEFAULT_CROSS_LABELS) == set(router.HIGH_RISK)
+    r = judges.resolve()
+    assert (r["main"], r["cross"]) == ("solar-pro4", "gpt-6-luna") and r["warnings"] == []
+
+
+def test_provider_of():
+    assert judges.provider_of("solar-pro4") == "upstage"
+    assert judges.provider_of("gpt-6-luna") == "openai"
+    assert judges.provider_of("claude-haiku-5-5") == "anthropic"
+    assert judges.provider_of("openai/gpt-5-nano") == "openai"
+    assert judges.provider_of("my-local-llm") == "unknown" and judges.provider_of(None) == "unknown"
+
+
+def test_warnings_are_warn_only():
+    assert any("같다" in w for w in judges.warnings("solar-pro4", "solar-pro4"))
+    assert any("같은 제공사" in w for w in judges.warnings("solar-pro4", "solar-mini4"))
+    assert any("검증 이력 없음" in w for w in judges.warnings("solar-pro4", "my-local-llm"))
+    assert judges.warnings("solar-pro4", "none") == []
+    assert judges.warnings("none", "gpt-6-luna")  # 메인 꺼짐 경고, 예외 없음
+
+
+def test_cross_targets_and_labels():
+    calls = [{"category": "permission_denied"}, {"category": "flaky_test", "label": "missing_secret_or_config"},
+             {"category": "flaky_test", "label": "flaky_test"}]
+    assert judges.cross_targets(calls, judges.DEFAULT_CROSS_LABELS) == [0, 1]
+    assert judges.parse_labels("a, b") == ("a", "b") and judges.parse_labels("") == judges.DEFAULT_CROSS_LABELS
+
+
+def test_cli_parser_defaults(capsys):
+    import argparse
+    assert cli.main(["judges"]) == 0
+    out = capsys.readouterr().out
+    assert "solar-pro4" in out and "gpt-6-luna" in out
+    assert cli.main(["judges", "--main", "my-model", "--cross", "none"]) == 0
+    assert "검증 이력 없음" in capsys.readouterr().out
+
+
+def test_router_cross_disagree():
+    d = router.decide(has_label=True, category="flaky_test", judge_score=0.9, cross_disagree=True)
+    assert d.escalate_to_human and "disagreement" in d.reason
+    assert not router.decide(has_label=True, category="flaky_test", judge_score=0.9).escalate_to_human
+
+
+def _raw(disagree):
+    call = {"case_id": "c1", "rep": 1, "gen_name": "g", "text": "x", "latency_ms": 1, "cost_header": None,
+            "category": "flaky_test", "prompt_tokens": 1, "completion_tokens": 1, "label": "flaky_test",
+            "judge_scores": {"correctness": {"score": 1.0}, "evidence": {"score": 0.9, "success": True}},
+            "cross_disagree": disagree}
+    return {"config": {"ref": "base", "cases_file": "x", "cases_digest": "d", "dataset_id": "ci", "model": "m", "prompt": "p",
+                       "prompt_id": "p", "repeats": 1, "n_cases": 1, "judge_model": "solar-pro4", "runner": "deepeval",
+                       "max_tokens": 120, "temperature": 0.0, "agent_price_registered": False,
+                       "created_at": "2026-11-14T00:00:00Z", "run_id": "r1",
+                       "cross_judge_model": "gpt-6-luna", "cross_labels": ["permission_denied"], "cross_status": "ok"},
+            "calls": [call], "judge_usage": {"calls": 1, "cost": 0.0, "cost_known": True},
+            "judge_cross_usage": {"calls": 1, "cost": 0.001, "cost_known": True}}
+
+
+def test_adapter_cross_fields_and_pending():
+    doc = adapter.convert(_raw(True), "base", "r1")
+    ev = doc["run"]["evaluator"]
+    assert ev["judge_cross_model"] == "gpt-6-luna" and ev["judge_cross_calls"] == 1 and ev["cross_disagreements"] == 1
+    assert ev["cross_status"] == "ok"
+    assert doc["cases"][0]["human_review"]["status"] == "pending"
+    doc2 = adapter.convert(_raw(False), "base", "r1")
+    assert "human_review" not in doc2["cases"][0]
