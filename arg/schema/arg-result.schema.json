@@ -414,6 +414,10 @@
         "usage": {
           "$ref": "#/$defs/usage"
         },
+        "category": {
+          "type": "string",
+          "description": "정답 라벨(범주). 라벨별 평균과 소표본 라벨 판단(정책 small_drop)에 쓴다. 없을 수 있다."
+        },
         "prediction": {
           "type": [
             "string",

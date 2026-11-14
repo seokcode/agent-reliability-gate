@@ -73,7 +73,9 @@ def cases_diff(b, h):
     def agg(doc):
         out = {}
         for c in doc["cases"]:
-            d = out.setdefault(c["case_id"], {"scores": [], "labels": [], "trace": None, "human": None})
+            d = out.setdefault(c["case_id"], {"scores": [], "labels": [], "trace": None, "human": None, "category": None})
+            if d["category"] is None and c.get("category"):
+                d["category"] = c["category"]
             m = next((m for m in c["metrics"] if m["name"] == "correctness"), None)
             if m and m["value"] is not None:
                 d["scores"].append(m["value"])
@@ -92,7 +94,7 @@ def cases_diff(b, h):
         rate = lambda d: (sum(d["scores"]) / len(d["scores"])) if d and d["scores"] else None
         top = lambda d: min(set(d["labels"]), key=lambda l: (-d["labels"].count(l), l)) if d and d["labels"] else None
         rb, rh = rate(x), rate(y)
-        rows.append({"case_id": cid, "base_correct_rate": rb, "head_correct_rate": rh,
+        rows.append({"case_id": cid, "category": (y or x or {}).get("category"), "base_correct_rate": rb, "head_correct_rate": rh,
                      "base_label": top(x), "head_label": top(y),
                      "changed": (rb is not None and rh is not None and abs(rh - rb) > 1e-9),
                      "direction": None if rb is None or rh is None or abs(rh - rb) < 1e-9 else ("worse" if rh < rb else "better"),

@@ -35,3 +35,16 @@ rules:
     min_value: 0.20
     severity: warn
     optional: true
+# 작은 하락 처리(arg/smalldrop.py, 2026-11-14 퇴행 주입 테스트 근거): 확실한 하락만 fail, 우연일 수 있는 작은 하락은 warn(사람이 확인).
+# - correctness: 케이스 단위 짝지은 부트스트랩 신뢰구간 상한 < 0 이면 fail 유지. 0 을 포함하면 warn. 하락 always_fail_drop_pp 이상이면 무조건 fail.
+# - correctness_macro: 케이스가 min_label_cases 건 미만인 라벨은 단독 fail 근거로 쓰지 않는다(충분한 라벨만으로 한도를 넘어야 fail).
+# - 케이스별 자료가 없거나 요약과 안 맞으면 기존 규칙(fail)을 그대로 쓴다. 이 값들은 승인 전 기본값이며 같은 데이터로 맞춘 것이라 보정·승인이 필요하다.
+small_drop:
+  enabled: true
+  metrics: [correctness, correctness_macro]
+  confidence: 0.95
+  resamples: 2000
+  seed: 11
+  min_cases: 30
+  min_label_cases: 10
+  always_fail_drop_pp: 10.0
