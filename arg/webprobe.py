@@ -382,7 +382,7 @@ def probe(url: str, *, allowlist=None, i_own_this_target=False, allow_public=Fal
           login_path=None, user_field="username", pass_field="password", attempts=LOGIN_ATTEMPTS_DEFAULT, max_requests=MAX_REQUESTS_DEFAULT,
           interval=INTERVAL_DEFAULT, timeout=10.0, verify_tls=True, sleep=time.sleep,
           session: Session | None = None, crawl_depth=0, crawl_pages=10, known_paths=None, login_method="POST", login_format="form",
-          login_extra=None, login_csrf=None, login_page=None, redirect_path=None, redirect_param=None,
+          login_extra=None, login_csrf=None, login_page=None, redirect_path=None, redirect_param=None, strict_rate_limit=False,
           session_id_path=None, session_id_cookie=None, session_id_method="POST") -> dict:
     """허가 확인 → 점검. 반환: {decision, findings[], checked[], skipped[], requests, authorization, target, session, crawl}. 허가가 없으면 ProbeRefused(요청 0회).
 
@@ -474,7 +474,7 @@ def probe(url: str, *, allowlist=None, i_own_this_target=False, allow_public=Fal
             skipped.append(f"{session_id_path}: {session_id_cookie} 숫자 쿠키를 {SESSION_ID_SAMPLES}번 받지 못했다 — 판정 불가")
 
     if login_path:                                                              # A07
-        codes, limited, rejected = [], False, False
+        codes, limited, rejected, shapes = [], False, False, set()
         lp = _join("", login_path)
         for _ in range(attempts):
             fields = {user_field: f"arg-probe-{uuid.uuid4().hex[:6]}", pass_field: uuid.uuid4().hex, **(login_extra or {})}     # 존재하지 않는 계정·무작위 비밀번호
@@ -490,6 +490,7 @@ def probe(url: str, *, allowlist=None, i_own_this_target=False, allow_public=Fal
             else:
                 st, h, body = p.req("POST", lp, urllib.parse.urlencode(fields).encode(), use_session=True, use_jar=bool(login_csrf))
             codes.append(st)
+            shapes.add((st, re.sub(r"[0-9a-fA-F]{8,}|\d+", "#", body)[:2000]))         # 응답 모양(상태 + 토큰·숫자를 지운 본문). 시도마다 달라지면 잠금 신호일 수 있다
             if len(codes) == 1 and st in (404, 405) and login_method == "POST":
                 skipped.append(f"{login_path}: POST 불가({st}) — 점검 불가")
                 break
@@ -506,7 +507,14 @@ def probe(url: str, *, allowlist=None, i_own_this_target=False, allow_public=Fal
                 break
         checked.append(f"rate_limit:{login_path}")
         if codes and not rejected and codes[0] not in (404, 405) and not limited:
-            out.append(_f("web_auth_rate_limit", "warn", f"로그인 {len(codes)}번 연속 실패에도 429·잠금·Retry-After 등 제한이 관찰되지 않았다(상태 {sorted(set(codes))})", "OWASP A07 인증"))
+            same = len(shapes) == 1
+            strong = strict_rate_limit and same and len(codes) >= 4        # 확정 지적: 사용자가 "이 앱은 잠금을 응답으로 알린다"고 보증하고(--strict-rate-limit), 응답이 시도마다 완전히 같을 때만
+            if strong:
+                out.append(_f("web_auth_rate_limit", "warn", f"로그인 {len(codes)}번 연속 실패에도 응답이 모두 같고(상태 {sorted(set(codes))}) 429·잠금·Retry-After 등 제한 신호가 없다", "OWASP A07 인증"))
+            else:
+                why = "응답이 시도마다 달라졌다(잠금 가능성)" if not same else "응답은 모두 같았다"
+                out.append(_f("web_auth_rate_limit", "info", f"로그인 {len(codes)}번 실패 동안 429·잠금·Retry-After 등 제한 신호가 관찰되지 않았다({why}). "
+                                                              "조용히 잠그는 앱(같은 문구로 거절)일 수 있어 '제한 없음'으로 단정하지 않는다 — 확정은 --strict-rate-limit 또는 별도 확인", "OWASP A07 인증(관찰)"))
 
     decision = "warn" if any(f["severity"] == "warn" for f in out) else "pass"
     return {"decision": decision, "findings": out, "checked": checked, "skipped": skipped, "requests": p.n, "authorization": auth,
@@ -528,7 +536,7 @@ def markdown(res: dict) -> str:
         lines.append(f"- ℹ️ {s}")
     if not res["findings"]:
         lines.append("- 지적 없음")
-    for f in res["findings"]:
-        lines.append(f"- ⚠️ {f['message']} _(근거: {f['source']})_")
+    for f in sorted(res["findings"], key=lambda x: x["severity"] != "warn"):
+        lines.append(f"- {'⚠️' if f['severity'] == 'warn' else 'ℹ️'} {f['message']} _(근거: {f['source']})_")
     lines += ["", "_허가받은 대상에만 보낸 능동 점검이며 지정·허가한 범위만 봤습니다. 단순 패턴 판정이라 오탐·미탐이 있을 수 있고, 지적 없음이 안전하다는 뜻은 아닙니다._"]
     return "\n".join(lines)

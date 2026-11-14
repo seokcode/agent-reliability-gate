@@ -291,3 +291,40 @@ def test_csp_with_user_content_host_is_flagged():
 def test_crawl_does_not_follow_state_changing_links():
     links = wr.same_origin_links("<a href='/logout.php'>x</a><a href='/items/delete?id=1'>d</a><a href='/about'>a</a>", "/")
     assert links == ["/about"]
+
+
+# ---- 로그인 시도 제한: 조용한 잠금 앱 오탐 방지 --------------------------------------------------
+def _silent_lock_app():
+    state = {"n": 0}
+    def route(m, p, h, b):
+        state["n"] += 1
+        return 401, {}, '{"message":"Invalid username or password"}'        # 5번 뒤 서버가 몰래 잠가도 같은 문구(Grafana 방식)
+    return route
+
+
+def test_silent_lock_app_is_not_asserted_as_missing_rate_limit():
+    with Srv(_silent_lock_app()) as app:
+        res = _probe(app, login_path="/login", login_format="json", user_field="user", attempts=6)
+    f = [x for x in res["findings"] if x["rule"] == "web_auth_rate_limit"]
+    assert len(f) == 1 and f[0]["severity"] == "info" and "단정하지 않는다" in f[0]["message"]
+    assert res["decision"] == "pass"                                            # 경고(warn)가 없으므로 판정에 영향을 주지 않는다
+
+
+def test_strict_flag_confirms_only_when_responses_identical_and_enough_attempts():
+    with Srv(_silent_lock_app()) as app:
+        res = _probe(app, login_path="/login", attempts=6, strict_rate_limit=True)
+    assert [x["severity"] for x in res["findings"] if x["rule"] == "web_auth_rate_limit"] == ["warn"]
+    with Srv(_silent_lock_app()) as app:                                        # 시도 3번은 근거가 약해 strict 여도 info
+        res = _probe(app, login_path="/login", attempts=3, strict_rate_limit=True)
+    assert [x["severity"] for x in res["findings"] if x["rule"] == "web_auth_rate_limit"] == ["info"]
+
+
+def test_changing_responses_never_confirm_even_with_strict():
+    cnt = {"n": 0}
+    def route(m, p, h, b):
+        cnt["n"] += 1
+        return (401, {}, "invalid") if cnt["n"] <= 3 else (401, {}, "invalid, please wait")
+    with Srv(route) as app:
+        res = _probe(app, login_path="/login", attempts=6, strict_rate_limit=True)
+    f = [x for x in res["findings"] if x["rule"] == "web_auth_rate_limit"]
+    assert f[0]["severity"] == "info" and "달라졌다" in f[0]["message"]

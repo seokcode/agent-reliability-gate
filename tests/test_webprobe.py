@@ -12,7 +12,7 @@ from arg.gen import weblab as wl
 def _kw(spec):
     a = spec.probe_args()
     return dict(protected_paths=a["protected_paths"], reflect_path=a["reflect_path"], reflect_param=a["reflect_param"], login_path=a["login_path"],
-                crawl_depth=a["crawl_depth"], crawl_pages=a["crawl_pages"], known_paths=a["known_paths"], max_requests=a["max_requests"],
+                strict_rate_limit=a["strict_rate_limit"], crawl_depth=a["crawl_depth"], crawl_pages=a["crawl_pages"], known_paths=a["known_paths"], max_requests=a["max_requests"],
                 interval=0, i_own_this_target=True)
 
 

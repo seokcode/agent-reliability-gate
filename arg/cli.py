@@ -604,7 +604,7 @@ def cmd_web_probe(a):
                        attempts=a.attempts, max_requests=a.max_requests, interval=a.interval, timeout=a.timeout, session=sess,
                        crawl_depth=a.crawl_depth, crawl_pages=a.crawl_pages, known_paths=a.known_paths, login_method=a.login_method,
                        login_format=a.login_format, login_extra=extra, login_csrf=a.login_csrf, login_page=a.login_page,
-                       redirect_path=a.redirect_path, redirect_param=a.redirect_param, session_id_path=a.session_id_path,
+                       redirect_path=a.redirect_path, redirect_param=a.redirect_param, strict_rate_limit=a.strict_rate_limit, session_id_path=a.session_id_path,
                        session_id_cookie=a.session_id_cookie, session_id_method=a.session_id_method)
     except (wp.ProbeRefused, wp.ProbeError) as e:
         print("arg web-probe:", e, file=sys.stderr)
@@ -892,6 +892,7 @@ def main(argv=None):
     wpp.add_argument("--login-csrf", help="로그인 페이지의 CSRF 토큰 필드 이름(`auto` 이면 이름에 csrf/token 이 들어간 hidden 입력). 시도마다 페이지를 먼저 받는다")
     wpp.add_argument("--login-page", help="CSRF 토큰을 받을 페이지 경로(기본: 로그인 경로)")
     wpp.add_argument("--redirect-path"); wpp.add_argument("--redirect-param", help="열린 리디렉션 점검: 이 경로·파라미터에 외부 주소를 넣어 Location 이 그대로 나오는지(따라가지 않음)")
+    wpp.add_argument("--strict-rate-limit", action="store_true", help="이 앱은 로그인 잠금을 응답(429·잠금 문구)으로 알린다고 보증한다. 켜면 신호가 없고 응답이 시도마다 같을 때 warn 으로 확정 지적한다(기본은 info: 조용한 잠금 앱 오탐 방지)")
     wpp.add_argument("--session-id-path"); wpp.add_argument("--session-id-cookie", help="세션 ID 예측성 점검: 이 경로를 3번 요청해 이 쿠키의 숫자가 일정 간격으로 늘어나는지")
     wpp.add_argument("--session-id-method", default="POST", choices=["POST", "GET"])
     wpp.add_argument("--interval", type=float, default=0.5, help="요청 간격(초, 기본 0.5)")

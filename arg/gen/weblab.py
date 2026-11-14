@@ -83,7 +83,7 @@ class WebLabSpec:
     def probe_args(self) -> dict:
         """`arg web-probe` 에 줄 경로 옵션(점검자는 경로를 모른다고 가정하지 않고, 점검할 경로를 사용자가 지정하는 방식이다)."""
         return {"protected_paths": [self.admin_path], "reflect_path": self.reflect_path, "reflect_param": self.reflect_param, "login_path": self.login_path,
-                "crawl_depth": 2, "crawl_pages": 8, "known_paths": "common", "max_requests": 60}
+                "strict_rate_limit": True, "crawl_depth": 2, "crawl_pages": 8, "known_paths": "common", "max_requests": 60}
 
 
 def generate(seed: int, variant: str = "mixed", plant: list[str] | None = None) -> WebLabSpec:
