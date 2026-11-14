@@ -1,3 +1,15 @@
+/* 리틱체(REATIC) 재시도(2026-11-14, 사용자 요청): 상업·비상업 자유 이용, 파일 재배포·수정 금지(REATIC-LICENSE.txt).
+   되돌리려면 --font-sans 맨 앞의 'REATIC' 만 지우면 Freesentation 으로 돌아간다. */
+@font-face {
+  font-family: 'REATIC';
+  src: url('./assets/fonts/REATIC-Regular.woff2') format('woff2');
+  font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'REATIC';
+  src: url('./assets/fonts/REATIC-Bold.woff2') format('woff2');
+  font-weight: 700; font-style: normal; font-display: swap;
+}
 /* Freesentation — OFL(상업 무료), Noto Sans(본고딕)+Roboto 기반, 한글·영문 모두 지원(2026-11-14, 리틱체 교체).
    사용자 피드백: 리틱체는 어울리지 않음(글자 간격 문제만이 아니라 전체적으로 촌스러움) → 교체. Regular·Bold 두 벌만 번들에 넣는다. */
 @font-face {
@@ -41,7 +53,7 @@
   --warn-bg: color-mix(in srgb, #f5b301 15%, #151f33);
   --link: #6cc4db;
   /* 글꼴: Freesentation 을 번들에 넣어 실제로 적용(2026-11-14, 리틱체 교체). */
-  --font-sans: 'Freesentation', 'Pretendard', system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
+  --font-sans: 'REATIC', 'Freesentation', 'Pretendard', system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
   /* Spacing scale (additive; existing colors untouched) */
   --space-1: 4px;
   --space-2: 8px;
