@@ -513,3 +513,7 @@ body { font-size: 13px; letter-spacing: 0.02em; }
 .kpi-sub, .page-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flow-desc { white-space: nowrap; }
 .sidebar-brand-text .muted { white-space: nowrap; font-size: 0.66rem; }
+.login-grid { max-width: 1200px; grid-template-columns: 1.5fr 0.8fr; }
+.flow-steps { gap: 20px; }
+.flow-step { padding: 12px 10px; }
+.flow-desc { white-space: normal; }
