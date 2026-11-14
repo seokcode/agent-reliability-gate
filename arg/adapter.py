@@ -43,6 +43,18 @@ def _truncated(c: dict, cfg: dict) -> bool:
     return c.get("finish_reason") is None and bool(cap) and c.get("completion_tokens", 0) >= cap
 
 
+def _cross_fields(cfg, calls, cu):
+    """교차 판정 요약(optional). 교차 판정을 안 했거나 켜지 않은 예전 raw 에는 필드를 넣지 않는다."""
+    if not cfg.get("cross_judge_model"):
+        return {}
+    cu = cu or {}
+    return {"judge_cross_model": cfg["cross_judge_model"], "judge_cross_labels": list(cfg.get("cross_labels") or []),
+            "judge_cross_calls": cu.get("calls", 0),
+            "judge_cross_cost_usd": round(cu["cost"], 8) if cu.get("cost_known") and "cost" in cu else None,
+            "cross_disagreements": sum(1 for c in calls if c.get("cross_disagree")),
+            "cross_status": cfg.get("cross_status", "unknown")}
+
+
 def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
     """trace_lookup: 호출(dict) -> (trace_id, url, observed) 를 돌려주는 함수. 못 찾으면 trace_ref 는 null."""
     cfg, calls, ju = raw["config"], raw["calls"], raw["judge_usage"]
@@ -129,7 +141,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         }
         if route:
             d = rt.decide(has_label=True, category=c.get("category") or "", judge_score=evid.get("score"),
-                          judge_failed=evid.get("score") is None)
+                          judge_failed=evid.get("score") is None, cross_disagree=bool(c.get("cross_disagree")))
             # 라벨이 있는 케이스는 규칙으로 채점한다. 사람 검토는 고위험 범주 때문에만 발동한다(Evidence 점수는 보조 신호).
             # 같은 케이스를 반복 횟수만큼 사람에게 보내지 않도록 첫 반복만 큐에 올린다(사람이 케이스당 1번 본다).
             if d.escalate_to_human and c["rep"] == 1:
@@ -204,7 +216,8 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                               "judge_cost_usd": round(ju["cost"], 8) if ju["cost_known"] else None,
                               # 예전 원본(raw)에는 판정 토큰 필드가 없을 수 있다 -> 0 이 아니라 null(모름)
                               "judge_tokens": (ju["prompt_tokens"] + ju["completion_tokens"]) if "prompt_tokens" in ju and "completion_tokens" in ju else None,
-                              "judge_cost_status": "measured" if ju["cost_known"] else "unknown_price"},
+                              "judge_cost_status": "measured" if ju["cost_known"] else "unknown_price",
+                              **_cross_fields(cfg, calls, raw.get("judge_cross_usage"))},
                 "repeats": cfg["repeats"], **({"tags": cfg["tags"]} if cfg.get("tags") else {})},
         "cases": cases, "summary": dict(summary, metrics=[m for m in summary["metrics"] if m])}
 

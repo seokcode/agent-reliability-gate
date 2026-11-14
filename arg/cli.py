@@ -37,6 +37,12 @@ def _stdout():
         pass
 
 
+def cmd_judges(a):
+    from . import judges
+    print(judges.render(judges.resolve(a.main, a.cross, a.cross_labels)))
+    return 0
+
+
 # ---------------------------------------------------------------- run / convert
 def cmd_run(a):
     from . import adapter, langfuse as lf, runner
@@ -60,9 +66,13 @@ def cmd_run(a):
     cases = a.cases or str(ac.data_dir() / "ci_failure_cases.jsonl")
     t0 = time.time()
     try:
+        from . import judges
+        for w in judges.warnings(a.judge, a.cross_judge):
+            print(f"[판정 모델 경고] {w}", file=sys.stderr)
         raw = runner.run(a.model, a.prompt, cases, a.repeats, a.workers, a.judge, a.max_tokens, a.temperature, a.limit,
                          run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True),
-                         tags=tags or None, guard=guard if guard.active else None)
+                         tags=tags or None, guard=guard if guard.active else None,
+                         cross_judge=a.cross_judge, cross_labels=a.cross_labels)
     except BudgetExceeded as e:
         print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
         return 1
@@ -728,10 +738,18 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="arg", description="ARG: 모델·프롬프트 변경 전후(base/head) 비교 (v0.1 report-only)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    jg = sub.add_parser("judges", help="판정 모델 구성(메인 + 고위험 교차)과 우리가 한 검증 요약, 경고를 보여 준다")
+    jg.add_argument("--main"); jg.add_argument("--cross"); jg.add_argument("--cross-labels")
+    jg.set_defaults(fn=cmd_judges)
     r = sub.add_parser("run", help="에이전트 실행 + 채점 + 공통 JSON")
     r.add_argument("--ref", required=True); r.add_argument("--run-id")
     r.add_argument("--model", required=True); r.add_argument("--prompt", required=True)
-    r.add_argument("--cases"); r.add_argument("--prompts-dir"); r.add_argument("--judge", default="solar-pro4")
+    r.add_argument("--cases"); r.add_argument("--prompts-dir")
+    from . import judges as _jd
+    r.add_argument("--judge", default=_jd.DEFAULT_MAIN, help="메인 판정 모델(기본 %(default)s, none 이면 판정 없이 규칙 지표만)")
+    r.add_argument("--cross-judge", default=_jd.DEFAULT_CROSS,
+                   help="교차 판정 모델(기본 %(default)s, none 이면 끔). 고위험 라벨 케이스만 한 번 더 채점하고 메인과 갈리면 사람 검토로 보낸다")
+    r.add_argument("--cross-labels", default=",".join(_jd.DEFAULT_CROSS_LABELS), help="교차 판정할 고위험 라벨(쉼표 구분, 기본 %(default)s)")
     r.add_argument("--repeats", type=int, default=3); r.add_argument("--workers", type=int, default=4)
     r.add_argument("--limit", type=int, default=0); r.add_argument("--max-tokens", type=int, default=120)
     r.add_argument("--temperature", type=float, default=0.0); r.add_argument("--out")
