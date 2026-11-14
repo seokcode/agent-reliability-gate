@@ -22,9 +22,7 @@ NOT_COMPARED = {
 }
 # 비교 표에는 나오지만 기본 정책에 규칙이 없어 **결정에 반영되지 않는** 지표(참고용). 이유를 적는다.
 INFORMATIONAL = {
-    "evidence": "judge 모델이 매기는 근거 충실도. 모델·프롬프트에 따라 흔들려 단독으로 차단 근거로 쓰지 않는다(보정 데이터 없음). 결합 점수의 하한(evidence_combined)만 경고로 쓴다",
     "evidence_rule": "규칙 기반 근거 점수. 결합 점수의 구성요소라 단독 규칙을 두지 않는다",
-    "format_compliance": "첫 줄에 답했는가(지시한 출력 형식 준수). 정답 판정은 마지막 줄 답도 인정하므로 별개의 축이고, 하락은 권고 문장으로만 알린다. 기본 정책은 차단·경고하지 않는다(필요하면 min_value 규칙을 추가)",
     "latency": "지연 변화는 비교 표와 권고 문장에만 나온다. 기본 정책은 지연 회귀를 차단·경고하지 않는다(필요하면 max_increase_pct 규칙을 추가)",
     "latency_trace": "trace 기반 지연. 위와 같고, trace store 가 없으면 값 자체가 없다",
 }
@@ -81,6 +79,8 @@ def test_every_compared_metric_is_either_guarded_by_the_default_policy_or_listed
     ("cost", 0.0016, "warn"),                  # +60% > 50%, severity warn
     ("tokens", 1600.0, "warn"),                # +60% > 50%, severity warn (토큰 미터링 #130)
     ("evidence_combined", 0.10, "warn"),       # 하한 0.20 미만, severity warn
+    ("evidence", 0.60, "warn"),                # -20%p > 10%p, severity warn (v2 재시험 제안: 출력이 잘려 근거가 사라지는 변경)
+    ("format_compliance", 0.80, "warn"),       # -20%p > 5%p, severity warn (v2 재시험 제안: 형식을 문장으로 푼 변경)
 ])
 def test_guarded_metrics_actually_change_the_decision_when_approved(metric, head, expected):
     out = decide(GOOD, {**GOOD, metric: head})
@@ -88,7 +88,7 @@ def test_guarded_metrics_actually_change_the_decision_when_approved(metric, head
     assert any(r["rule"] == f"metric.{metric}" and r["enforced"] for r in out["reasons"])
 
 
-@pytest.mark.parametrize("metric,head", [("evidence", 0.40), ("evidence_rule", 0.40), ("latency", 3000.0), ("latency_trace", 4000.0)])
+@pytest.mark.parametrize("metric,head", [("evidence_rule", 0.40), ("latency", 3000.0), ("latency_trace", 4000.0)])
 def test_informational_metrics_do_not_change_the_decision_even_when_much_worse(metric, head):
     out = decide(GOOD, {**GOOD, metric: head})
     assert out["decision"] == "pass", out["reasons"]          # 참고용임을 고정: 이 시험이 실패하면 규칙을 추가한 것이므로 INFORMATIONAL 에서 옮겨라
