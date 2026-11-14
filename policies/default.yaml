@@ -35,6 +35,14 @@ rules:
     min_value: 0.20
     severity: warn
     optional: true
+  - metric: evidence           # (제안, v2 재시험 2026-11-15) 근거 점수가 10%p 넘게 떨어지면 경고. 출력이 잘려 근거가 사라지는 변경(출력 토큰 상한 축소: 정확도는 그대로인데 근거만 -53%p)을 잡는다
+    max_drop_pp: 10.0
+    severity: warn
+    optional: true
+  - metric: format_compliance  # (제안, v2 재시험) 정해진 JSON 형식을 지키는 비율이 5%p 넘게 떨어지면 경고. 형식을 문장으로 풀어 준 변경(-100%p)이 정확도 규칙만으로는 통과했다
+    max_drop_pp: 5.0
+    severity: warn
+    optional: true
 # 작은 하락 처리(arg/smalldrop.py, 2026-11-14 퇴행 주입 테스트 근거): 확실한 하락만 fail, 우연일 수 있는 작은 하락은 warn(사람이 확인).
 # - correctness: 케이스 단위 짝지은 부트스트랩 신뢰구간 상한 < 0 이면 fail 유지. 0 을 포함하면 warn. 하락 always_fail_drop_pp 이상이면 무조건 fail.
 # - correctness_macro: 케이스가 min_label_cases 건 미만인 라벨은 단독 fail 근거로 쓰지 않는다(충분한 라벨만으로 한도를 넘어야 fail).
@@ -48,3 +56,5 @@ small_drop:
   min_cases: 30
   min_label_cases: 10
   always_fail_drop_pp: 10.0
+# v2 재시험(reports/10)의 보정 결과: 위 small_drop 값은 바꾸지 않는다. 격자 후보 144개 중 78개가 같은 최고 결과였고(현재 값 포함),
+# 저장소 단위 5-겹 교차 검증에서도 매 겹이 현재 값을 골랐다. 단 실제 퇴행이 4건뿐이라 검정력이 낮다. 값을 바꾸려면 `arg policy calibrate` 로 내 데이터를 쓰고 `arg policy approve` 로 사람이 승인한다(docs/policy-calibration.md).

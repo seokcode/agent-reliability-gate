@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import random
+from functools import lru_cache
 
 DEFAULTS = {
     "enabled": False,
@@ -61,6 +62,11 @@ def _pairs(cases_diff):
 
 def paired_ci(diffs: list[float], confidence: float, resamples: int, seed: int) -> tuple[float, float]:
     """케이스별 (head-base) 차이 평균의 부트스트랩 신뢰구간(비율 단위). 같은 입력·seed 면 같은 값."""
+    return _paired_ci(tuple(diffs), confidence, resamples, seed)
+
+
+@lru_cache(maxsize=8192)       # 임계값 보정(arg policy calibrate)이 같은 자료로 후보 수백 개를 평가하므로 결과를 재사용한다
+def _paired_ci(diffs: tuple, confidence: float, resamples: int, seed: int) -> tuple[float, float]:
     rnd, n = random.Random(seed), len(diffs)
     boots = sorted(sum(diffs[rnd.randrange(n)] for _ in range(n)) / n for _ in range(resamples))
     a = (1.0 - confidence) / 2.0

@@ -6,6 +6,7 @@
   arg review  list|apply|report --run out/head.json                                 사람 검토 항목(임시 판단·최종 결정용 리포트)
   arg publish out/cmp.json --to frontend/public/data                                화면용 정적 JSON 복사
   arg gate    out/cmp.json --policy policies/default.yaml [--allow-not-ready]     release 결정(pass/warn/fail/not_ready), 종료 코드로 CI 를 차단
+  arg policy check|calibrate|approve ...                                            정책 임계값 점검·보정 제안·사람의 승인 기록(arg/policy_tools.py)
   arg push-scores --run out/head.json                                               케이스별 점수를 trace 에 score 로 적재(멱등)
   arg usage PATH... [--group team,agent] [--budgets b.yaml --check]                  토큰·비용 집계·예산 검사(읽기 전용, #130)
   arg gen build|verify|synth|import                                                   생성형 평가 케이스 만들기(#129)
@@ -164,6 +165,53 @@ def cmd_gate(a):
     if out["decision"] == "not_ready" and a.allow_not_ready:
         code = 0
     return code
+
+
+def cmd_policy(a):
+    """정책 임계값 도구(check/calibrate/approve). 승인은 사람이 명시적으로 하며 보정은 제안만 한다(파일 자동 덮어쓰기 없음)."""
+    from . import policy as pol
+    from . import policy_tools as pt
+    _stdout()
+    if a.policy_cmd == "check":
+        ok, msg = pt.check(a.policy)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 2
+    try:
+        if a.policy_cmd == "approve":
+            digest = a.dataset_digest
+            if a.from_cmp:
+                digest = ((_r(a.from_cmp).get("head") or {}).get("dataset") or {}).get("digest")
+                if not digest:
+                    print("--from-cmp 비교 결과에 head.dataset.digest 가 없다", file=sys.stderr)
+                    return 2
+            changes, note = pt.approve(a.policy, a.by, a.evidence, thresholds=a.thresholds, dataset_digest=digest, yes=a.yes)
+            print(f"승인 기록({note}): " + json.dumps(changes, ensure_ascii=False))
+            print("승인은 사람이 검토 후 내리는 결정이다. 이 명령은 --by 로 적은 사람의 결정을 파일에 기록할 뿐이다.")
+            return 0
+        base_raw = pt.yaml.safe_load(pathlib.Path(a.policy).read_text(encoding="utf-8"))
+        pol.load(base_raw)
+        results = {}
+        for p in a.cmp:
+            r = _r(p)
+            results[pt._name(r, pathlib.Path(p).stem)] = r
+        truth = json.loads(pathlib.Path(a.truth).read_text(encoding="utf-8")) if a.truth else None
+        if truth is not None:
+            missing = [n for n in results if n not in truth]
+            if missing:
+                print(f"--truth 에 없는 비교: {missing}", file=sys.stderr)
+                return 2
+        groups = json.loads(pathlib.Path(a.groups).read_text(encoding="utf-8")) if a.groups else None
+        rep = pt.calibrate(results, base_raw, truth=truth, groups=groups, material_pp=a.material_pp)
+        print(pt.render(rep))
+        if a.json_out:
+            _w(a.json_out, rep)
+        if a.write:
+            dst = pt.write_copy(a.policy, a.write, rep["proposed"], "보정 근거: " + rep["split"]["truth"])
+            print(f"제안 값을 사본으로 저장: {dst} (승인 전, 원본은 그대로)")
+    except (pol.PolicyError, OSError, ValueError, KeyError) as e:
+        print(f"오류: {e}", file=sys.stderr)
+        return 2
+    return 0
 
 
 def cmd_convert(a):
@@ -836,6 +884,22 @@ def main(argv=None):
     g = sub.add_parser("gate"); g.add_argument("cmp"); g.add_argument("--policy", required=True)
     g.add_argument("--out"); g.add_argument("--allow-not-ready", action="store_true")
     g.set_defaults(fn=cmd_gate)
+
+    pp = sub.add_parser("policy", help="정책 임계값 점검·보정 제안·승인 기록(모델 호출 없음). 보정은 제안만, 승인은 사람이 명시적으로")
+    pp_sub = pp.add_subparsers(dest="policy_cmd", required=True)
+    ppc = pp_sub.add_parser("check", help="정책 파일 검증(직접 수정한 뒤 확인)"); ppc.add_argument("policy"); ppc.set_defaults(fn=cmd_policy)
+    ppk = pp_sub.add_parser("calibrate", help="내 비교 결과(케이스별 정오 포함)로 small_drop 임계값 후보를 제안(보정용/검증용 분할)")
+    ppk.add_argument("cmp", nargs="+", help="arg compare 가 만든 비교 JSON(퇴행 있는 변경과 없는 변경을 함께)")
+    ppk.add_argument("--policy", required=True); ppk.add_argument("--truth", help="실제 퇴행 여부 JSON {비교 이름(head run_id): true/false}. 없으면 기본 정의")
+    ppk.add_argument("--groups", help="케이스 묶음 JSON {case_id: 묶음(예: 저장소)}. 묶음 단위로 보정용/검증용을 나눈다")
+    ppk.add_argument("--material-pp", type=float, default=3.0, help="기본 정의의 실질 하락폭(%p)")
+    ppk.add_argument("--write", help="제안 값을 담은 사본 YAML 경로(입력과 달라야 함, 승인 전 상태)"); ppk.add_argument("--json-out")
+    ppk.set_defaults(fn=cmd_policy)
+    ppa = pp_sub.add_parser("approve", help="사람이 임계값·데이터셋을 승인했음을 정책 파일의 approval 에 기록(--yes 가 있어야 씀)")
+    ppa.add_argument("policy"); ppa.add_argument("--by", required=True, help="승인하는 사람"); ppa.add_argument("--evidence", required=True, help="검토 근거(보고서·PR 링크)")
+    ppa.add_argument("--thresholds", action="store_true", help="임계값을 승인"); ppa.add_argument("--dataset-digest", help="승인할 데이터셋 지문")
+    ppa.add_argument("--from-cmp", help="이 비교 JSON 의 head 데이터셋 지문을 승인 대상으로 사용"); ppa.add_argument("--yes", action="store_true")
+    ppa.set_defaults(fn=cmd_policy)
 
     us_ = sub.add_parser("usage", help="저장된 결과 파일의 토큰·비용 합산(읽기 전용, #130)")
     us_.add_argument("paths", nargs="+", help="결과·비교·결정 JSON 파일 또는 폴더")
