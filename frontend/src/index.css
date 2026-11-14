@@ -319,35 +319,24 @@ button { cursor: pointer; }
 .info-card li { position: relative; padding-left: 16px; font-size: 0.85rem; line-height: 1.4; }
 .info-card li::before { content: ''; position: absolute; left: 0; top: 0.4em; width: 7px; height: 7px; background: var(--accent); }
 
-/* 온보딩 흐름도(#102, 2026-11-14 교체): 덱의 화살표 쉐브론(slide "삽입 위치와 구성"/"대시보드가 아니라 릴리스 게이트") —
-   단계마다 채워진 색 블록이 화살표 모양으로 겹쳐 이어진다. role=img 는 그대로 쓰고 안은 aria-hidden. */
-.onboarding .chevron-flow { margin-top: 10px; max-width: 100%; }
-.chevron-flow { display: flex; flex-wrap: wrap; }
-.chevron-flow .chev {
-  --notch: 16px;
-  flex: 1 1 150px; min-width: 130px; display: flex; flex-direction: column; justify-content: center; gap: 4px;
-  padding: 14px 20px 14px 28px; margin-left: calc(-1 * var(--notch));
-  clip-path: polygon(0 0, calc(100% - var(--notch)) 0, 100% 50%, calc(100% - var(--notch)) 100%, 0 100%, var(--notch) 50%);
-  color: #0d1424; position: relative;
-}
-.chevron-flow .chev:first-child { margin-left: 0; clip-path: polygon(0 0, calc(100% - var(--notch)) 0, 100% 50%, calc(100% - var(--notch)) 100%, 0 100%); }
-.chevron-flow .chev:nth-child(5n+1) { background: var(--accent); }
-.chevron-flow .chev:nth-child(5n+2) { background: var(--link); color: #06202b; }
-.chevron-flow .chev:nth-child(5n+3) { background: var(--good); }
-.chevron-flow .chev:nth-child(5n+4) { background: var(--warn); }
-.chevron-flow .chev:nth-child(5n+5) { background: var(--bad); }
-.chevron-flow .chev .chev-title { font-weight: 800; font-size: 0.92rem; line-height: 1.25; }
-.chevron-flow .chev .chev-desc { font-size: 0.75rem; line-height: 1.3; opacity: 0.85; }
+/* 온보딩 흐름도(2026-11-14 재설계): 번호 원 + 제목 + 한 줄 설명 카드 4개를 한 줄로, 사이에 화살표(덱 v5 슬라이드 8 "데이터는 이렇게 흐릅니다").
+   role=img 는 바깥 컨테이너에만 두고 안은 aria-hidden. */
+.flow-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; margin: 14px 0 0; }
+.flow-step { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  padding: 14px 12px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.flow-step:not(:last-child)::after { content: "\203A"; position: absolute; right: -16px; top: 50%; transform: translateY(-50%);
+  font-size: 1.4rem; font-weight: 800; color: var(--muted); }
+.flow-step .num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #0d1424; background: var(--accent); }
+.flow-step:nth-child(2) .num { background: var(--link); }
+.flow-step:nth-child(3) .num { background: var(--good); }
+.flow-step:nth-child(4) .num { background: var(--warn); }
+.flow-title { font-weight: 800; font-size: 0.92rem; line-height: 1.25; }
+.flow-desc { font-size: 0.78rem; line-height: 1.35; color: var(--muted); }
+.onboarding .callout { margin-top: 16px; }
 @media (max-width: 720px) {
-  .chevron-flow { flex-direction: column; }
-  .chevron-flow .chev, .chevron-flow .chev:first-child {
-    margin-left: 0; margin-top: calc(-1 * var(--notch));
-    clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--notch)), 50% 100%, 0 calc(100% - var(--notch)));
-    padding: 20px 16px 28px;
-  }
-  .chevron-flow .chev:first-child { margin-top: 0; }
+  .flow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .flow-step:not(:last-child)::after { display: none; }
 }
-
 /* 통계 카드(덱의 큰 숫자 카드): 위쪽 금색 띠 + 큰 숫자 */
 .run { position: relative; border-top: 3px solid var(--accent); }
 
@@ -486,3 +475,20 @@ label.item-meta { display: inline-flex; align-items: center; gap: 10px; align-se
 .help .info-cards + .note { margin-top: 16px; }
 .help .info-cards { margin-top: 14px; gap: 14px; }
 .stack > .callout, .stack > .steps { margin-block: 2px; }
+
+/* 최근 결정 추이 칸 호버/포커스 상세(2026-11-14): 패널의 overflow:hidden 에 잘리지 않게 이 패널만 visible */
+.panel.tip-host { overflow: visible; }
+.timeline .cell { position: relative; cursor: default; }
+.timeline .cell:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.tip { display: none; position: absolute; z-index: 40; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); width: 280px; padding: 10px 12px;
+  background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  flex-direction: column; gap: 4px; text-align: left; font-size: 0.8rem; font-weight: 400; color: var(--text); white-space: normal; }
+.timeline .cell:hover .tip, .timeline .cell:focus .tip { display: flex; }
+.timeline .cell.tip-left .tip { left: 0; transform: none; }
+.timeline .cell.tip-right .tip { left: auto; right: 0; transform: none; }
+.tip-title { font-weight: 800; font-size: 0.85rem; }
+.tip-meta { color: var(--muted); overflow-wrap: anywhere; }
+.tip ul { margin: 2px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; }
+
+/* 안내 카드는 화면 폭 끝까지(2026-11-14) */
+.help { max-width: none; }

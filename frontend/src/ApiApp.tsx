@@ -116,35 +116,33 @@ export function TokenHelp() {
 // 핵심 오해 해소: 웹은 "리뷰·승인 콘솔"이지 프로젝트/실행을 만들거나 GitHub 레포를 연결하는 곳이 아니다.
 // 데이터는 CI(GitHub Actions)가 평가를 돌려 API 로 업로드하면 들어온다.
 const FLOW_STEPS: [string, string][] = [
-  ['CI 평가', 'GitHub Actions 가 base·head 를 같은 데이터셋으로 평가'],
-  ['API 업로드', '평가 결과 JSON 을 ARG API 에 올림'],
-  ['웹 비교·승인', '이 콘솔에서 품질 변화를 비교하고 승인'],
-  ['PR 게이트', 'PR 에 점수 코멘트와 commit status 로 릴리스를 막거나 통과'],
+  ['CI 평가', 'base·head 를 같은 데이터로 평가'],
+  ['API 업로드', '결과 JSON 을 ARG 에 올림'],
+  ['웹 비교·승인', '변화를 비교하고 승인'],
+  ['PR 게이트', '코멘트·status 로 통과/차단'],
 ]
 
 export function OnboardingGuide() {
   return (
     <section className="help onboarding" aria-labelledby="about-arg-h">
       <h2 id="about-arg-h">ARG 란?</h2>
-      <p className="lead">
-        AI 모델·프롬프트 변경이 품질 회귀 없을 때만 릴리스되도록 막는 게이트입니다.<br />
-        이 화면은 결과를 읽고 승인하는 리뷰·승인 콘솔이며, 프로젝트·실행을 직접 만들지는 않습니다.
-      </p>
+      <p className="lead">AI 모델·프롬프트 변경이 품질 회귀 없을 때만 릴리스되도록 막는 게이트입니다.</p>
       <FlowDiagram />
+      <Callout title="리뷰·승인 콘솔">결과를 읽고 승인하는 화면입니다. 프로젝트·실행은 여기서 만들지 않습니다.</Callout>
     </section>
   )
 }
 
-// 쉐브론(화살표) 흐름도(2026-11-14, 발표 덱 구성으로 교체): 색이 채워진 화살표 블록이 겹쳐 이어진다(CSS clip-path, SVG 없이).
-// role=img 계약은 그대로 유지한다(ApiApp.test.tsx 가 /데이터 흐름/ 으로 찾는다): 바깥에 aria-label, 안쪽은 aria-hidden.
+// 단계 흐름도(2026-11-14 재설계): 번호 원 + 제목 + 한 줄 설명 카드 4개. role=img 계약은 그대로(ApiApp.test.tsx 가 /데이터 흐름/ 으로 찾는다).
 export function FlowDiagram() {
   const label = FLOW_STEPS.map(([t]) => t).join(' → ')
   return (
-    <div className="chevron-flow" role="img" aria-label={`데이터 흐름: ${label}`}>
-      {FLOW_STEPS.map(([title, desc]) => (
-        <div key={title} className="chev" aria-hidden="true">
-          <span className="chev-title">{title}</span>
-          <span className="chev-desc">{desc}</span>
+    <div className="flow-steps" role="img" aria-label={`데이터 흐름: ${label}`}>
+      {FLOW_STEPS.map(([title, desc], i) => (
+        <div key={title} className="flow-step" aria-hidden="true">
+          <span className="num">{i + 1}</span>
+          <span className="flow-title">{title}</span>
+          <span className="flow-desc">{desc}</span>
         </div>
       ))}
     </div>
@@ -623,7 +621,8 @@ export function Dashboard({ slug }: { slug: string }) {
   const top = topViolations(ds, 5)
   const loading = !runs.data && !decisions.data && !runs.error && !decisions.error
   const blocked = dc.byDecision.fail + dc.byDecision.not_ready
-  const latestIdx = trend.length - 1
+  const recent = ds.slice(0, 20).reverse()
+  const latestIdx = recent.length - 1
   return (
     <div className="stack">
       <PageHeader eyebrow="OVERVIEW" title="대시보드"
@@ -648,11 +647,27 @@ export function Dashboard({ slug }: { slug: string }) {
             {DECISIONS.map((d) => <li key={d} title={DECISION_HINT[d]}><DecisionBadge d={d} /> {dc.byDecision[d]}건</li>)}
           </ul>
         </Panel>
-        <Panel title="최근 결정 추이" id="dash-trend" aside="왼쪽이 오래된 것 · 최대 20건">
+        <Panel title="최근 결정 추이" id="dash-trend" className="tip-host" aside="칸에 마우스를 올리면 상세 · 왼쪽이 오래된 것 · 최대 20건">
           {trend.length === 0 ? <EmptyLine>아직 결정이 없습니다. 비교 탭에서 결정을 계산하면 여기에 쌓입니다.</EmptyLine> : (
             <>
               <div className="timeline" role="img" aria-label={`최근 결정 ${trend.length}건: ${trend.map((d) => DECISION_LABEL[d]).join(', ')}`}>
-                {trend.map((d, i) => <span key={i} className={`cell tone-${TONE[d]}${i === latestIdx ? ' latest' : ''}`} title={`${i + 1}. ${DECISION_LABEL[d]}`} />)}
+                {recent.map((row, i) => {
+                  const d = row.effective_decision
+                  const side = i < 5 ? ' tip-left' : i >= recent.length - 5 && recent.length > 10 ? ' tip-right' : ''
+                  return (
+                    <span key={row.id ?? i} className={`cell tone-${TONE[d]}${i === latestIdx ? ' latest' : ''}${side}`} tabIndex={0}>
+                      <span className="tip" role="tooltip">
+                        <span className="tip-title">{i + 1}번째 · {DECISION_LABEL[d]}{i === latestIdx ? ' (최신)' : ''}</span>
+                        {row.created_at && <span className="tip-meta">{new Date(row.created_at).toLocaleString('ko-KR')}</span>}
+                        {row.decision !== d && <span className="tip-meta">원래 판정: {DECISION_LABEL[row.decision]}</span>}
+                        {row.overridden_by && <span className="tip-meta">예외 승인 · {row.overridden_by}{row.override_reason ? ` — ${row.override_reason}` : ''}</span>}
+                        {row.reasons.length === 0 ? <span className="tip-meta">사유 없음</span> : (
+                          <ul>{row.reasons.slice(0, 3).map((r, k) => <li key={k}>{reasonText(r)}</li>)}{row.reasons.length > 3 && <li>외 {row.reasons.length - 3}건</li>}</ul>
+                        )}
+                      </span>
+                    </span>
+                  )
+                })}
               </div>
               <div className="timeline-foot"><span>오래된 결정</span><span>최신 ▲</span></div>
             </>

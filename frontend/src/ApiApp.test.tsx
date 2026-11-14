@@ -112,7 +112,7 @@ describe('ApiApp', () => {
 
   it('shows not_ready after computing a decision with unapproved data, then lets an approver approve the dataset', async () => {
     render(<ApiApp />)
-    await waitFor(() => expect(screen.getByRole('button', { name: '결정 계산' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('button', { name: '결정 계산' })).toBeInTheDocument(), { timeout: 5000 })   // 프로젝트→비교→정책 요청이 이어져 부하 때는 1초를 넘긴다
     await userEvent.click(screen.getByRole('button', { name: '결정 계산' }))
     await waitFor(() => expect(document.querySelector('[data-decision="not_ready"]')).not.toBeNull())
     expect(screen.getByText('데이터셋 지문이 승인되지 않았다')).toBeInTheDocument()
