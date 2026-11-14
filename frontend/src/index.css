@@ -467,3 +467,11 @@ button.item { width: 100%; text-align: left; cursor: pointer; color: inherit; fo
 .vs dt { color: var(--muted); } .vs dd { margin: 0; overflow-wrap: anywhere; }
 .panel .cases { min-width: 0; }
 .panel .scroll .cases { min-width: 640px; }
+
+/* 간격 보정(2026-11-14): h2 + * 의 위쪽 여백이 패널 머리의 오른쪽 컨트롤을 밀어 내려 제목과 어긋났고, 패널 안 요소들이 붙어 있었다 */
+.panel-head > .panel-aside { margin-top: 0; }
+.panel-body { display: flex; flex-direction: column; gap: 14px; }
+label.item-meta { display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; }
+.vs .ref-chip { margin-bottom: 10px; }
+.vs dl { row-gap: 6px; }
+.decision-big { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
