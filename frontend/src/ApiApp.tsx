@@ -95,12 +95,31 @@ export function TokenHelp() {
   return (
     <section className="help" aria-labelledby="token-help-h">
       <h2 id="token-help-h">토큰이 없나요?</h2>
-      <ul className="plain">
-        <li><strong>개발·로컬 설치</strong>: 저장소에서 <code>python scripts/make_dev_tokens.py</code> 를 실행하면 <code>scripts/secrets/tokens.env</code> 에 역할별 토큰이 만들어집니다(<code>ARG_E2E_TOKEN_ADMIN=</code> 뒤의 문자열을 붙여 넣으세요).</li>
-        <li><strong>체험(배포 아님)</strong>: <code>python scripts/try_it.py</code> 가 임시 토큰을 만들고 <code>.try_it/tokens.env</code> 에 저장합니다.</li>
-        <li><strong>클러스터 설치</strong>: 운영자가 만든 토큰 Secret 의 해시에 대응하는 토큰을 운영자에게 받으세요. 이 화면은 토큰을 발급하지 않습니다.</li>
-      </ul>
-      <p className="note">자세한 순서는 저장소의 <code>docs/getting-started.md</code> 를 보세요. 토큰은 이 브라우저 탭의 sessionStorage 에만 저장됩니다.</p>
+      <div className="info-cards">
+        <div className="info-card">
+          <h3 className="info-card-title">개발·로컬</h3>
+          <ul>
+            <li><code>scripts/make_dev_tokens.py</code> 실행</li>
+            <li><code>scripts/secrets/tokens.env</code>에 역할별 생성</li>
+            <li><code>ARG_E2E_TOKEN_ADMIN=</code> 뒤 값을 붙여넣기</li>
+          </ul>
+        </div>
+        <div className="info-card">
+          <h3 className="info-card-title">체험(배포 아님)</h3>
+          <ul>
+            <li><code>scripts/try_it.py</code> 실행</li>
+            <li>임시 토큰을 <code>.try_it/tokens.env</code>에 저장</li>
+          </ul>
+        </div>
+        <div className="info-card">
+          <h3 className="info-card-title">클러스터 설치</h3>
+          <ul>
+            <li>운영자가 발급한 토큰을 전달받기</li>
+            <li>이 화면은 토큰을 발급하지 않음</li>
+          </ul>
+        </div>
+      </div>
+      <p className="note">자세한 순서: <code>docs/getting-started.md</code>. 토큰은 이 탭의 sessionStorage 에만 저장됩니다.</p>
     </section>
   )
 }
@@ -119,11 +138,9 @@ export function OnboardingGuide() {
   return (
     <section className="help onboarding" aria-labelledby="about-arg-h">
       <h2 id="about-arg-h">ARG 란?</h2>
-      <p>
-        ARG(Agent Reliability Gate)는 <strong>AI 모델·프롬프트를 바꿀 때 품질 회귀가 없을 때만 릴리스되도록 막는 게이트</strong>입니다.
-        코드 CI 가 테스트로 머지를 막듯, ARG 는 AI 품질 회귀로 릴리스를 막습니다. 이 웹 화면은 결과를 읽고 승인하는{' '}
-        <strong>리뷰·승인 콘솔</strong>이며, 프로젝트·데이터셋·실행을 여기서 만들거나 GitHub 레포를 연결하지는 않습니다.
-        데이터는 아래 흐름처럼 CI 와 API 를 통해 들어옵니다.
+      <p className="lead">
+        AI 모델·프롬프트 변경이 품질 회귀 없을 때만 릴리스되도록 막는 게이트입니다.<br />
+        이 화면은 결과를 읽고 승인하는 리뷰·승인 콘솔이며, 프로젝트·실행을 직접 만들지는 않습니다.
       </p>
       <FlowDiagram />
     </section>
@@ -151,21 +168,31 @@ export function DataIntakeHelp() {
   return (
     <section className="help" aria-labelledby="intake-h">
       <h2 id="intake-h">데이터는 이렇게 들어옵니다</h2>
-      <ul className="plain">
-        <li>
-          <strong>CI 평가·코멘트</strong>: GitHub Actions 워크플로(<code>.github/workflows/arg.yml</code>)가 평가 결과를 비교해
-          PR 에 점수 코멘트와 <code>arg/gate</code> commit status 를 남깁니다. 승인 전에는 <code>not_ready</code> 로 표시됩니다.
-        </li>
-        <li>
-          <strong>API 업로드</strong>: 평가 실행은 <code>POST /v1/projects/&#123;slug&#125;/runs</code>, 결과 비교는{' '}
-          <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 올립니다. API 문서는 서버의 <code>/docs</code>.
-        </li>
-        <li>
-          <strong>데모로 한 바퀴 보기</strong>: <code>python scripts/demo_seed.py</code> 는 실행 중인 ARG API 에 실제 평가 fixture 를 올려
-          실행 → 비교 → 결정 → 승인 → 사람 검토까지 진짜 레코드를 만듭니다. 그다음 이 콘솔에서 비교·결정을 읽을 수 있습니다.
-        </li>
-      </ul>
-      <p className="note">전체 순서와 예시는 저장소의 <code>docs/getting-started.md</code> 를 보세요.</p>
+      <div className="info-cards">
+        <div className="info-card">
+          <h3 className="info-card-title">CI 평가·코멘트</h3>
+          <ul>
+            <li>GitHub Actions(<code>arg.yml</code>)가 비교</li>
+            <li>PR에 점수 코멘트·commit status</li>
+            <li>승인 전은 <code>not_ready</code></li>
+          </ul>
+        </div>
+        <div className="info-card">
+          <h3 className="info-card-title">API 업로드</h3>
+          <ul>
+            <li>실행: <code>POST /v1/projects/&#123;slug&#125;/runs</code></li>
+            <li>비교: <code>POST /v1/projects/&#123;slug&#125;/comparisons</code></li>
+          </ul>
+        </div>
+        <div className="info-card">
+          <h3 className="info-card-title">데모로 보기</h3>
+          <ul>
+            <li><code>scripts/demo_seed.py</code> 실행</li>
+            <li>실행→비교→결정→승인 레코드 생성</li>
+          </ul>
+        </div>
+      </div>
+      <p className="note">전체 순서: <code>docs/getting-started.md</code>.</p>
     </section>
   )
 }
@@ -177,12 +204,29 @@ export function NoProjectsHelp({ role }: { role?: string }) {
       <OnboardingGuide />
       <section className="help" aria-labelledby="no-projects-h">
         <h2 id="no-projects-h">접근할 수 있는 프로젝트가 없습니다</h2>
-        <p>이 화면은 <strong>리뷰·승인 콘솔</strong>이며 프로젝트·데이터셋·정책·실행은 여기서 만들지 않습니다(생성 화면은 아직 없습니다). 처음 설치한 직후에는 비어 있는 것이 정상입니다.</p>
-        <ul className="plain">
-          <li><strong>프로젝트 만들기</strong>: 플랫폼 관리자 토큰으로 <code>POST /v1/projects</code> (본문 <code>{'{'}"slug": "my-project", "name": "내 프로젝트"{'}'}</code>). API 문서는 서버의 <code>/docs</code>.</li>
-          <li><strong>멤버 추가</strong>: <code>POST /v1/projects/&#123;slug&#125;/members</code> 로 이 토큰의 사용자(subject)를 역할과 함께 등록해야 목록에 나타납니다.</li>
-          <li>그다음 데이터셋 → 정책 → 실행 순서입니다. 전체 순서와 예시는 <code>docs/getting-started.md</code>.</li>
-        </ul>
+        <p className="lead">리뷰·승인 콘솔이라 프로젝트는 여기서 만들지 않습니다.<br />처음 설치 직후라면 비어 있는 게 정상입니다.</p>
+        <div className="info-cards">
+          <div className="info-card">
+            <h3 className="info-card-title">① 프로젝트 만들기</h3>
+            <ul>
+              <li>관리자 토큰으로 <code>POST /projects</code></li>
+            </ul>
+          </div>
+          <div className="info-card">
+            <h3 className="info-card-title">② 멤버 추가</h3>
+            <ul>
+              <li><code>POST /projects/&#123;slug&#125;/members</code></li>
+              <li>등록해야 목록에 보임</li>
+            </ul>
+          </div>
+          <div className="info-card">
+            <h3 className="info-card-title">③ 다음 순서</h3>
+            <ul>
+              <li>데이터셋 → 정책 → 실행</li>
+              <li>전체 예시: <code>docs/getting-started.md</code></li>
+            </ul>
+          </div>
+        </div>
         {role === 'viewer' && <p className="note">현재 토큰은 읽기 전용(viewer)입니다.</p>}
       </section>
       <DataIntakeHelp />

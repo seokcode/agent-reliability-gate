@@ -1,16 +1,15 @@
-/* 리틱체(REATIC) — 모션그래픽/타이틀용 디스플레이 서체(2026-11-14). 상업·비상업 모두 자유 이용(LICENSE.txt, 리틱인더스트리),
-   파일 재배포·수정만 금지. 사용자 요청으로 화면 전체(본문 포함) 기본 서체로 적용한다 — Regular·Bold 두 벌만 번들에 넣는다
-   (9종 전부 넣으면 약 25MB, woff2 변환으로 두 벌 합쳐 352KB). 본문은 Regular(400), 제목·강조는 Bold(700)로 자동 매핑된다. */
+/* Freesentation — OFL(상업 무료), Noto Sans(본고딕)+Roboto 기반, 한글·영문 모두 지원(2026-11-14, 리틱체 교체).
+   사용자 피드백: 리틱체는 어울리지 않음(글자 간격 문제만이 아니라 전체적으로 촌스러움) → 교체. Regular·Bold 두 벌만 번들에 넣는다. */
 @font-face {
-  font-family: 'REATIC';
-  src: url('./assets/fonts/REATIC-Regular.woff2') format('woff2');
+  font-family: 'Freesentation';
+  src: url('./assets/fonts/Freesentation-Regular.woff2') format('woff2');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
-  font-family: 'REATIC';
-  src: url('./assets/fonts/REATIC-Bold.woff2') format('woff2');
+  font-family: 'Freesentation';
+  src: url('./assets/fonts/Freesentation-Bold.woff2') format('woff2');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -41,9 +40,8 @@
   --warn: #f5b301;
   --warn-bg: color-mix(in srgb, #f5b301 15%, #151f33);
   --link: #6cc4db;
-  /* 글꼴: 리틱체(REATIC)를 번들에 넣어 실제로 적용(2026-11-14). Freesentation 은 파일이 저장소에 없어 설치된 환경에서만 보였던
-     자리표시자였고, 그 뒤 체인(Pretendard 등)은 REATIC 로드 실패 시의 대체 글꼴로 남겨 둔다. */
-  --font-sans: 'REATIC', 'Freesentation', 'Pretendard', system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
+  /* 글꼴: Freesentation 을 번들에 넣어 실제로 적용(2026-11-14, 리틱체 교체). */
+  --font-sans: 'Freesentation', 'Pretendard', system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
   /* Spacing scale (additive; existing colors untouched) */
   --space-1: 4px;
   --space-2: 8px;
@@ -152,7 +150,7 @@ h1 { margin: 0 0 4px; font-size: 1.5rem; }
 .eyebrow { margin: 28px 0 2px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
 .eyebrow + h2 { margin-top: 2px; }
 h2 {
-  margin: 28px 0 0; padding-bottom: 10px; font-size: 1.4rem; font-weight: 800; letter-spacing: -0.01em;
+  margin: 28px 0 0; padding-bottom: 10px; font-size: 1.4rem; font-weight: 800;
   border-bottom: 3px solid var(--accent);
 }
 h2 + * { margin-top: 14px; }
@@ -315,6 +313,16 @@ button { cursor: pointer; }
 .help { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); margin: 16px 0; max-width: 760px; box-shadow: var(--shadow-sm); }
 .help h2 { margin-top: 0; font-size: 1.05rem; }
 .help code { overflow-wrap: anywhere; }
+.help .lead { margin: 0 0 10px; }
+
+/* 안내 카드 그리드(2026-11-14, 사용자 지시: 줄글 대신 PPT처럼 카드마다 최대 3줄로 압축 — Argus 슬라이드4 "진행하며 겪은 것들" 패턴).
+   카드마다 금색 밑줄 제목 + 짧은 불릿 목록(gold square). 긴 설명은 각 li 를 3줄 넘지 않게 줄인다. */
+.info-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); margin-top: 10px; }
+.info-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.info-card-title { margin: 0; padding: 8px 14px; font-size: 0.9rem; font-weight: 700; border-bottom: 2px solid var(--accent); }
+.info-card ul { list-style: none; margin: 0; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+.info-card li { position: relative; padding-left: 16px; font-size: 0.85rem; line-height: 1.4; }
+.info-card li::before { content: ''; position: absolute; left: 0; top: 0.4em; width: 7px; height: 7px; background: var(--accent); }
 
 /* 온보딩 흐름도(#102, 2026-11-14 교체): 덱의 화살표 쉐브론(slide "삽입 위치와 구성"/"대시보드가 아니라 릴리스 게이트") —
    단계마다 채워진 색 블록이 화살표 모양으로 겹쳐 이어진다. role=img 는 그대로 쓰고 안은 aria-hidden. */
@@ -347,7 +355,7 @@ button { cursor: pointer; }
 
 /* 통계 카드(덱의 큰 숫자 카드): 위쪽 금색 띠 + 큰 숫자 */
 .run { position: relative; border-top: 3px solid var(--accent); }
-.big { font-size: 2.2rem; font-weight: 800; margin: 4px 0; color: var(--accent); letter-spacing: -0.01em; }
+.big { font-size: 2.2rem; font-weight: 800; margin: 4px 0; color: var(--accent); }
 .bar { display: inline-block; width: 160px; height: 8px; margin-left: 10px; background: var(--border); border-radius: 4px; vertical-align: middle; overflow: hidden; }
 .bar-fill { display: block; height: 100%; background: var(--muted); }
 .bar-fill.tone-good { background: var(--good); }
