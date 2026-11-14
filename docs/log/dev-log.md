@@ -231,3 +231,11 @@
 - **확인한 것(`실행확인`)**: `npx vitest run` 49개 전부 통과(결정 배지·흐름도 접근성 테스트 포함). `npm run build` 성공(PWA precache 16개, 번들 크기 변화 미미).
 - **확인하지 못한 것**: 실제 브라우저 화면(사용자가 직접 보기로 함, "시각적 확인도 그때 내가 알아서 할게"). 카드 그리드(덱의 IMPLEMENTED/KNOWN ISSUES 3열)와 아키텍처 표(덱 slide 7) 패턴은 이번에 적용할 화면을 찾지 못해 보류했다 — 관측 탭이나 비교 상세 화면에 쓸 후보로 남겨 둔다. `.eyebrow` 라벨도 실제로 쓰는 곳이 아직 없다.
 - 커밋은 `feat/203-dark-theme-deck-palette`(PR #204, 병합 대기)에 이어서 쌓음. 병합은 하지 않았다.
+
+### 리틱체(REATIC) 글꼴 적용 (2026-11-14, #203 계속)
+- 사용자가 직접 화면을 보고 지시: 헤더·로그인 구성이 안 보여 다시 확인했더니 미리보기 서버가 구성 교체 커밋보다 13시간 전 빌드를 그대로 서빙하고 있었다(새로 빌드해 교체, 코드 문제 아님). 이어서 "리틱체"(리틱인더스트리 제작, https://www.reaticindustry.com/reaticfont) 적용을 요청받음 — 상업·비상업 모두 자유 이용 라이선스(사용자 확인, `LICENSE.txt` 동봉)이나 파일 재배포·수정은 금지.
+- 받은 TTF(9종: Light/Regular/Bold × Narrow/Regular/Wide) 중 **Regular·Bold 두 벌만** `fontTools`로 woff2 변환해 번들에 넣음(원본 TTF 약 2.8~3.0MB/벌 → woff2 변환 후 174~178KB/벌, 9종 전부 넣으면 약 25MB라 과도함). `frontend/src/assets/fonts/REATIC-{Regular,Bold}.woff2` + 라이선스 사본.
+- `index.css`에 `@font-face` 2개(weight 400/700) 추가, 기존 `--font-sans` 변수 맨 앞에 `'REATIC'`을 넣어 **화면 전체(본문 포함)**에 적용(사용자 지시: "다른 곳에서도 보여야 되니, 폰트가 당연히 들어가 있어야 해" — 제목에만 적용했던 1차 시도를 본문까지 확대).
+- **겪은 문제**: 처음에 `body` 규칙에 `font-family: 'REATIC', ...`를 따로 추가했는데, 바로 아래 기존 `font: 15px/1.55 var(--font-sans)` 축약 속성이 같은 규칙 안에서 더 뒤에 있어 `font-family`를 포함한 모든 하위 속성을 덮어써 버려 적용이 안 됐다(computed style이 여전히 `Freesentation, Pretendard...`). `--font-sans` 변수 자체를 고치는 방식으로 수정해 해결.
+- **확인한 것(`실행확인`)**: `document.fonts`로 Regular·Bold 둘 다 `status: loaded` 확인, `getComputedStyle(h1).fontFamily`가 `REATIC, Freesentation, ...`로 나옴, 내장 브라우저 스크린샷으로 로그인 화면·온보딩 카드·버튼까지 전부 리틱체로 바뀐 것을 눈으로 확인. `npx vitest run` 49개 전부 통과, `npm run build` 성공.
+- **확인하지 못한 것**: 본문(단락) 분량이 많은 화면에서 가독성(이 글꼴은 "모션그래픽 특화" 디스플레이 서체라 긴 본문에는 원래 용도가 아님) — 사용자가 직접 보고 판단하기로 함. 모바일 폭에서의 줄바꿈도 이번에 다시 보지 않았다.

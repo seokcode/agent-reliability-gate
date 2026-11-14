@@ -1,3 +1,21 @@
+/* 리틱체(REATIC) — 모션그래픽/타이틀용 디스플레이 서체(2026-11-14). 상업·비상업 모두 자유 이용(LICENSE.txt, 리틱인더스트리),
+   파일 재배포·수정만 금지. 사용자 요청으로 화면 전체(본문 포함) 기본 서체로 적용한다 — Regular·Bold 두 벌만 번들에 넣는다
+   (9종 전부 넣으면 약 25MB, woff2 변환으로 두 벌 합쳐 352KB). 본문은 Regular(400), 제목·강조는 Bold(700)로 자동 매핑된다. */
+@font-face {
+  font-family: 'REATIC';
+  src: url('./assets/fonts/REATIC-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'REATIC';
+  src: url('./assets/fonts/REATIC-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   /* 기본은 다크(발표 덱 팔레트). 색은 덱 최종본에서 추출: 네이비 16233B, 골드 E8A200, 슬레이트 46566F,
      블루그레이 93A6C2, 짙은 배경 151F33, 청록 4BACC6, 초록 2E9E6B, 빨강 C0504D (글자용은 어두운 바탕에서
@@ -23,8 +41,9 @@
   --warn: #f5b301;
   --warn-bg: color-mix(in srgb, #f5b301 15%, #151f33);
   --link: #6cc4db;
-  /* 글꼴: 덱의 Freesentation 우선(파일은 저장소에 없음, 설치된 환경에서만 적용), 없으면 기존 대체 글꼴 */
-  --font-sans: 'Freesentation', 'Pretendard', system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
+  /* 글꼴: 리틱체(REATIC)를 번들에 넣어 실제로 적용(2026-11-14). Freesentation 은 파일이 저장소에 없어 설치된 환경에서만 보였던
+     자리표시자였고, 그 뒤 체인(Pretendard 등)은 REATIC 로드 실패 시의 대체 글꼴로 남겨 둔다. */
+  --font-sans: 'REATIC', 'Freesentation', 'Pretendard', system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
   /* Spacing scale (additive; existing colors untouched) */
   --space-1: 4px;
   --space-2: 8px;
