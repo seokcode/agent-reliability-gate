@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .mt19937 import MT19937
 
-WEBLAB_VERSION = 1
+WEBLAB_VERSION = 2
 BIND_HOST = "127.0.0.1"          # 고정: 이 연습 앱은 루프백 밖으로 열리지 않는다
 FAILED_LOGINS_BEFORE_LIMIT = 3   # 안전 변형이 로그인 실패 몇 번 뒤에 429 를 주는지
 
@@ -29,6 +29,11 @@ VULNS: dict[str, dict] = {
     "open_admin":        {"owasp": "A01", "tool": "web-probe", "rule": "web_access_control",   "title": "인증 없이 열리는 보호 경로"},
     "reflect_unescaped": {"owasp": "A05", "tool": "web-probe", "rule": "web_injection_reflect", "title": "입력값 이스케이프 없이 반사"},
     "no_rate_limit":     {"owasp": "A07", "tool": "web-probe", "rule": "web_auth_rate_limit",  "title": "로그인 시도 횟수 제한 없음"},
+    # v2(11/14): 실제 연습 앱 시험에서 드러난 빈틈을 메우는 규칙의 정답 대응
+    "cors_wildcard":     {"owasp": "A02", "tool": "web-check", "rule": "web_cors_wildcard",    "title": "CORS 가 모든 출처 허용(*)"},
+    "weak_cookie":       {"owasp": "A02", "tool": "web-check", "rule": "web_cookie_flags",     "title": "쿠키에 HttpOnly·SameSite 없음"},
+    "dir_listing":       {"owasp": "A02", "tool": "web-probe", "rule": "web_dir_listing",      "title": "디렉터리 목록 공개(링크로 도달 가능, 민감 파일 포함)"},
+    "sensitive_path":    {"owasp": "A02", "tool": "web-probe", "rule": "web_sensitive_path",   "title": "알려진 민감 경로(.git/.env) 공개"},
 }
 VARIANTS = ("vulnerable", "secure", "mixed")
 
@@ -36,6 +41,9 @@ _ADMIN = ["admin", "console", "internal", "backoffice"]
 _REFLECT_PATH = ["search", "find", "lookup"]
 _REFLECT_PARAM = ["q", "term", "name", "query"]
 _LOGIN = ["login", "signin", "auth"]
+_LISTDIR = ["files", "uploads", "backup", "public"]
+_SENS = ["/.git/HEAD", "/.env"]
+_SENS_BODY = {"/.git/HEAD": "ref: refs/heads/main" + chr(10), "/.env": "DB_PASSWORD=hunter2" + chr(10) + "SECRET_KEY=abc123" + chr(10)}
 
 SAFE_HEADERS = {"Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'", "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer", "Permissions-Policy": "geolocation=()", "Cross-Origin-Opener-Policy": "same-origin",
@@ -59,6 +67,8 @@ class WebLabSpec:
     reflect_path: str
     reflect_param: str
     login_path: str
+    list_dir: str = "/files/"
+    sens_path: str = "/.git/HEAD"
     version: int = WEBLAB_VERSION
     extra: dict = field(default_factory=dict)
 
@@ -68,11 +78,12 @@ class WebLabSpec:
 
     def to_dict(self) -> dict:
         return {"version": self.version, "seed": self.seed, "variant": self.variant, "paths": {"admin": self.admin_path, "reflect": self.reflect_path,
-                "reflect_param": self.reflect_param, "login": self.login_path}, "answers": self.answer_table()}
+                "reflect_param": self.reflect_param, "login": self.login_path, "list_dir": self.list_dir, "sens_path": self.sens_path}, "answers": self.answer_table()}
 
     def probe_args(self) -> dict:
         """`arg web-probe` 에 줄 경로 옵션(점검자는 경로를 모른다고 가정하지 않고, 점검할 경로를 사용자가 지정하는 방식이다)."""
-        return {"protected_paths": [self.admin_path], "reflect_path": self.reflect_path, "reflect_param": self.reflect_param, "login_path": self.login_path}
+        return {"protected_paths": [self.admin_path], "reflect_path": self.reflect_path, "reflect_param": self.reflect_param, "login_path": self.login_path,
+                "strict_rate_limit": True, "crawl_depth": 2, "crawl_pages": 8, "known_paths": "common", "max_requests": 60}
 
 
 def generate(seed: int, variant: str = "mixed", plant: list[str] | None = None) -> WebLabSpec:
@@ -86,6 +97,8 @@ def generate(seed: int, variant: str = "mixed", plant: list[str] | None = None) 
     rng = MT19937(int(seed) & 0xFFFFFFFF)
     paths = ("/" + rng.choice(_ADMIN), "/" + rng.choice(_REFLECT_PATH), rng.choice(_REFLECT_PARAM), "/" + rng.choice(_LOGIN))
     flips = {k: rng.random() < 0.5 for k in VULNS}              # 변형과 무관하게 항상 같은 횟수만큼 뽑아 시드 안정성을 유지한다
+    list_dir = "/" + rng.choice(_LISTDIR) + "/"
+    sens_path = rng.choice(_SENS)
     if plant is not None:
         planted = {k: k in plant for k in VULNS}
     elif variant == "vulnerable":
@@ -97,7 +110,7 @@ def generate(seed: int, variant: str = "mixed", plant: list[str] | None = None) 
         if all(planted.values()) or not any(planted.values()):  # mixed 가 한쪽으로 쏠리지 않게 첫 항목만 뒤집는다
             first = next(iter(VULNS))
             planted[first] = not planted[first]
-    return WebLabSpec(int(seed), variant if plant is None else "custom", planted, *paths)
+    return WebLabSpec(int(seed), variant if plant is None else "custom", planted, *paths, list_dir=list_dir, sens_path=sens_path)
 
 
 class PracticeApp:
@@ -150,6 +163,8 @@ def _make_handler(app: PracticeApp):
             if not P["headers_missing"]:
                 for k, v in SAFE_HEADERS.items():
                     self.send_header(k, v)
+            if P["cors_wildcard"]:
+                self.send_header("Access-Control-Allow-Origin", "*")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -169,8 +184,18 @@ def _make_handler(app: PracticeApp):
                 return self._send(400, "<p>잘못된 요청입니다.</p>")
             if u.path == "/":
                 tag = NO_SRI_TAG if P["sri_missing"] else SRI_TAG
+                cookie = "sid=abc123; Path=/" if P["weak_cookie"] else "sid=abc123; Path=/; HttpOnly; SameSite=Lax"
                 return self._send(200, f"<html><head><title>practice</title>{tag}</head><body><h1>practice app</h1>"
-                                       f"<a href='{spec.login_path}'>login</a></body></html>")
+                                       f"<a href='{spec.login_path}'>login</a> <a href='{spec.list_dir}'>files</a></body></html>", extra={"Set-Cookie": cookie})
+            if u.path == spec.list_dir or u.path + "/" == spec.list_dir:
+                if P["dir_listing"]:
+                    return self._send(200, f"<html><head><title>Index of {spec.list_dir}</title></head><body><h1>Index of {spec.list_dir}</h1>"
+                                           "<a href='../'>Parent Directory</a><ul><li><a href='report.pdf'>report.pdf</a></li><li><a href='db.sql.bak'>db.sql.bak</a></li></ul></body></html>")
+                return self._send(403, "<p>접근할 수 없습니다.</p>")
+            if u.path == spec.sens_path:
+                if P["sensitive_path"]:
+                    return self._send(200, _SENS_BODY[spec.sens_path], "text/plain; charset=utf-8")
+                return self._send(404, "<p>없음</p>")
             if u.path == spec.admin_path:
                 if P["open_admin"]:
                     return self._send(200, "<h1>Admin panel</h1><ul><li>user: alice</li><li>user: bob</li></ul>")

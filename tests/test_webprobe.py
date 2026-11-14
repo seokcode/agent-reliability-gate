@@ -12,6 +12,7 @@ from arg.gen import weblab as wl
 def _kw(spec):
     a = spec.probe_args()
     return dict(protected_paths=a["protected_paths"], reflect_path=a["reflect_path"], reflect_param=a["reflect_param"], login_path=a["login_path"],
+                strict_rate_limit=a["strict_rate_limit"], crawl_depth=a["crawl_depth"], crawl_pages=a["crawl_pages"], known_paths=a["known_paths"], max_requests=a["max_requests"],
                 interval=0, i_own_this_target=True)
 
 
@@ -143,7 +144,7 @@ def test_probe_matches_answer_table(variant):
             res = wp.probe(app.url, **_kw(spec))
         s = wl.score_detection(spec, res["findings"], ("web-probe",))
         assert s["fn"] == 0 and s["fp"] == 0, (seed, variant, s["per_vuln"], res["findings"])
-        assert res["requests"] <= wp.MAX_REQUESTS_DEFAULT
+        assert res["requests"] <= spec.probe_args()["max_requests"]
 
 
 def test_combined_webcheck_and_probe_recall_and_false_positives():
@@ -155,7 +156,7 @@ def test_combined_webcheck_and_probe_recall_and_false_positives():
             findings = wc.evaluate(wc.fetch(app.url, allow_private=True))["findings"] + wp.probe(app.url, **_kw(spec))["findings"]
         s = wl.score_detection(spec, findings)
         tp, fn, fp, tn = tp + s["tp"], fn + s["fn"], fp + s["fp"], tn + s["tn"]
-    print(f"web-check+web-probe 30 시드(mixed, 6종): TP={tp} FN={fn} FP={fp} TN={tn} recall={tp/(tp+fn):.2f} precision={tp/(tp+fp):.2f}")
+    print(f"web-check+web-probe 30 시드(mixed, 10종): TP={tp} FN={fn} FP={fp} TN={tn} recall={tp/(tp+fn):.2f} precision={tp/(tp+fp):.2f}")
     assert fn == 0 and fp == 0 and tp > 0 and tn > 0
 
 

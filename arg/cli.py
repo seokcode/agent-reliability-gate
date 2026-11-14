@@ -13,7 +13,7 @@
   arg db upgrade [--to head]                                                        alembic upgrade 를 프로그램적으로 실행
   arg db check                                                                      연결 + 스키마 head 검사(exit 0/1/2, CI·헬스체크용)
 설정은 환경변수(.env.example 참고). 비교는 report-only 라서 결과가 나빠도 실패 종료 코드를 내지 않는다."""
-import argparse, json, pathlib, shutil, sys, time
+import argparse, json, os, pathlib, shutil, sys, time
 
 from . import common as ac
 from .mdutil import md_cell
@@ -577,9 +577,14 @@ def cmd_scan_compare(a):
 def cmd_web_check(a):
     """배포된 URL 의 응답 헤더를 점검한다(#154). 헤더 경고는 차단하지 않고(warn) 종료 코드 0, 요청 실패는 2."""
     from . import webcheck as wc
+    from . import webprobe as wp
     try:
-        res = wc.evaluate(wc.fetch(a.url, allow_private=a.allow_private, timeout=a.timeout, probe=not a.no_probe))
-    except wc.WebCheckError as e:
+        sess = wp.load_session(a.session_file) if (a.session_file or os.environ.get("ARG_PROBE_COOKIE") or os.environ.get("ARG_PROBE_HEADER")) else None
+        res = wc.evaluate(wc.fetch(a.url, allow_private=a.allow_private, timeout=a.timeout, probe=not a.no_probe,
+                                   session_headers=({**sess.headers_for_request(), **({"Cookie": ";".join(f"{k}={v}" for k, v in sess.cookies().items())} if sess.cookies() else {})} if sess else None)))
+        if sess:
+            res["session"] = sess.summary()
+    except (wc.WebCheckError, wp.ProbeError) as e:
         print("arg web-check:", e, file=sys.stderr)
         return 2
     md = wc.markdown(res)
@@ -597,9 +602,20 @@ def cmd_web_probe(a):
     """허가받은 대상에만 하는 능동 점검(A01·A05·A07). 허가 확인에 실패하면 요청 없이 종료 코드 2."""
     from . import webprobe as wp
     try:
+        sess = wp.load_session(a.session_file) if (a.session_file or os.environ.get("ARG_PROBE_COOKIE") or os.environ.get("ARG_PROBE_HEADER")) else None
+        extra = {}
+        for kv in a.login_field or []:
+            if "=" not in kv:
+                raise wp.ProbeError("--login-field 는 이름=값 형식이다")
+            k, v = kv.split("=", 1)
+            extra[k] = v
         res = wp.probe(a.url, allowlist=a.allowlist, i_own_this_target=a.i_own_this_target, allow_public=a.allow_public, protected_paths=a.protected_path,
                        reflect_path=a.reflect_path, reflect_param=a.reflect_param, login_path=a.login_path, user_field=a.user_field, pass_field=a.pass_field,
-                       attempts=a.attempts, max_requests=a.max_requests, interval=a.interval, timeout=a.timeout)
+                       attempts=a.attempts, max_requests=a.max_requests, interval=a.interval, timeout=a.timeout, session=sess,
+                       crawl_depth=a.crawl_depth, crawl_pages=a.crawl_pages, known_paths=a.known_paths, login_method=a.login_method,
+                       login_format=a.login_format, login_extra=extra, login_csrf=a.login_csrf, login_page=a.login_page,
+                       redirect_path=a.redirect_path, redirect_param=a.redirect_param, strict_rate_limit=a.strict_rate_limit, session_id_path=a.session_id_path,
+                       session_id_cookie=a.session_id_cookie, session_id_method=a.session_id_method)
     except (wp.ProbeRefused, wp.ProbeError) as e:
         print("arg web-probe:", e, file=sys.stderr)
         return 2
@@ -872,6 +888,7 @@ def main(argv=None):
     wcp = sub.add_parser("web-check", help="배포된 URL 의 응답 헤더 점검(#154, 모델 호출 없음)")
     wcp.add_argument("url"); wcp.add_argument("--allow-private", action="store_true", help="사설·루프백 주소 허용(로컬 시험용, 기본은 막음)")
     wcp.add_argument("--no-probe", action="store_true", help="이상 입력 요청(스택 트레이스 점검)을 보내지 않는다(요청 1회만)")
+    wcp.add_argument("--session-file", help="인증 세션 파일(줄마다 `Header: 값` 또는 `a=b; c=d` 쿠키). 값은 출력·기록하지 않고 처음 요청한 출처에만 보낸다. 환경변수 ARG_PROBE_COOKIE·ARG_PROBE_HEADER 도 가능")
     wcp.add_argument("--timeout", type=float, default=10.0); wcp.add_argument("--out"); wcp.add_argument("--md"); wcp.set_defaults(fn=cmd_web_check)
     wpp = sub.add_parser("web-probe", help="허가받은 대상에만 하는 능동 점검(A01·A05·A07, 모델 호출 없음). 허용 목록 또는 --i-own-this-target 필요")
     wpp.add_argument("url")
@@ -883,7 +900,19 @@ def main(argv=None):
     wpp.add_argument("--login-path", help="로그인 POST 경로(A07: 존재하지 않는 계정에 틀린 비밀번호만 보낸다)")
     wpp.add_argument("--user-field", default="username"); wpp.add_argument("--pass-field", default="password")
     wpp.add_argument("--attempts", type=int, default=6, help="로그인 시도 횟수(1~10, 기본 6)")
-    wpp.add_argument("--max-requests", type=int, default=20, help="총 요청 상한(1~50, 기본 20)")
+    wpp.add_argument("--max-requests", type=int, default=None, help="총 요청 상한(1~100). 생략하면 계획한 요청 수(최소 20)로 자동 설정")
+    wpp.add_argument("--session-file", help="인증 세션 파일(줄마다 `Header: 값` 또는 `a=b; c=d` 쿠키, .gitignore 되는 로컬 파일). 값은 출력·기록하지 않고 접속 대상에만 보낸다. 환경변수 ARG_PROBE_COOKIE·ARG_PROBE_HEADER 도 가능")
+    wpp.add_argument("--crawl-depth", type=int, default=0, help="허가 대상 안 같은 출처 링크 크롤링 깊이(0=안 함, 최대 3). 시작 `/` + robots.txt·sitemap.xml")
+    wpp.add_argument("--crawl-pages", type=int, default=10, help="크롤링 페이지 수 상한(1~40, 기본 10)")
+    wpp.add_argument("--known-paths", help="알려진 노출 경로 프로필(쉼표 구분): common, wordpress, juice-shop. 본문 서명이 맞을 때만 지적")
+    wpp.add_argument("--login-method", default="POST", choices=["POST", "GET"]); wpp.add_argument("--login-format", default="form", choices=["form", "json"])
+    wpp.add_argument("--login-field", action="append", help="로그인 요청에 더 넣을 필드 이름=값(반복 가능, 예: Login=Login)")
+    wpp.add_argument("--login-csrf", help="로그인 페이지의 CSRF 토큰 필드 이름(`auto` 이면 이름에 csrf/token 이 들어간 hidden 입력). 시도마다 페이지를 먼저 받는다")
+    wpp.add_argument("--login-page", help="CSRF 토큰을 받을 페이지 경로(기본: 로그인 경로)")
+    wpp.add_argument("--redirect-path"); wpp.add_argument("--redirect-param", help="열린 리디렉션 점검: 이 경로·파라미터에 외부 주소를 넣어 Location 이 그대로 나오는지(따라가지 않음)")
+    wpp.add_argument("--strict-rate-limit", action="store_true", help="이 앱은 로그인 잠금을 응답(429·잠금 문구)으로 알린다고 보증한다. 켜면 신호가 없고 응답이 시도마다 같을 때 warn 으로 확정 지적한다(기본은 info: 조용한 잠금 앱 오탐 방지)")
+    wpp.add_argument("--session-id-path"); wpp.add_argument("--session-id-cookie", help="세션 ID 예측성 점검: 이 경로를 3번 요청해 이 쿠키의 숫자가 일정 간격으로 늘어나는지")
+    wpp.add_argument("--session-id-method", default="POST", choices=["POST", "GET"])
     wpp.add_argument("--interval", type=float, default=0.5, help="요청 간격(초, 기본 0.5)")
     wpp.add_argument("--timeout", type=float, default=10.0); wpp.add_argument("--out"); wpp.add_argument("--md"); wpp.set_defaults(fn=cmd_web_probe)
     wl = sub.add_parser("web-lab", help="정답을 아는 취약 연습 앱을 127.0.0.1 에 띄우고 정답표 출력(점검 도구 검증용)")
