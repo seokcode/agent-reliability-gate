@@ -304,11 +304,6 @@ ul.plain li { padding: 6px 0; border-bottom: 1px solid var(--border); }
 [role='tab'][aria-selected='true'] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
 button { cursor: pointer; }
 .pill.tone-warn { background: var(--warn); color: #3a2d00; }
-/* 결정 범례(덱의 pass/warn/fail/not_ready 칩+캡션 카드, slide "DECISION"): DecisionBadge 를 칩으로 쓰고 아래에 짧은 설명을 둔다. */
-.decision-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); margin: var(--space-3) 0 var(--space-5); }
-.decision-legend .dl-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-3); }
-.decision-legend .pill { font-size: 0.85rem; padding: 6px 14px; }
-.decision-legend .dl-desc { margin: 8px 0 0; font-size: 0.82rem; color: var(--muted); }
 
 .help { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); margin: 16px 0; max-width: 760px; box-shadow: var(--shadow-sm); }
 .help h2 { margin-top: 0; font-size: 1.05rem; }
@@ -355,17 +350,6 @@ button { cursor: pointer; }
 
 /* 통계 카드(덱의 큰 숫자 카드): 위쪽 금색 띠 + 큰 숫자 */
 .run { position: relative; border-top: 3px solid var(--accent); }
-.big { font-size: 2.2rem; font-weight: 800; margin: 4px 0; color: var(--accent); }
-.bar { display: inline-block; width: 160px; height: 8px; margin-left: 10px; background: var(--border); border-radius: 4px; vertical-align: middle; overflow: hidden; }
-.bar-fill { display: block; height: 100%; background: var(--muted); }
-.bar-fill.tone-good { background: var(--good); }
-.bar-fill.tone-bad { background: var(--bad); }
-.bar-fill.tone-warn { background: var(--warn); }
-.trend { display: flex; flex-wrap: wrap; gap: 4px; }
-.dot { width: 14px; height: 14px; border-radius: 3px; background: var(--border); display: inline-block; }
-.dot.tone-good { background: var(--good); }
-.dot.tone-bad { background: var(--bad); }
-.dot.tone-warn { background: var(--warn); }
 
 /* 접근성: 키보드 포커스가 보이도록, 본문으로 건너뛰기 링크는 포커스를 받을 때만 나타난다 */
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }

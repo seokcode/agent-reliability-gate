@@ -328,3 +328,38 @@ describe('접근성·내비게이션(#31 첫 조각, #123 사이드바)', () => 
     await waitFor(() => expect(screen.queryByText('불러오는 중…')).not.toBeInTheDocument())
   })
 })
+
+describe('화면 구성(2026-11-14 재설계)', () => {
+  it('실행 탭: 새로고침 버튼은 제목 머리 안에 있고 본문 패널에는 없다', async () => {
+    render(<ApiApp />)
+    await goTo('실행')
+    const btn = await screen.findByRole('button', { name: '새로고침' })
+    expect(btn.closest('.page-head')).not.toBeNull()
+    const inPanel = Array.from(document.querySelectorAll('.panel button')).filter((b) => b.textContent === '새로고침')
+    expect(inPanel).toHaveLength(0)
+  })
+
+  it('탭마다 페이지 제목(h1)은 하나뿐이다', async () => {
+    render(<ApiApp />)
+    await goTo('대시보드')
+    await screen.findByTestId('pass-rate')
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+  })
+
+  it('대시보드는 맨 위에 숫자 카드 4칸을 보여 주고 세로 밑줄 목록을 쓰지 않는다', async () => {
+    render(<ApiApp />)
+    await goTo('대시보드')
+    await screen.findByTestId('pass-rate')
+    expect(document.querySelectorAll('.kpi')).toHaveLength(4)
+    for (const label of ['release 통과율', '예외 승인', '최근 실행', '차단된 결정']) expect(screen.getByText(label)).toBeInTheDocument()
+    expect(document.querySelector('ul.plain')).toBeNull()
+  })
+
+  it('승인 탭은 데이터셋·정책을 카드로 나눠 보여 주고 세로 밑줄 목록을 쓰지 않는다', async () => {
+    render(<ApiApp />)
+    await goTo('승인')
+    expect(await screen.findByRole('heading', { name: '데이터셋' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '정책 기준값' })).toBeInTheDocument()
+    expect(document.querySelector('ul.plain')).toBeNull()
+  })
+})
