@@ -109,7 +109,7 @@ class PracticeApp:
         self.failed_logins = 0
         self._lock = threading.Lock()
         self._srv = ThreadingHTTPServer((BIND_HOST, port), _make_handler(self))
-        self._thread = threading.Thread(target=self._srv.serve_forever, daemon=True)
+        self._thread = threading.Thread(target=lambda: self._srv.serve_forever(poll_interval=0.02), daemon=True)
 
     @property
     def url(self) -> str:

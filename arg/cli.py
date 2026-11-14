@@ -568,7 +568,7 @@ def cmd_web_check(a):
     """배포된 URL 의 응답 헤더를 점검한다(#154). 헤더 경고는 차단하지 않고(warn) 종료 코드 0, 요청 실패는 2."""
     from . import webcheck as wc
     try:
-        res = wc.evaluate(wc.fetch(a.url, allow_private=a.allow_private, timeout=a.timeout))
+        res = wc.evaluate(wc.fetch(a.url, allow_private=a.allow_private, timeout=a.timeout, probe=not a.no_probe))
     except wc.WebCheckError as e:
         print("arg web-check:", e, file=sys.stderr)
         return 2
@@ -813,6 +813,7 @@ def main(argv=None):
     sx.add_argument("--out"); sx.add_argument("--md"); sx.set_defaults(fn=cmd_scan_compare)
     wcp = sub.add_parser("web-check", help="배포된 URL 의 응답 헤더 점검(#154, 모델 호출 없음)")
     wcp.add_argument("url"); wcp.add_argument("--allow-private", action="store_true", help="사설·루프백 주소 허용(로컬 시험용, 기본은 막음)")
+    wcp.add_argument("--no-probe", action="store_true", help="이상 입력 요청(스택 트레이스 점검)을 보내지 않는다(요청 1회만)")
     wcp.add_argument("--timeout", type=float, default=10.0); wcp.add_argument("--out"); wcp.add_argument("--md"); wcp.set_defaults(fn=cmd_web_check)
     mt = sub.add_parser("matrix", help="같은 데이터셋의 실행 결과 여러 개를 한 표로 비교(모델·프롬프트 교체 후보, #144)")
     mt.add_argument("results", nargs="+", help="arg run 이 만든 결과 JSON 2개 이상"); mt.add_argument("--baseline", type=int, default=0, help="기준 실행의 번호(0부터, 기본 첫 번째)")
