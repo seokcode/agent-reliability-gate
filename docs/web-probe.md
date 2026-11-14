@@ -34,7 +34,7 @@ arg web-probe https://staging.example.com/ --allowlist allow.json --allow-public
 종료 코드: 점검 완료 0(경고가 있어도 차단하지 않음), 허가 거부·인자 오류·요청 실패 2.
 
 ## 정답표 대조 결과 (테스트가 매번 계산)
-연습 앱 30시드(mixed) × 6종 취약점: **재현율 1.00, 오탐 0** (TP 103 / FN 0 / FP 0 / TN 77; `tests/test_webprobe.py::test_combined_webcheck_and_probe_recall_and_false_positives`).
+연습 앱 30시드(mixed) × 10종 취약점(11/14 보강으로 4종 추가): **재현율 1.00, 오탐 0** (TP 159 / FN 0 / FP 0 / TN 141; 이전 6종은 103/0/0/77; `tests/test_webprobe.py::test_combined_webcheck_and_probe_recall_and_false_positives`).
 **주의:** 연습 앱은 우리가 만든 단순 패턴이라 100% 가 나오는 것이 당연하다. 이는 "규칙이 의도대로 동작하고 회귀하지 않는다"는 시험이지 실제 앱을 다 잡는다는 보증이 아니다.
 
 ## 한계
@@ -43,3 +43,14 @@ arg web-probe https://staging.example.com/ --allowlist allow.json --allow-public
 - 시도 제한: N번 안에 제한 신호가 없으면 경고. N번 뒤에 걸리는 제한은 미탐, IP별·계정별 제한 구분 불가.
 - 이상 입력 요청 한 번에 오류를 안 내는 앱의 스택 트레이스 노출은 미탐. SRI·혼합 콘텐츠는 HTML 정규식이라 동적 삽입 스크립트는 못 본다.
 - DNS rebinding(점검 도중 주소가 바뀜)은 막지 못한다. 연습 앱은 실제 프레임워크·WAF·인증 흐름을 흉내 내지 못한다.
+
+## 11/14 확장: 인증 세션·크롤링·알려진 경로 (허가 대상 한정)
+실제 연습 앱(Juice Shop·DVWA)과 실서비스형 앱에서 시험한 결과로 보강했다(`reports/06`, `reports/09`). **허가 규칙은 그대로**(허용 목록 또는 `--i-own-this-target`, 공개 주소는 허용 목록 + `--allow-public`).
+- **인증 세션**: `--session-file`(줄마다 `Cookie: a=b; c=d` 또는 `Header: 값`, `a=b; c=d` 한 줄이면 쿠키로 본다)이나 환경변수 `ARG_PROBE_COOKIE`·`ARG_PROBE_HEADER`. 반사·로그인·크롤링·리디렉션·세션 ID 점검에만 붙고 **접근 제어(A01)는 항상 세션 없이** 보낸다. 값은 출력·결과 JSON·마크다운·오류 문장에 쓰지 않고(이름만 기록) 접속 대상 호스트 밖으로 보내지 않는다(리디렉션을 따라가지 않고, `web-check` 는 출처가 바뀌면 세션을 뺀다). 세션 파일은 `*.local.txt`·`*.session` 으로 `.gitignore` 된다. 세션이 만료돼 로그인 화면으로 이동하면 점검 불가로 보고한다.
+- **크롤링** `--crawl-depth`(0~3) `--crawl-pages`(1~40): 시작 `/` + `robots.txt`·`sitemap.xml` 경로에서 **같은 출처** 링크만 따라간다. 정적 자산과 `logout`·`delete`·`reset` 같은 상태 변경 링크는 요청하지 않는다. 페이지마다 오류 노출·디렉터리 목록·민감 파일·CORS·CSP 규칙을 적용한다.
+- **알려진 경로** `--known-paths common,wordpress,juice-shop`: 사전 목록(`.git/HEAD`·`.env`·`phpinfo.php`·`/metrics`·`php.ini`·`setup.php` 등)을 요청하고 **본문 서명이 맞을 때만** 지적한다. 무작위 경로로 기준선을 먼저 보고, 모든 경로에 같은 응답을 주는 SPA 에서는 서명이 맞아도 건너뛴다. `juice-shop` 은 앱 전용 프로필이다(범용 규칙이 아니므로 보고서에서 따로 센다).
+- **로그인 점검 보강**: `--login-method GET|POST`, `--login-format form|json`, `--login-field 이름=값`, `--login-csrf auto|필드명`(시도마다 토큰을 새로 받고 서버가 준 쿠키를 이어 보냄. 서버가 토큰을 거부하면 "판단 불가"로 보고하고 지적하지 않는다).
+- **열린 리디렉션** `--redirect-path --redirect-param`: 외부 `.invalid` 주소를 넣어 Location 이 그대로 나오는지만 본다(따라가지 않음). **세션 ID 예측성** `--session-id-path --session-id-cookie`: 같은 요청을 3번 보내 숫자 쿠키가 일정 간격으로 늘어나는지 본다.
+- **요청 상한**: `--max-requests` 를 생략하면 계획한 요청 수(최소 20, 최대 100)로 자동 설정한다.
+- `web-check` 보강: 첫 응답에도 오류 노출 규칙 적용, HTML 로 렌더링된 스택 트레이스 인식, CORS `*`·`null`, CSP 의 `unsafe-inline`·`*`·사용자 콘텐츠 호스트(pastebin 등) 지적.
+- 한계 추가: 조용한 잠금(Grafana 처럼 잠겨도 같은 401 문구)은 시도 제한 점검이 "제한 없음"으로 잘못 보고한다(오탐). 일반 SPA 는 링크가 JS 로 만들어져 크롤링이 거의 못 찾는다. 상태를 바꾸는 점검(저장형 XSS 등)과 취약점 페이로드는 하지 않는다.
