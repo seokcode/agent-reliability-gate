@@ -1,9 +1,12 @@
 """배포된 URL 의 **응답 헤더**를 점검한다(T1 결정적 규칙, 모델 호출 없음). 설정 파일 규칙(`infra_rules.web_headers_*`)과 같은 기준(OWASP Secure Headers Project)을
 실제로 나가는 응답에 적용한다 — 설정 파일에는 있어도 프록시·CDN 에서 사라지거나, 설정 파일에 없어도 앞단이 붙이는 경우를 잡는다.
 
-안전: 사용자가 지정한 URL 하나에 GET 한 번만 보낸다(본문은 읽지 않는다). http/https 만, 리디렉션은 최대 3번(같은 규칙으로 추적), 타임아웃 있음.
-기본으로 사설·루프백 주소는 막는다(`allow_private=False`) — CI 러너가 내부망을 긁는 도구가 되지 않게. 로컬 시험은 `--allow-private`.
-한계: 헤더 존재·형식만 본다(CSP 정책 내용의 적정성은 판단하지 않는다). 한 번의 요청이라 경로별·인증 후 응답의 차이는 보지 못한다. 서버 시각·캐시에 따라 달라질 수 있다."""
+안전(11/14 완화판): 사용자가 지정한 URL 에 **페이지 GET 1회(+리디렉션)와 이상 입력 GET 1회, 요청 최대 2회**를 보낸다. 이전 판(GET 1회·본문 안 읽음)에서 두 가지를 완화했다:
+(1) 응답 본문을 **크기 상한(MAX_BODY) 안에서 읽는다** — 외부 스크립트 SRI·혼합 콘텐츠·비밀번호 폼 점검용.
+(2) 같은 경로에 이상 입력(따옴표·널 문자 쿼리) GET 1회를 더 보낸다 — 스택 트레이스 노출 점검용(`--no-probe` 로 끄면 이전처럼 1회).
+그대로인 것: http/https 만, 리디렉션 최대 3번(이상 입력 요청은 리디렉션을 따라가지 않는다), 타임아웃, 기본으로 사설·루프백 주소 차단(`allow_private=False`, 로컬 시험은 `--allow-private`).
+이 도구는 **수동적 점검**이다: 로그인·쓰기·반복 요청을 하지 않는다. 능동 점검(접근 제어·반사·로그인 제한)은 허가 확인이 필요한 별도 도구 `arg web-probe`.
+한계: 헤더·본문 패턴만 본다(CSP 정책 내용의 적정성은 판단하지 않는다). 경로별·인증 후 응답의 차이는 보지 못한다. 이상 입력 한 번에 오류를 안 내는 앱의 오류 노출은 못 잡는다(미탐). 서버 시각·캐시에 따라 달라질 수 있다."""
 from __future__ import annotations
 
 import http.client
@@ -16,6 +19,9 @@ import urllib.parse
 from .infra_rules import CORE_HEADERS, DEPRECATED_HEADERS, EXTRA_HEADERS
 
 MAX_REDIRECTS = 3
+MAX_BODY = 262144            # 본문은 이 바이트까지만 읽는다(256KiB). 넘으면 body_truncated=True
+PROBE_QUERY = "arg_probe=%27%22%3C%00"      # 이상 입력: 작은따옴표·큰따옴표·꺾쇠·널 문자(읽기 전용 GET 이라 상태를 바꾸지 않는다)
+TEXT_TYPES = ("text/", "json", "xml", "javascript")
 HSTS_MIN_AGE = 15552000      # 180일: OWASP 계열 권장의 하한으로 널리 쓰이는 값(제안 기준이며 정책 문서가 아니다)
 
 
@@ -34,45 +40,127 @@ def _check_host(host: str, allow_private: bool) -> None:
             raise WebCheckError(f"사설·루프백 주소는 기본으로 막는다: {host} -> {ip} (로컬 시험은 --allow-private)")
 
 
-def fetch(url: str, allow_private: bool = False, timeout: float = 10.0, verify_tls: bool = True) -> dict:
-    """URL 에 GET 한 번(본문 안 읽음). 반환: {url, final_url, status, https, headers{소문자: [값…]}, redirects[], tls_verified}."""
+def _once(u, path: str, allow_private: bool, timeout: float, verify_tls: bool):
+    """요청 한 번(리디렉션 안 따라감). 반환: (status, headers{소문자:[값…]}, body_text, truncated). 본문은 텍스트 계열만 MAX_BODY 까지 읽는다."""
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise WebCheckError("http/https URL 만 지원한다")
+    _check_host(u.hostname, allow_private)
+    port = u.port or (443 if u.scheme == "https" else 80)
+    ctx = None
+    if u.scheme == "https":
+        ctx = ssl.create_default_context()
+        if not verify_tls:
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    conn = (http.client.HTTPSConnection(u.hostname, port, timeout=timeout, context=ctx) if ctx else http.client.HTTPConnection(u.hostname, port, timeout=timeout))
+    try:
+        conn.request("GET", path, headers={"User-Agent": "arg-web-check/1", "Accept": "text/html,*/*", "Connection": "close"})
+        r = conn.getresponse()
+        hdrs: dict[str, list[str]] = {}
+        for k, v in r.getheaders():
+            hdrs.setdefault(k.lower(), []).append(v)
+        body, trunc = "", False
+        ctype = (hdrs.get("content-type") or [""])[0].lower()
+        if not ctype or any(t in ctype for t in TEXT_TYPES):
+            raw = r.read(MAX_BODY + 1)
+            trunc = len(raw) > MAX_BODY
+            body = raw[:MAX_BODY].decode("utf-8", "replace")
+        return r.status, hdrs, body, trunc
+    except (OSError, http.client.HTTPException) as e:
+        raise WebCheckError(f"요청 실패: {e}") from None
+    finally:
+        conn.close()
+
+
+def fetch(url: str, allow_private: bool = False, timeout: float = 10.0, verify_tls: bool = True, probe: bool = True) -> dict:
+    """URL 에 GET(리디렉션 최대 3번 추적) + 선택적 이상 입력 GET 1회. 반환: {url, final_url, status, https, headers{소문자: [값…]}, redirects[],
+    tls_verified, body, body_truncated, probe{status, headers, body, url}|None, requests}. `requests` 는 실제로 보낸 요청 수(리디렉션 포함)."""
     redirects: list[str] = []
     cur = url
+    n = 0
     for _ in range(MAX_REDIRECTS + 1):
         u = urllib.parse.urlsplit(cur)
-        if u.scheme not in ("http", "https") or not u.hostname:
-            raise WebCheckError("http/https URL 만 지원한다")
-        _check_host(u.hostname, allow_private)
-        port = u.port or (443 if u.scheme == "https" else 80)
         path = (u.path or "/") + (f"?{u.query}" if u.query else "")
-        ctx = None
-        if u.scheme == "https":
-            ctx = ssl.create_default_context()
-            if not verify_tls:
-                ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-        conn = (http.client.HTTPSConnection(u.hostname, port, timeout=timeout, context=ctx) if ctx else http.client.HTTPConnection(u.hostname, port, timeout=timeout))
-        try:
-            conn.request("GET", path, headers={"User-Agent": "arg-web-check/0", "Accept": "text/html,*/*", "Connection": "close"})
-            r = conn.getresponse()
-            hdrs: dict[str, list[str]] = {}
-            for k, v in r.getheaders():
-                hdrs.setdefault(k.lower(), []).append(v)
-            status = r.status
-        except (OSError, http.client.HTTPException) as e:
-            raise WebCheckError(f"요청 실패: {e}") from None
-        finally:
-            conn.close()
+        status, hdrs, body, trunc = _once(u, path, allow_private, timeout, verify_tls)
+        n += 1
         loc = (hdrs.get("location") or [None])[0]
         if status in (301, 302, 303, 307, 308) and loc:
             redirects.append(f"{status} {cur} -> {loc}")
             cur = urllib.parse.urljoin(cur, loc)
             continue
-        return {"url": url, "final_url": cur, "status": status, "https": u.scheme == "https", "headers": hdrs, "redirects": redirects, "tls_verified": verify_tls}
+        res = {"url": url, "final_url": cur, "status": status, "https": u.scheme == "https", "headers": hdrs, "redirects": redirects, "tls_verified": verify_tls,
+               "body": body, "body_truncated": trunc, "probe": None}
+        if probe:
+            pq = (u.query + "&" if u.query else "") + PROBE_QUERY
+            ps, ph, pb, _t = _once(u, (u.path or "/") + "?" + pq, allow_private, timeout, verify_tls)
+            n += 1
+            res["probe"] = {"status": ps, "headers": ph, "body": pb, "url": f"{u.scheme}://{u.netloc}{(u.path or '/')}?{pq}"}
+        res["requests"] = n
+        return res
     raise WebCheckError(f"리디렉션이 {MAX_REDIRECTS}번을 넘는다")
 
 
 def _f(rule, severity, msg, src):
     return {"rule": rule, "severity": severity, "message": msg, "source": src}
+
+
+_TAG = re.compile(r"<(script|link)\b([^>]*)>", re.I)
+_ATTR_SRC = re.compile(r"""\b(?:src|href)\s*=\s*["']?([^"'\s>]+)""", re.I)
+TRACE_PATTERNS = [
+    (re.compile(r"Traceback \(most recent call last\)"), "Python 스택 트레이스"),
+    (re.compile(r"\bat [\w.$<>]+\([\w$]+\.java:\d+\)"), "Java 스택 트레이스"),
+    (re.compile(r"\n\s+at .+\(.*:\d+:\d+\)"), "JavaScript 스택 트레이스"),
+    (re.compile(r"Exception in thread|System\.[A-Za-z.]*Exception|Stack trace:", re.I), "예외·스택 트레이스 문구"),
+    (re.compile(r"#\d+ [^\n]*\.php\(\d+\)"), "PHP 스택 트레이스"),
+    (re.compile(r"You have an error in your SQL syntax|SQLSTATE\[|sqlite3\.OperationalError|ORA-\d{5}|unterminated quoted string", re.I), "SQL 오류 메시지"),
+    (re.compile(r"Werkzeug Debugger|DEBUG = True|Whoops! There was an error", re.I), "디버그 화면"),
+]
+
+
+def _is_local(host: str | None) -> bool:
+    if not host:
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _body_findings(resp: dict, body: str) -> list[dict]:
+    """본문 규칙(A08 SRI, A04 일부: 혼합 콘텐츠·HTTP 비밀번호 폼). 정규식 기반이라 동적으로 삽입되는 스크립트는 못 본다."""
+    out = []
+    final = urllib.parse.urlsplit(resp["final_url"])
+    miss = []
+    for m in _TAG.finditer(body):
+        kind, attrs = m.group(1).lower(), m.group(2)
+        if kind == "link" and not re.search(r"""rel\s*=\s*["']?stylesheet""", attrs, re.I):
+            continue
+        sm = _ATTR_SRC.search(attrs)
+        if not sm:
+            continue
+        ref = sm.group(1)
+        host = urllib.parse.urlsplit(urllib.parse.urljoin(resp["final_url"], ref)).hostname
+        external = ref.startswith(("http://", "https://", "//")) and host and host != final.hostname
+        if external and not re.search(r"\bintegrity\s*=", attrs, re.I):
+            miss.append(host)
+        if resp["https"] and ref.lower().startswith("http://") and kind == "script":
+            out.append(_f("web_mixed_content", "warn", f"HTTPS 페이지가 HTTP 로 스크립트를 불러온다: {host}", "OWASP 전송 보안(A04 일부)"))
+    if miss:
+        out.append(_f("web_sri_missing", "warn", f"외부 스크립트·스타일 {len(miss)}개에 SRI(integrity) 없음: {', '.join(sorted(set(miss))[:3])}", "OWASP A08 무결성"))
+    if re.search(r"""<input\b[^>]*type\s*=\s*["']?password""", body, re.I) and not resp["https"] and not _is_local(final.hostname):
+        out.append(_f("web_password_over_http", "warn", "비밀번호 입력란이 HTTPS 가 아닌 페이지에 있다", "OWASP A04 전송 중 암호화"))
+    return out
+
+
+def _probe_findings(pr: dict) -> list[dict]:
+    """이상 입력 응답 규칙(A10): 스택 트레이스·SQL 오류·디버그 화면이 보이면 warn, 본문 노출 없이 5xx 만이면 info."""
+    for rx, label in TRACE_PATTERNS:
+        if rx.search(pr.get("body") or ""):
+            return [_f("web_error_leak", "warn", f"이상 입력에 {label} 가 응답 본문에 노출된다(상태 {pr['status']})", "OWASP A10 예외 처리")]
+    if pr["status"] >= 500:
+        return [_f("web_error_leak", "info", f"이상 입력에 서버 오류 {pr['status']} (본문 노출은 없음)", "OWASP A10 예외 처리")]
+    return []
 
 
 def evaluate(resp: dict) -> dict:
@@ -114,10 +202,18 @@ def evaluate(resp: dict) -> dict:
         miss = [a for a, ok in (("Secure", resp["https"] and "secure" in low or not resp["https"]), ("HttpOnly", "httponly" in low), ("SameSite", "samesite" in low)) if not ok]
         if miss:
             out.append(_f("web_cookie_flags", "warn", f"쿠키 {name[:30]} 에 {', '.join(miss)} 속성 없음", "OWASP 쿠키 속성"))
+    body = resp.get("body") or ""
+    if body:
+        out += _body_findings(resp, body)
+    pr = resp.get("probe")
+    if pr:
+        out += _probe_findings(pr)
     if not resp["https"] and not resp["redirects"]:
         out.append(_f("web_https", "warn", "HTTPS 가 아닌 응답이다(HTTPS 로 리디렉션도 없음)", "OWASP 전송 보안"))
     decision = "warn" if any(f["severity"] == "warn" for f in out) else "pass"
-    return {"decision": decision, "findings": out, "status": resp["status"], "final_url": resp["final_url"], "redirects": resp["redirects"], "https": resp["https"]}
+    checked = ["headers", "cookies"] + (["body"] if "body" in resp else []) + (["error_probe"] if pr else [])
+    return {"decision": decision, "findings": out, "status": resp["status"], "final_url": resp["final_url"], "redirects": resp["redirects"], "https": resp["https"],
+            "checked": checked, "requests": resp.get("requests", 1)}
 
 
 def markdown(res: dict) -> str:
@@ -125,9 +221,10 @@ def markdown(res: dict) -> str:
              f"- 최종 URL `{res['final_url']}` (상태 {res['status']}, {'HTTPS' if res['https'] else 'HTTP'})"]
     if res["redirects"]:
         lines.append(f"- 리디렉션 {len(res['redirects'])}회")
+    lines.append(f"- 보낸 요청 {res.get('requests', 1)}회(점검: {', '.join(res.get('checked', []))})")
     if not res["findings"]:
         lines.append("- 지적 없음")
     for f in sorted(res["findings"], key=lambda x: x["severity"] != "warn"):
         lines.append(f"- {'⚠️' if f['severity'] == 'warn' else 'ℹ️'} {f['message']} _(근거: {f['source']})_")
-    lines += ["", "_헤더의 존재·형식만 본 것이며 CSP 정책의 적정성이나 앱 취약점 여부는 판단하지 않습니다. 요청 한 번의 결과입니다._"]
+    lines += ["", "_헤더·본문 패턴만 본 것이며 CSP 정책의 적정성이나 앱 취약점 여부는 판단하지 않습니다. 요청 최대 2회의 결과입니다._"]
     return "\n".join(lines)

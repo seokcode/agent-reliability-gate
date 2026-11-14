@@ -578,7 +578,7 @@ def cmd_web_check(a):
     """배포된 URL 의 응답 헤더를 점검한다(#154). 헤더 경고는 차단하지 않고(warn) 종료 코드 0, 요청 실패는 2."""
     from . import webcheck as wc
     try:
-        res = wc.evaluate(wc.fetch(a.url, allow_private=a.allow_private, timeout=a.timeout))
+        res = wc.evaluate(wc.fetch(a.url, allow_private=a.allow_private, timeout=a.timeout, probe=not a.no_probe))
     except wc.WebCheckError as e:
         print("arg web-check:", e, file=sys.stderr)
         return 2
@@ -590,6 +590,46 @@ def cmd_web_check(a):
         pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
         pathlib.Path(a.md).write_text(md, encoding="utf-8")
     print(md)
+    return 0
+
+
+def cmd_web_probe(a):
+    """허가받은 대상에만 하는 능동 점검(A01·A05·A07). 허가 확인에 실패하면 요청 없이 종료 코드 2."""
+    from . import webprobe as wp
+    try:
+        res = wp.probe(a.url, allowlist=a.allowlist, i_own_this_target=a.i_own_this_target, allow_public=a.allow_public, protected_paths=a.protected_path,
+                       reflect_path=a.reflect_path, reflect_param=a.reflect_param, login_path=a.login_path, user_field=a.user_field, pass_field=a.pass_field,
+                       attempts=a.attempts, max_requests=a.max_requests, interval=a.interval, timeout=a.timeout)
+    except (wp.ProbeRefused, wp.ProbeError) as e:
+        print("arg web-probe:", e, file=sys.stderr)
+        return 2
+    md = wp.markdown(res)
+    if a.out:
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.md:
+        pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.md).write_text(md, encoding="utf-8")
+    print(md)
+    return 0
+
+
+def cmd_web_lab(a):
+    """정답을 아는 취약 연습 앱을 127.0.0.1 에 띄우고 정답표를 출력한다(Ctrl+C 로 종료). 점검 도구의 재현율·오탐을 재는 대상."""
+    from .gen import weblab
+    try:
+        spec = weblab.generate(a.seed, a.variant, a.plant)
+    except weblab.WebLabError as e:
+        print("arg web-lab:", e, file=sys.stderr)
+        return 2
+    with weblab.PracticeApp(spec, port=a.port) as app:
+        print(weblab.dumps(spec))
+        print(f"연습 앱: {app.url}  (127.0.0.1 전용, Ctrl+C 로 종료)", flush=True)
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
     return 0
 
 
@@ -831,7 +871,24 @@ def main(argv=None):
     sx.add_argument("--out"); sx.add_argument("--md"); sx.set_defaults(fn=cmd_scan_compare)
     wcp = sub.add_parser("web-check", help="배포된 URL 의 응답 헤더 점검(#154, 모델 호출 없음)")
     wcp.add_argument("url"); wcp.add_argument("--allow-private", action="store_true", help="사설·루프백 주소 허용(로컬 시험용, 기본은 막음)")
+    wcp.add_argument("--no-probe", action="store_true", help="이상 입력 요청(스택 트레이스 점검)을 보내지 않는다(요청 1회만)")
     wcp.add_argument("--timeout", type=float, default=10.0); wcp.add_argument("--out"); wcp.add_argument("--md"); wcp.set_defaults(fn=cmd_web_check)
+    wpp = sub.add_parser("web-probe", help="허가받은 대상에만 하는 능동 점검(A01·A05·A07, 모델 호출 없음). 허용 목록 또는 --i-own-this-target 필요")
+    wpp.add_argument("url")
+    wpp.add_argument("--allowlist", help='허용 목록 JSON: {"targets":[{"host","port"?,"owner","confirmation","expires"?}]} (docs/web-probe.md)')
+    wpp.add_argument("--i-own-this-target", action="store_true", help="이 대상은 내가 소유하거나 허가받았다(사설·루프백 주소에만 통한다)")
+    wpp.add_argument("--allow-public", action="store_true", help="공개 주소 허용(허용 목록 항목도 있어야 한다. 기본은 거부)")
+    wpp.add_argument("--protected-path", action="append", help="인증 없이 접근되면 안 되는 경로(A01, 반복 가능)")
+    wpp.add_argument("--reflect-path"); wpp.add_argument("--reflect-param", help="입력이 반사되는지 볼 경로와 쿼리 파라미터 이름(A05)")
+    wpp.add_argument("--login-path", help="로그인 POST 경로(A07: 존재하지 않는 계정에 틀린 비밀번호만 보낸다)")
+    wpp.add_argument("--user-field", default="username"); wpp.add_argument("--pass-field", default="password")
+    wpp.add_argument("--attempts", type=int, default=6, help="로그인 시도 횟수(1~10, 기본 6)")
+    wpp.add_argument("--max-requests", type=int, default=20, help="총 요청 상한(1~50, 기본 20)")
+    wpp.add_argument("--interval", type=float, default=0.5, help="요청 간격(초, 기본 0.5)")
+    wpp.add_argument("--timeout", type=float, default=10.0); wpp.add_argument("--out"); wpp.add_argument("--md"); wpp.set_defaults(fn=cmd_web_probe)
+    wl = sub.add_parser("web-lab", help="정답을 아는 취약 연습 앱을 127.0.0.1 에 띄우고 정답표 출력(점검 도구 검증용)")
+    wl.add_argument("--seed", type=int, default=1); wl.add_argument("--variant", default="mixed", choices=["vulnerable", "secure", "mixed"])
+    wl.add_argument("--plant", action="append", help="심을 취약점 id(반복 가능, 주면 variant 무시)"); wl.add_argument("--port", type=int, default=0); wl.set_defaults(fn=cmd_web_lab)
     mt = sub.add_parser("matrix", help="같은 데이터셋의 실행 결과 여러 개를 한 표로 비교(모델·프롬프트 교체 후보, #144)")
     mt.add_argument("results", nargs="+", help="arg run 이 만든 결과 JSON 2개 이상"); mt.add_argument("--baseline", type=int, default=0, help="기준 실행의 번호(0부터, 기본 첫 번째)")
     mt.add_argument("--out", help="결과 JSON 경로"); mt.add_argument("--md", help="마크다운 파일 경로"); mt.set_defaults(fn=cmd_matrix)
