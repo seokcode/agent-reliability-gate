@@ -116,10 +116,10 @@ export function TokenHelp() {
 // 핵심 오해 해소: 웹은 "리뷰·승인 콘솔"이지 프로젝트/실행을 만들거나 GitHub 레포를 연결하는 곳이 아니다.
 // 데이터는 CI(GitHub Actions)가 평가를 돌려 API 로 업로드하면 들어온다.
 const FLOW_STEPS: [string, string][] = [
-  ['CI 평가', 'base·head 를 같은 데이터로 평가'],
-  ['API 업로드', '결과 JSON 을 ARG 에 올림'],
-  ['웹 비교·승인', '변화를 비교하고 승인'],
-  ['PR 게이트', '코멘트·status 로 통과/차단'],
+  ['CI 평가', 'base·head 평가'],
+  ['API 업로드', '결과 JSON 업로드'],
+  ['웹 비교·승인', '비교하고 승인'],
+  ['PR 게이트', '통과 / 차단'],
 ]
 
 export function OnboardingGuide() {
