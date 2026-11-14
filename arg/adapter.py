@@ -122,6 +122,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             "case_id": c["case_id"], "repeat_index": c["rep"],
             "status": "error" if err else ("passed" if corr.get("success") else "failed"),
             "error": err, "trace_ref": tref, "prediction": c.get("label"), "output": (c.get("text") or "")[:300],
+            **({"category": c["category"]} if c.get("category") else {}),
             "metrics": metrics,
             "usage": {"tokens": {"prompt": c["prompt_tokens"], "completion": c["completion_tokens"]},
                       "cost_amount": cost, "cost_status": "measured" if cost is not None else "unknown_price",

@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 
 import yaml
 
+from . import smalldrop
+
 QUALITY_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance"}
 ALL_METRICS = QUALITY_METRICS | {"latency", "latency_trace", "tokens", "cost"}
 THRESHOLD_KEYS = ("max_drop_pp", "max_increase_pct", "min_value", "max_value")
@@ -47,6 +49,7 @@ class Policy:
     approval: dict
     raw: dict = field(default_factory=dict)
     budget: dict = field(default_factory=dict)       # 선택: head 실행 총 사용량 상한(max_run_tokens, max_run_cost_usd, severity)
+    small_drop: dict = field(default_factory=lambda: dict(smalldrop.DEFAULTS))   # 선택: 작은 하락을 warn 으로 낮추는 설정(arg/smalldrop.py). 없으면 꺼짐
 
     @property
     def thresholds_approved(self) -> bool:
@@ -99,7 +102,8 @@ def load(path_or_dict) -> Policy:
             raise PolicyError(f"budget.{k} 는 0 보다 큰 숫자여야 한다")
     if budget.get("severity", "fail") not in SEVERITIES:
         raise PolicyError(f"budget.severity 는 {SEVERITIES} 중 하나")
-    return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data, dict(budget))
+    return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data, dict(budget),
+                  smalldrop.normalize(data.get("small_drop")))
 
 
 def _row(res: dict, name: str):
@@ -159,7 +163,13 @@ def decide(res: dict, policy: Policy) -> dict:
             continue
         msg = _violation(rule, row)
         if msg:
-            add(f"metric.{rule.metric}", rule.severity, msg, enforced=approved)
+            sev = rule.severity
+            if sev == "fail" and rule.threshold_key == "max_drop_pp":
+                adj = smalldrop.adjust(rule.metric, row, rule.threshold, res.get("cases_diff"), policy.small_drop)
+                if adj:
+                    sev, why = adj
+                    msg = f"{msg} -> {why}"
+            add(f"metric.{rule.metric}", sev, msg, enforced=approved)
     _budget_check(res, policy, reasons, approved)
     return _finish(policy, reasons, approved)
 
