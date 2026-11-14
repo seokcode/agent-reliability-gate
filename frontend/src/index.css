@@ -53,7 +53,7 @@
   --warn-bg: color-mix(in srgb, #f5b301 15%, #151f33);
   --link: #6cc4db;
   /* 글꼴: Freesentation 을 번들에 넣어 실제로 적용(2026-11-14, 리틱체 교체). */
-  --font-sans: 'REATIC', 'Freesentation', 'Pretendard', system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
+  --font-sans: 'Freesentation', 'Pretendard', system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
   /* Spacing scale (additive; existing colors untouched) */
   --space-1: 4px;
   --space-2: 8px;
@@ -505,14 +505,6 @@ label.item-meta { display: inline-flex; align-items: center; gap: 10px; align-se
 /* 안내 카드는 화면 폭 끝까지(2026-11-14) */
 .help { max-width: none; }
 
-/* 리틱체는 글자 폭이 넓어 전체를 한 단계 줄이고 자간을 아주 살짝 늘린다(2026-11-14, 사용자 요청) */
-html { font-size: 87.5%; }
-body { font-size: 13px; letter-spacing: 0.02em; }
-.flow-title, .flow-desc, .info-card-title, .kpi-label, .kpi-sub, .item-title, .item-meta, .page-desc, .tip-title { letter-spacing: 0.02em; }
-.flow-title { white-space: nowrap; }
-.kpi-sub, .page-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.flow-desc { white-space: nowrap; }
-.sidebar-brand-text .muted { white-space: nowrap; font-size: 0.66rem; }
 .login-grid { max-width: 1200px; grid-template-columns: 1.5fr 0.8fr; }
 .flow-steps { gap: 20px; }
 .flow-step { padding: 12px 10px; }
