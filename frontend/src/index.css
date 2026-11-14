@@ -475,3 +475,14 @@ label.item-meta { display: inline-flex; align-items: center; gap: 10px; align-se
 .vs .ref-chip { margin-bottom: 10px; }
 .vs dl { row-gap: 6px; }
 .decision-big { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* 간격 보정 2차(2026-11-14): 필터·페이지 이동·라벨+입력 묶음 */
+.cases-panel .panel-body > section { display: flex; flex-direction: column; gap: 14px; }
+.cases-panel .panel-body > section > h2 { margin: 0; }
+.filters { gap: 12px 20px; margin-bottom: 0; }
+.filters label, .page-actions label, .panel-aside label { display: inline-flex; align-items: center; gap: 8px; }
+.pager { gap: 10px 16px; margin-bottom: 0; }
+.cases-panel .scroll { margin-top: 2px; }
+.help .info-cards + .note { margin-top: 16px; }
+.help .info-cards { margin-top: 14px; gap: 14px; }
+.stack > .callout, .stack > .steps { margin-block: 2px; }
