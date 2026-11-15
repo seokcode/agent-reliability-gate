@@ -10,14 +10,46 @@
 | test_failure | 테스트가 돌았고 실패 |
 | image_pull_error | 컨테이너 이미지를 받거나 해석하지 못함 |
 | oom_killed | 메모리 부족으로 종료 |
-| missing_secret_or_config | 시크릿·토큰·환경 변수·설정 값이 없거나 비었거나 만료·무효(401) |
-| network_error | 연결 실패·시간 초과·DNS·TLS·외부 서비스 장애 |
+| missing_secret_or_config | 시크릿·토큰·환경 변수·설정 값이 없거나 비었거나 만료·무효. **로그인·인증 실패(401, Bad credentials, authentication failed)도 여기** |
+| network_error | 연결 실패·시간 초과·DNS·TLS·외부 서비스 장애(5xx). 인증·권한 사유가 없을 때 |
 | unsupported | 버전·이미지·플랫폼·형식 자체가 폐기·지원 종료 |
-| permission_denied | 자격 증명은 인정되나 권한이 없음(403) |
-| not_found | 파일·경로·명령어·산출물·리소스를 찾지 못함 |
-| rate_exceeded | 호출 한도·쿼터 초과 |
-| **unspecified_failure** | 종료 코드·task 실패만 보이고 **그 앞에 원인 줄이 로그에 없음** |
-| other | 원인은 보이나 위 라벨에 없음 |
+| permission_denied | 자격 증명은 인정되나 권한이 없음(403, Resource not accessible). 자격 증명 자체가 틀리면 missing_secret_or_config |
+| not_found | 파일·경로·명령어·산출물·리소스를 찾지 못함(404 포함) |
+| rate_exceeded | 호출 한도·쿼터 초과(429). 401·403·단순 연결 불량과 다름 |
+| **unspecified_failure** | 종료 코드·task 실패·`Request failed`만 보이고 **상태 코드·원인 줄이 로그에 없음** |
+| other | 원인(실패한 단계·이유)은 보이나 위 라벨에 없음. 원인 자체가 안 보이면 unspecified_failure |
+
+## 경계 문구 — 로그인·인증·`Request failed` 를 어느 라벨로 볼 것인가 (새 라벨 없음, 2026-11-15)
+
+사람 감사 30건 중 14건에서 합의와 사람 라벨이 갈렸고(`audit_list_v2_human.csv`), 갈린 건의 대부분이 고위험 라벨(`permission_denied`, `missing_secret_or_config`)과 `other`·`unspecified_failure`·`not_found` 사이의 경계였다. 수집 로그 3,048건을 센 결과(`reports/13`) **로그인·인증 실패는 약 80건(2.6%)이고 그 84%가 이미 `missing_secret_or_config`로 안정 합의**되며, `request failed` 계열 38건(1.2%)은 원인이 아니라 뒤 줄·상태 코드가 원인인 래퍼다. 그래서 **새 라벨(auth_failure 등)은 만들지 않고 정의의 경계 문구만 보강**한다. 라벨 목록·이름·개수(14종)는 그대로다.
+
+| 상황 | 라벨 | 예시 |
+|---|---|---|
+| 로그인·인증 실패(401, Bad credentials, authentication failed, invalid/expired token, npm E401, docker/ssh 로그인 거절) | missing_secret_or_config | `Bad credentials - https://docs.github.com/rest`, `npm error code E401`, `unauthorized: personal access token is expired` (수집 로그) |
+| 인증은 되었으나 권한 부족(403, Resource not accessible, insufficient scope) | permission_denied | `Resource not accessible by integration` (수집 로그, `##[error]Request failed due to following response errors:` 바로 뒤) |
+| `Request failed` · `HTTP request failed` · `Request failed with status code N` | **래퍼이므로 뒤 상태 코드·메시지로 판단** | 401→missing_secret_or_config, 403→permission_denied, 404→not_found, 429→rate_exceeded, 5xx·연결 오류→network_error |
+| `Request failed`·로그인 단계 실패만 있고 상태 코드·사유 줄이 없음 | unspecified_failure | `##[error]Docker login for 'ghcr.io' failed with exit code 1`, 앞에 사유(401, unauthorized, expired)가 없음(수집 로그 v4-183; 이 건은 사람 감사에서 `other`로 판단했다) |
+| 테스트 이름·debug 로그에 '401'·'unauthorized' 문자열만 있음 | 그 줄은 원인이 아니다. 실제 원인으로 라벨 | `onUnauthorized replace...`(테스트 이름), `auth-jwt : http 401`(debug 줄) (수집 로그에서 인증 패턴 98건 중 약 18건이 이런 오탐) |
+| 서버 쪽 debug 로그의 인증 거절(실패한 작업의 원인이 아님) | other | `failed to authorize request from '<ip>': missing basic auth` (수집 로그) |
+| 연결 불가·DNS·TLS·서비스 장애, 인증·권한 사유 없음 | network_error | 일반 예시: `getaddrinfo ENOTFOUND`, `connection reset by peer`, `503 Service Unavailable` |
+| **원인이 안 보이는데 고위험 라벨을 붙이고 싶을 때** | unspecified_failure 또는 other | 원인 줄이 없으면 unspecified_failure, 원인은 보이나 분류에 없으면 other. `permission_denied`·`missing_secret_or_config` 는 **근거 줄이 있을 때만**(모델이 원인 없는 로그에서 고위험 라벨을 지어낸 사례가 감사 30건 중 2건이었다) |
+
+- "수집 로그" 예시는 마스킹된 실제 로그의 핵심 줄이고, "일반 예시"는 흔한 오류 문구다(수집 로그에서 확인한 것이 아니다).
+- `other` 와 `unspecified_failure` 의 차이: 앞은 "원인(실패한 단계·이유)은 보이나 분류에 없다", 뒤는 "원인이 안 보인다". 같은 로그인 실패라도 사유 줄이 보이면 `missing_secret_or_config`/`permission_denied`, 사유가 전혀 없으면 `unspecified_failure` 또는 `other`.
+- 코드: `arg/datasets/labels.py` 의 `TAXONOMY`(설명 문자열)와 `BOUNDARIES`(이 표). 이 문자열은 **모델 프롬프트에 쓰이지 않는다**(아래 참고).
+
+### 이 문구가 모델 프롬프트에 영향을 주는가 — 주지 않는다 (확인 근거)
+- `arg/datasets/labels.py` 의 `TAXONOMY`·`BOUNDARIES` 는 `tests/` 외에는 어디서도 import 되지 않는다(`grep -rn "TAXONOMY" arg` 결과는 정의 한 줄뿐).
+- 분류 에이전트 프롬프트는 `data/ci/prompts/*.txt`(ci_terse, ci_full, ci_full2a/2b, ci_full3, ci_fix)이며 이번에 바꾸지 않았다. 검증 벤치(P1X3 등)의 13라벨 프롬프트는 이 저장소 밖(`cloud_bro_4/data/external/gha/bench/`)에 있고 건드리지 않았다.
+- 따라서 이번 변경은 문서·사람 라벨링 도구의 정의에만 반영되고, 기존 벤치마크 결과와의 비교 가능성은 유지된다.
+
+### 프롬프트 반영 제안 (미적용 — 적용하면 모델 출력이 달라지므로 재측정이 필요하다)
+모델이 로그인·`Request failed`를 더 일관되게 분류하게 하려면 분류 프롬프트의 라벨 설명에 아래 문구를 넣는 안을 검토할 수 있다. **이번 PR에서는 적용하지 않았다.** 적용하려면 P1X3 대비 v2 정답 세트(사람 반영판)로 base 정확도·`unspecified_failure`·고위험 라벨 정확도·반복 일치를 다시 재고, 같은 프롬프트로 base/head 를 다시 만들어야 한다(프롬프트 지문이 바뀌면 이전 결과와 비교 불가).
+1. `missing_secret_or_config`: "로그인·인증 실패(401, Bad credentials, authentication failed, invalid·expired token, npm E401)도 포함."
+2. `permission_denied`: "인증은 되나 권한 부족(403, Resource not accessible). 자격 증명이 없거나 틀리면 missing_secret_or_config."
+3. 공통: "`Request failed`·`HTTP request failed` 는 원인이 아니라 래퍼다. 뒤의 상태 코드·메시지로 판단하고, 보이지 않으면 unspecified_failure."
+4. 공통: "원인이 로그에 보이지 않으면 permission_denied·missing_secret_or_config 를 추측해서 붙이지 말고 unspecified_failure 또는 other."
+5. 공통: "테스트 이름·debug 로그에 401·unauthorized 가 문자열로만 나오면 실패 원인으로 보지 않는다."
 
 ## unspecified_failure 와 other, 다른 라벨의 구분
 

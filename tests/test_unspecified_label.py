@@ -49,3 +49,29 @@ def test_gradle_wrapper_only_vs_with_test_output():
     assert U.classify(only).wrapper_only
     with_tests = "FooTest > adds() FAILED\n    AssertionError: expected 2 but was 3\n" + only
     assert not U.classify(with_tests).wrapper_only
+
+
+def test_label_set_unchanged_and_boundaries_documented():
+    """경계 문구 보강(2026-11-15)은 새 라벨 없이 정의만 바꾼다: 14종 그대로, 경계 표의 라벨은 체계 안에 있고 문서에 실려 있다."""
+    import pathlib
+    from arg.datasets import labels
+    assert len(labels.LABELS) == 14
+    assert labels.LABELS == tuple(labels.TAXONOMY)
+    for text, label, _ex in labels.BOUNDARIES:
+        for part in [x.strip() for x in label.replace("(", " ").replace(")", " ").split(" 또는 ")]:
+            if part and part.isidentifier():
+                assert part in labels.TAXONOMY, label
+    doc = (pathlib.Path(__file__).resolve().parents[1] / "docs" / "labels.md").read_text(encoding="utf-8")
+    for name in labels.LABELS:
+        assert name in doc, name
+    assert "Request failed" in doc and "프롬프트 반영 제안" in doc
+
+
+def test_taxonomy_strings_not_used_by_prompts():
+    """TAXONOMY/BOUNDARIES 는 모델 프롬프트에 쓰이지 않는다(바꿔도 기존 벤치마크 비교 가능성이 유지된다)."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for f in (root / "arg").rglob("*.py"):
+        if f.name == "labels.py":
+            continue
+        assert "TAXONOMY" not in f.read_text(encoding="utf-8"), f

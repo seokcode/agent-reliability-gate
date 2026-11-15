@@ -13,14 +13,36 @@ TAXONOMY: dict[str, str] = {
     "test_failure": "테스트가 돌았고 실패했거나 단언이 깨짐",
     "image_pull_error": "컨테이너 이미지를 받거나 해석하지 못함",
     "oom_killed": "메모리 부족으로 프로세스가 종료됨",
-    "missing_secret_or_config": "시크릿·토큰·자격 증명·환경 변수·설정 값이 없거나 비었거나 만료·무효(401)",
-    "network_error": "네트워크 오류 전반(연결 실패·시간 초과·DNS·TLS·외부 서비스 장애)",
+    "missing_secret_or_config": "시크릿·토큰·자격 증명·환경 변수·설정 값이 없거나 비었거나 만료·무효. 로그인·인증 실패(401, Bad credentials, authentication failed, invalid/expired token, npm E401, docker/ssh 로그인 거절)도 여기",
+    "network_error": "네트워크 오류 전반(연결 실패·시간 초과·DNS·TLS·외부 서비스 장애·5xx). 인증·권한 사유 없이 연결·서비스 자체가 안 될 때",
     "unsupported": "그 버전·이미지·플랫폼·형식 자체가 폐기·지원 종료됨",
-    "permission_denied": "자격 증명은 인정되나 권한이 없음(403)",
-    "not_found": "필요한 파일·경로·명령어·산출물·리소스를 찾지 못함",
-    "rate_exceeded": "호출 한도·쿼터 초과(429, rate limit, quota)",
-    "unspecified_failure": "종료 코드·task 실패 같은 '실패했다'는 사실만 보이고, 그 앞에 실제 원인 줄이 로그에 없음",
-    "other": "원인은 보이나 위 라벨에 없음(의도적 검사 실패, 취소, CI 플랫폼 자체 실패 등)",
+    "permission_denied": "자격 증명은 인정되나 권한이 없음(403, Resource not accessible by integration, insufficient scope). 자격 증명 자체가 없거나 틀리면 missing_secret_or_config",
+    "not_found": "필요한 파일·경로·명령어·산출물·리소스를 찾지 못함(404 포함). 패키지·모듈은 dependency_conflict, 이미지는 image_pull_error",
+    "rate_exceeded": "호출 한도·쿼터 초과(429, rate limit, quota). 401·403이나 단순 연결 불량과 다름",
+    "unspecified_failure": "종료 코드·task 실패·Request failed 같은 '실패했다'는 사실만 보이고, 상태 코드·원인 줄이 로그에 없음. 원인이 안 보이면 고위험 라벨을 추측해 붙이지 않는다",
+    "other": "원인(실패한 단계·이유)은 보이나 위 라벨에 없음(의도적 검사 실패, 취소, CI 플랫폼 자체 실패 등). 원인 자체가 안 보이면 unspecified_failure",
 }
 LABELS = tuple(TAXONOMY)
+
+# 경계 문구(2026-11-15 사람 감사·패턴 집계 반영). 라벨 목록은 그대로이고 "이런 로그는 이 라벨" 기준만 모은다.
+# (상황, 라벨, 수집 로그 예시 또는 '일반 예시'). 모델 프롬프트에는 쓰이지 않는다(문서·라벨링 도구용, docs/labels.md 참고).
+BOUNDARIES: tuple[tuple[str, str, str], ...] = (
+    ("로그인·인증 실패(401, Bad credentials, authentication failed, invalid/expired token, npm E401)", "missing_secret_or_config",
+     "수집 로그: `Bad credentials - https://docs.github.com/rest`, `npm error code E401`, `unauthorized: personal access token is expired`"),
+    ("인증은 되었으나 권한 부족(403, Resource not accessible, insufficient scope)", "permission_denied",
+     "수집 로그: `Resource not accessible by integration`"),
+    ("`Request failed`·`HTTP request failed`·`Request failed with status code N` 는 래퍼 — 뒤 상태 코드·메시지로 판단", "(뒤 원인)",
+     "401→missing_secret_or_config, 403→permission_denied, 404→not_found, 429→rate_exceeded, 5xx·연결 오류→network_error"),
+    ("`Request failed`·로그인 단계 실패만 있고 상태 코드·사유 줄이 없음", "unspecified_failure",
+     "수집 로그: `##[error]Docker login for 'ghcr.io' failed with exit code 1`(사유 없음; 사람 감사는 other 로 봄)"),
+    ("테스트 이름·debug 로그가 '401'·'unauthorized' 문자열만 언급(실패 원인이 아님)", "(실제 원인)",
+     "수집 로그: `onUnauthorized replace...` 테스트 이름, `auth-jwt : http 401` debug 줄 → 이 줄로 인증 실패로 보지 않는다"),
+    ("서버 쪽 debug 로그의 인증 거절(실패한 작업의 원인이 아님)", "other",
+     "수집 로그: `failed to authorize request from '<ip>': missing basic auth`"),
+    ("연결 불가·DNS·TLS·서비스 장애(인증·권한 사유 없음)", "network_error",
+     "일반 예시: `getaddrinfo ENOTFOUND`, `connection reset by peer`, `503 Service Unavailable`"),
+    ("원인이 안 보이는데 고위험 라벨을 붙이고 싶을 때", "unspecified_failure 또는 other",
+     "원인 줄이 없으면 unspecified_failure, 원인은 보이나 분류에 없으면 other. permission_denied·missing_secret_or_config 는 근거 줄이 있을 때만"),
+)
+assert all(b[1] in TAXONOMY or b[1].startswith("(") or " 또는 " in b[1] for b in BOUNDARIES)
 assert UNSPECIFIED in TAXONOMY and len(LABELS) == 14
