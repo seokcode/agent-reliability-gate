@@ -25,6 +25,7 @@ THRESHOLD_KEYS = ("max_drop_pp", "max_increase_pct", "min_value", "max_value")
 SEVERITIES = ("warn", "fail")
 # optional 지표의 값이 없을 때(#190): skip = 해당 없음(조용히 건너뜀), warn/not_ready = 모름(사유와 함께 표시). optional 하나가 두 뜻을 섞던 것을 나눈다
 WHEN_MISSING = ("skip", "warn", "not_ready")
+_MISSING_HINT = {"cost": "(가격이 등록되지 않은 모델은 비용을 0원으로 보지 않는다)", "tokens": "(게이트웨이가 토큰 사용량을 돌려주지 않았다)"}
 PRECEDENCE = {"pass": 0, "warn": 1, "not_ready": 2, "fail": 3}
 EXIT_CODE = {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}
 
@@ -168,9 +169,11 @@ def decide(res: dict, policy: Policy) -> dict:
         if row is None or row.get("head") is None:
             if not rule.optional:
                 add(f"metric.{rule.metric}", "fail", f"필수 지표 {rule.metric} 의 값이 없다(누락·미측정)")
-            elif rule.when_missing != "skip":
+            elif rule.when_missing != "skip" and row is not None:
+                # 행이 아예 없으면(양쪽 모두 측정 안 함) 해당 없음으로 본다. 행은 있는데 head 값만 없으면 '모름'
                 sev = "warn" if rule.when_missing == "warn" else "not_ready"
-                add(f"metric.{rule.metric}", sev, f"{rule.metric} 미측정: head 값이 없어 규칙을 판정하지 못했다(예: 가격을 모르는 모델의 비용). 통과로 보지 않는다", enforced=approved)
+                add(f"metric.{rule.metric}", sev, f"{rule.metric} 미측정: head 값이 없어 규칙을 판정하지 못했다{_MISSING_HINT.get(rule.metric, '')}. 통과로 보지 않는다",
+                    enforced=approved)
             continue
         if rule.threshold_key in ("max_drop_pp", "max_increase_pct") and row.get("change") is None and rule.when_missing != "skip":
             sev = "warn" if rule.when_missing == "warn" else "not_ready"
