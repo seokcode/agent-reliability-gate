@@ -1,6 +1,6 @@
 # Zadara zCompute 배포 가이드
 
-> **상태: ✅ 실제 배포·검증 완료.** 단일 노드 K3s에 ARG를 배포하고 `/readyz`(database:true)와 E2E 20/20을 확인했다. 아래는 그 과정에서 실제로 밟은 절차와 부딪힌 함정이다.
+> **상태: ✅ 실제 배포·운영 중.** 단일 노드 K3s + 클러스터 밖 DB VM, Let's Encrypt HTTPS 공개. 공개 URL 경유 E2E 33/33(2026-11-15). 아래는 그 과정에서 실제로 밟은 절차와 부딪힌 함정이다.
 
 공통 절차(이미지 준비 → Secret → helm → 검증)는 [core 런북](../runbook.md)을 따른다. 이 문서는 **Zadara zCompute에서만 다른 점**만 설명한다.
 
@@ -254,6 +254,10 @@ kubectl -n arg-data port-forward svc/arg-api 18000:8000
 set -a; . scripts/secrets/tokens.env; set +a
 python3 scripts/e2e.py --api http://127.0.0.1:18000   # 33/33 통과 기대(결정 흐름 + 검토 큐·점수 척도)
 ```
+
+**외부(공개 URL)에서 확인할 때**: `/healthz`·`/readyz` 는 Ingress 가 API 로 보내지 않는다 — `https://<host>/readyz` 는 웹 SPA 의 `index.html` 이 200 으로 답하므로 **API·DB 상태가 아니다**. `/readyz` 는 요청마다 모델 게이트웨이를 호출해(3초 시간 제한) 공개하지 않는다. 외부에서는 `/v1`·`/auth` 를 쓴다:
+- 로그인 `POST /auth/login` 200, 또는 API 키로 `GET /v1/projects` 200(Ingress → API → DB 까지 지난다). 감시용으로는 프로젝트 멤버십이 없는 전용 키를 쓴다(아무 프로젝트도 보이지 않는다).
+- `scripts/e2e.py --api https://<host>` 도 공개 URL 로 돈다. evaluator·viewer 토큰이 없으면 관리자가 `POST /v1/keys`(`subject` 지정, `expires_in_days: 1`)로 임시 키를 만들고 끝나면 `POST /v1/keys/<id>/revoke`. 시험 프로젝트는 지울 API 가 없어 DB 에서 `delete from projects where slug=...`(FK CASCADE, 감사 로그는 남음).
 
 ## 8. 웹 UI 공개 — HTTPS (Traefik Ingress + nip.io + Let's Encrypt)
 
