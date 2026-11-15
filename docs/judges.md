@@ -34,6 +34,8 @@ ARG의 Evidence(근거 인용) 점수는 LLM 판정 모델이 매긴다. 기본 
 - 기본 구성이 **아닌** 같은 제공사 조합을 직접 고르면 예전처럼 경고가 나온다.
 - `solar-mini4`는 분류 정확도(어려운 경계 33건 66.7%)만 측정했고, **교차 판정 역할로는 아직 검증하지 않았다.** TODO: `reports/12_solar-mini4_후보_검증.md`(진행 중) 결과가 나오면 이 문서와 `arg/judges.py`의 `CROSS_ROLE_UNVALIDATED`를 갱신한다.
 
+모델·키 설정을 질문하며 정하고 싶으면 `arg setup`(제공사를 고르면 메인·교차를 추천하고 게이트웨이 설정 조각을 만들어 준다): [docs/setup.md](setup.md).
+
 ## 옵션
 
 ```bash
