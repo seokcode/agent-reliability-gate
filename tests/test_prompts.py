@@ -80,7 +80,7 @@ def test_values_containing_template_syntax_are_not_reinterpreted():
 
 
 def test_classify_template_has_the_14_labels_and_locked_output_and_log():
-    from arg.datasets.labels import LABELS
+    from arg.labels import ALL as LABELS
     t = P.load("classify-p1")
     assert t.get("output").locked and t.get("log").locked and not t.get("categories").locked
     import re

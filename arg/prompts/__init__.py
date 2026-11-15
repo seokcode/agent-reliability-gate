@@ -263,7 +263,7 @@ def _domain_checks(tpl: Template) -> list[str]:
     """템플릿별 내용 검사(라벨 14종이 그대로인가 등)."""
     probs: list[str] = []
     if tpl.id == "classify-p1":
-        from ..datasets.labels import LABELS
+        from ..labels import ALL as LABELS   # #202: 라벨 이름의 단일 출처(arg/labels.py)
         cat = tpl.get("categories").body
         names = re.findall(r"^- ([a-z_]+):", cat, flags=re.M)
         if sorted(names) != sorted(LABELS):

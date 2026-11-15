@@ -200,6 +200,11 @@ def build(b, h):
     rel = judge_reliability(b, h)
     if rel["unreliable"]:
         adv.append("판정 신뢰 불가: " + "; ".join(rel["notes"]) + " → evidence·evidence_combined 는 참고용으로만 볼 것(판정 모델 출력 상한·형식 확인)")
+    for side, doc_ in (("base", b), ("head", h)):
+        itr = (doc_["summary"].get("usage") or {}).get("input_truncated_rate")
+        if itr:
+            adv.append(f"{side} 입력의 {itr:.0%}가 길이 상한에 잘렸다(#201) → 잘린 케이스는 원인 줄이 생략됐을 수 있어 정답률 비교가 흐려진다. "
+                       "`arg run --max-input-chars` 를 조정하거나 해당 케이스를 확인할 것")
     if cost["head"] is None or cost["base"] is None:
         adv.append("비용 미측정: 가격 미등록 모델이 있음 → 모델 게이트웨이에 토큰당 가격 등록 필요")
     if lat["within_noise"] is True:

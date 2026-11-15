@@ -9,6 +9,7 @@ import UsageScreen from './UsageScreen'
 import AuditScreen from './AuditScreen'
 import { NewComparisonForm, NewRunForm } from './RunForms'
 import Brand from './Brand'
+import { Callout, EmptyLine, KpiCard, KpiGrid, PageHeader, Panel, RankBars, Split, StatusTiles, Steps } from './layout'
 import { DECISIONS, RUN_STATUSES, decisionCounts, decisionTrend, passRate, runStatusCounts, topViolations } from './dashboard'
 import type { Comparison } from './types'
 import './index.css'
@@ -29,6 +30,10 @@ export function DecisionBadge({ d }: { d: Decision }) {
   return <span className={`pill tone-${TONE[d]}`} data-decision={d}>{DECISION_LABEL[d]}</span>
 }
 
+// 결정 칩 설명(대시보드 결정 분포 범례의 title).
+const DECISION_HINT: Record<Decision, string> = {
+  pass: '회귀 없음', warn: '주의 필요(차단 아님)', fail: '기준 넘는 회귀 → 차단', not_ready: '근거 부족 → 차단',
+}
 // 결정 사유: {rule, message, enforced, severity}. enforced=false 는 승인 전이라 아직 차단에 쓰이지 않는 규칙이다.
 export function reasonText(r: unknown): string {
   if (typeof r === 'string') return r
@@ -89,12 +94,31 @@ export function TokenHelp() {
   return (
     <section className="help" aria-labelledby="token-help-h">
       <h2 id="token-help-h">토큰이 없나요?</h2>
-      <ul className="plain">
-        <li><strong>개발·로컬 설치</strong>: 저장소에서 <code>python scripts/make_dev_tokens.py</code> 를 실행하면 <code>scripts/secrets/tokens.env</code> 에 역할별 토큰이 만들어집니다(<code>ARG_E2E_TOKEN_ADMIN=</code> 뒤의 문자열을 붙여 넣으세요).</li>
-        <li><strong>체험(배포 아님)</strong>: <code>python scripts/try_it.py</code> 가 임시 토큰을 만들고 <code>.try_it/tokens.env</code> 에 저장합니다.</li>
-        <li><strong>클러스터 설치</strong>: 운영자가 만든 토큰 Secret 의 해시에 대응하는 토큰을 운영자에게 받으세요. 이 화면은 토큰을 발급하지 않습니다.</li>
-      </ul>
-      <p className="note">자세한 순서는 저장소의 <code>docs/getting-started.md</code> 를 보세요. 토큰은 이 브라우저 탭의 sessionStorage 에만 저장됩니다.</p>
+      <div className="info-cards">
+        <div className="info-card">
+          <h3 className="info-card-title">개발·로컬</h3>
+          <ul>
+            <li><code>scripts/make_dev_tokens.py</code> 실행</li>
+            <li><code>scripts/secrets/tokens.env</code>에 역할별 생성</li>
+            <li><code>ARG_E2E_TOKEN_ADMIN=</code> 뒤 값을 붙여넣기</li>
+          </ul>
+        </div>
+        <div className="info-card">
+          <h3 className="info-card-title">체험(배포 아님)</h3>
+          <ul>
+            <li><code>scripts/try_it.py</code> 실행</li>
+            <li>임시 토큰을 <code>.try_it/tokens.env</code>에 저장</li>
+          </ul>
+        </div>
+        <div className="info-card">
+          <h3 className="info-card-title">클러스터 설치</h3>
+          <ul>
+            <li>운영자가 발급한 토큰을 전달받기</li>
+            <li>이 화면은 토큰을 발급하지 않음</li>
+          </ul>
+        </div>
+      </div>
+      <p className="note">자세한 순서: <code>docs/getting-started.md</code>. 토큰은 이 탭의 sessionStorage 에만 저장됩니다.</p>
     </section>
   )
 }
@@ -103,54 +127,36 @@ export function TokenHelp() {
 // 핵심 오해 해소: 웹은 "리뷰·승인 콘솔"이지 프로젝트/실행을 만들거나 GitHub 레포를 연결하는 곳이 아니다.
 // 데이터는 CI(GitHub Actions)가 평가를 돌려 API 로 업로드하면 들어온다.
 const FLOW_STEPS: [string, string][] = [
-  ['CI 평가', 'GitHub Actions 가 base·head 를 같은 데이터셋으로 평가'],
-  ['API 업로드', '평가 결과 JSON 을 ARG API 에 올림'],
-  ['웹 비교·승인', '이 콘솔에서 품질 변화를 비교하고 승인'],
-  ['PR 게이트', 'PR 에 점수 코멘트와 commit status 로 릴리스를 막거나 통과'],
+  ['CI 평가', 'base·head 평가'],
+  ['API 업로드', '결과 JSON 업로드'],
+  ['웹 비교·승인', '비교하고 승인'],
+  ['PR 게이트', '통과 / 차단'],
 ]
 
 export function OnboardingGuide() {
   return (
     <section className="help onboarding" aria-labelledby="about-arg-h">
       <h2 id="about-arg-h">ARG 란?</h2>
-      <p>
-        ARG(Agent Reliability Gate)는 <strong>AI 모델·프롬프트를 바꿀 때 품질 회귀가 없을 때만 릴리스되도록 막는 게이트</strong>입니다.
-        코드 CI 가 테스트로 머지를 막듯, ARG 는 AI 품질 회귀로 릴리스를 막습니다. 이 웹 화면은 결과를 읽고 승인하는{' '}
-        <strong>리뷰·승인 콘솔</strong>이며, 프로젝트·데이터셋·실행을 여기서 만들거나 GitHub 레포를 연결하지는 않습니다.
-        데이터는 아래 흐름처럼 CI 와 API 를 통해 들어옵니다.
-      </p>
+      <p className="lead">AI 모델·프롬프트 변경이 품질 회귀 없을 때만 릴리스되도록 막는 게이트입니다.</p>
       <FlowDiagram />
+      <Callout title="리뷰·승인 콘솔">결과를 읽고 승인하는 화면입니다. 프로젝트·실행은 여기서 만들지 않습니다.</Callout>
     </section>
   )
 }
 
-// 의존성 없는 SVG 흐름도: 네 단계를 화살표로 잇는다. 설명은 foreignObject 안 HTML 로 실제 줄바꿈한다(글자수 자르기 금지).
+// 단계 흐름도(2026-11-14 재설계): 번호 원 + 제목 + 한 줄 설명 카드 4개. role=img 계약은 그대로(ApiApp.test.tsx 가 /데이터 흐름/ 으로 찾는다).
 export function FlowDiagram() {
-  const W = 760, H = 150, bw = 160, bh = 58, gap = (W - bw * FLOW_STEPS.length) / (FLOW_STEPS.length - 1)
   const label = FLOW_STEPS.map(([t]) => t).join(' → ')
   return (
-    <svg className="flow" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`데이터 흐름: ${label}`}>
-      <defs>
-        <marker id="flow-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-          <path d="M0,0 L6,3 L0,6 Z" fill="currentColor" />
-        </marker>
-      </defs>
-      {FLOW_STEPS.map(([title, desc], i) => {
-        const x = i * (bw + gap)
-        return (
-          <g key={title}>
-            <rect x={x} y={14} width={bw} height={bh} rx={10} className="flow-box" />
-            <text x={x + bw / 2} y={47} textAnchor="middle" className="flow-title">{title}</text>
-            <foreignObject x={x} y={bh + 20} width={bw} height={H - bh - 22}>
-              <div className="flow-desc">{desc}</div>
-            </foreignObject>
-            {i < FLOW_STEPS.length - 1 && (
-              <line x1={x + bw + 2} y1={43} x2={x + bw + gap - 2} y2={43} className="flow-line" markerEnd="url(#flow-arrow)" />
-            )}
-          </g>
-        )
-      })}
-    </svg>
+    <div className="flow-steps" role="img" aria-label={`데이터 흐름: ${label}`}>
+      {FLOW_STEPS.map(([title, desc], i) => (
+        <div key={title} className="flow-step" aria-hidden="true">
+          <span className="num">{i + 1}</span>
+          <span className="flow-title">{title}</span>
+          <span className="flow-desc">{desc}</span>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -159,21 +165,31 @@ export function DataIntakeHelp() {
   return (
     <section className="help" aria-labelledby="intake-h">
       <h2 id="intake-h">데이터는 이렇게 들어옵니다</h2>
-      <ul className="plain">
-        <li>
-          <strong>CI 평가·코멘트</strong>: GitHub Actions 워크플로(<code>.github/workflows/arg.yml</code>)가 평가 결과를 비교해
-          PR 에 점수 코멘트와 <code>arg/gate</code> commit status 를 남깁니다. 승인 전에는 <code>not_ready</code> 로 표시됩니다.
-        </li>
-        <li>
-          <strong>API 업로드</strong>: 평가 실행은 <code>POST /v1/projects/&#123;slug&#125;/runs</code>, 결과 비교는{' '}
-          <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 올립니다. API 문서는 서버의 <code>/docs</code>.
-        </li>
-        <li>
-          <strong>데모로 한 바퀴 보기</strong>: <code>python scripts/demo_seed.py</code> 는 실행 중인 ARG API 에 실제 평가 fixture 를 올려
-          실행 → 비교 → 결정 → 승인 → 사람 검토까지 진짜 레코드를 만듭니다. 그다음 이 콘솔에서 비교·결정을 읽을 수 있습니다.
-        </li>
-      </ul>
-      <p className="note">전체 순서와 예시는 저장소의 <code>docs/getting-started.md</code> 를 보세요.</p>
+      <div className="info-cards">
+        <div className="info-card">
+          <h3 className="info-card-title">CI 평가·코멘트</h3>
+          <ul>
+            <li>GitHub Actions(<code>arg.yml</code>)가 비교</li>
+            <li>PR에 점수 코멘트·commit status</li>
+            <li>승인 전은 <code>not_ready</code></li>
+          </ul>
+        </div>
+        <div className="info-card">
+          <h3 className="info-card-title">API 업로드</h3>
+          <ul>
+            <li>실행: <code>POST /v1/projects/&#123;slug&#125;/runs</code></li>
+            <li>비교: <code>POST /v1/projects/&#123;slug&#125;/comparisons</code></li>
+          </ul>
+        </div>
+        <div className="info-card">
+          <h3 className="info-card-title">데모로 보기</h3>
+          <ul>
+            <li><code>scripts/demo_seed.py</code> 실행</li>
+            <li>실행→비교→결정→승인 레코드 생성</li>
+          </ul>
+        </div>
+      </div>
+      <p className="note">전체 순서: <code>docs/getting-started.md</code>.</p>
     </section>
   )
 }
@@ -185,12 +201,29 @@ export function NoProjectsHelp({ role }: { role?: string }) {
       <OnboardingGuide />
       <section className="help" aria-labelledby="no-projects-h">
         <h2 id="no-projects-h">접근할 수 있는 프로젝트가 없습니다</h2>
-        <p>이 화면은 <strong>리뷰·승인 콘솔</strong>이며 프로젝트·데이터셋·정책·실행은 여기서 만들지 않습니다(생성 화면은 아직 없습니다). 처음 설치한 직후에는 비어 있는 것이 정상입니다.</p>
-        <ul className="plain">
-          <li><strong>프로젝트 만들기</strong>: 플랫폼 관리자 토큰으로 <code>POST /v1/projects</code> (본문 <code>{'{'}"slug": "my-project", "name": "내 프로젝트"{'}'}</code>). API 문서는 서버의 <code>/docs</code>.</li>
-          <li><strong>멤버 추가</strong>: <code>POST /v1/projects/&#123;slug&#125;/members</code> 로 이 토큰의 사용자(subject)를 역할과 함께 등록해야 목록에 나타납니다.</li>
-          <li>그다음 데이터셋 → 정책 → 실행 순서입니다. 전체 순서와 예시는 <code>docs/getting-started.md</code>.</li>
-        </ul>
+        <p className="lead">리뷰·승인 콘솔이라 프로젝트는 여기서 만들지 않습니다.<br />처음 설치 직후라면 비어 있는 게 정상입니다.</p>
+        <div className="info-cards">
+          <div className="info-card">
+            <h3 className="info-card-title">① 프로젝트 만들기</h3>
+            <ul>
+              <li>관리자 토큰으로 <code>POST /projects</code></li>
+            </ul>
+          </div>
+          <div className="info-card">
+            <h3 className="info-card-title">② 멤버 추가</h3>
+            <ul>
+              <li><code>POST /projects/&#123;slug&#125;/members</code></li>
+              <li>등록해야 목록에 보임</li>
+            </ul>
+          </div>
+          <div className="info-card">
+            <h3 className="info-card-title">③ 다음 순서</h3>
+            <ul>
+              <li>데이터셋 → 정책 → 실행</li>
+              <li>전체 예시: <code>docs/getting-started.md</code></li>
+            </ul>
+          </div>
+        </div>
         {role === 'viewer' && <p className="note">현재 토큰은 읽기 전용(viewer)입니다.</p>}
       </section>
       <DataIntakeHelp />
@@ -213,35 +246,55 @@ function Approvals({ slug, role }: { slug: string; role: string }) {
       else po.reload()
     } catch (e) { setMsg(errText(e)) }
   }
+  const dsRows = ds.data ?? [], poRows = po.data ?? []
+  const okDs = dsRows.filter((d) => d.approved).length, okPo = poRows.filter((x) => x.thresholds_approved).length
+  const total = dsRows.length + poRows.length, ok = okDs + okPo
+  const ready = dsRows.length > 0 && poRows.length > 0 && ok === total
   return (
-    <section aria-labelledby="appr-h">
-      <h2 id="appr-h">승인 상태</h2>
-      <p className="note">데이터셋 지문과 정책 기준값이 모두 승인되기 전에는 결정이 <strong>판정 불가(not_ready)</strong>로 나오며 CI 를 막습니다.</p>
+    <div className="stack">
+      <PageHeader eyebrow="APPROVALS" title="승인 상태" desc="데이터셋·정책이 모두 승인돼야 결정이 나옵니다." />
       <Err msg={ds.error || po.error || msg} />
       <Loading show={(!ds.data && !ds.error) || (!po.data && !po.error)} />
-      <h3>데이터셋</h3>
-      <ul className="plain">
-        {(ds.data ?? []).map((d) => (
-          <li key={d.id}>
-            <code>{d.name}@{d.version}</code> · {d.n_cases}건 · <code title={d.digest}>{d.digest.slice(0, 12)}</code>{' '}
-            {d.approved ? <span className="pill tone-good">승인됨 · {d.approved_by}</span> : <span className="pill tone-warn">미승인</span>}{' '}
-            {!d.approved && canApprove && <button onClick={() => approve('ds', d.id)}>승인</button>}
-          </li>
-        ))}
-        {ds.data?.length === 0 && <li className="muted">등록된 데이터셋이 없습니다. <code>POST /v1/projects/&#123;slug&#125;/datasets</code> 로 이름·버전·digest·건수를 등록하세요. 등록 뒤 승인자가 승인해야 결정이 <code>not_ready</code> 를 벗어납니다.</li>}
-      </ul>
-      <h3>정책 기준값</h3>
-      <ul className="plain">
-        {(po.data ?? []).map((x) => (
-          <li key={x.id}>
-            <code>{x.name}@{x.version}</code>{' '}
-            {x.thresholds_approved ? <span className="pill tone-good">승인됨 · {x.thresholds_approved_by}</span> : <span className="pill tone-warn">미승인</span>}{' '}
-            {!x.thresholds_approved && canApprove && <button onClick={() => approve('po', x.id)}>승인</button>}
-          </li>
-        ))}
-        {po.data?.length === 0 && <li className="muted">등록된 정책이 없습니다. <code>POST /v1/projects/&#123;slug&#125;/policies</code> 로 정책(예: 저장소의 <code>policies/default.yaml</code>)을 등록하세요. 기준값은 승인자가 승인해야 적용됩니다.</li>}
-      </ul>
-    </section>
+      <Callout tone={ready ? 'good' : 'accent'}
+        title={ready ? `승인 ${ok}/${total} 완료 — 결정을 계산할 수 있습니다` : `승인 ${ok}/${total} — 미승인이 있으면 결정이 판정 불가(not_ready)로 CI 를 막습니다`} />
+      <Split>
+        <Panel title="데이터셋" id="appr-ds" aside={`${okDs}/${dsRows.length} 승인`}>
+          {dsRows.length === 0 && ds.data ? <EmptyLine>등록된 데이터셋이 없습니다. <code>POST /v1/projects/&#123;slug&#125;/datasets</code></EmptyLine> : (
+            <ul className="item-list">
+              {dsRows.map((d) => (
+                <li key={d.id} className="item">
+                  <div className="item-main">
+                    <span className="item-title"><code>{d.name}@{d.version}</code></span>
+                    <span className="item-meta">{d.n_cases}건 · <code title={d.digest}>{d.digest.slice(0, 12)}</code></span>
+                  </div>
+                  <div className="item-actions">
+                    {d.approved ? <span className="pill tone-good">승인됨 · {d.approved_by}</span> : <span className="pill tone-warn">미승인</span>}
+                    {!d.approved && canApprove && <button className="btn-primary" onClick={() => approve('ds', d.id)}>승인</button>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+        <Panel title="정책 기준값" id="appr-po" aside={`${okPo}/${poRows.length} 승인`}>
+          {poRows.length === 0 && po.data ? <EmptyLine>등록된 정책이 없습니다. <code>POST /v1/projects/&#123;slug&#125;/policies</code> (예: <code>policies/default.yaml</code>)</EmptyLine> : (
+            <ul className="item-list">
+              {poRows.map((x) => (
+                <li key={x.id} className="item">
+                  <div className="item-main">
+                    <span className="item-title"><code>{x.name}@{x.version}</code></span>
+                  </div>
+                  <div className="item-actions">
+                    {x.thresholds_approved ? <span className="pill tone-good">승인됨 · {x.thresholds_approved_by}</span> : <span className="pill tone-warn">미승인</span>}
+                    {!x.thresholds_approved && canApprove && <button className="btn-primary" onClick={() => approve('po', x.id)}>승인</button>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </Split>
+    </div>
   )
 }
 
@@ -257,32 +310,83 @@ function Runs({ slug, role, onChange }: { slug: string; role: string; onChange: 
       runs.reload(); onChange()
     } catch (e) { setMsg(errText(e)) }
   }
+  const rows = runs.data ?? []
+  const rc = runStatusCounts(rows)
   return (
-    <section aria-labelledby="runs-h">
-      <h2 id="runs-h">평가 실행</h2>
+    <div className="stack">
+      <PageHeader eyebrow="RUNS" title="평가 실행" desc="CI·API 로 요청된 평가 실행의 상태입니다."
+        actions={<button onClick={runs.reload}>새로고침</button>} />
       {canRun && <NewRunForm slug={slug} onDone={() => { runs.reload(); onChange() }} />}
       <Err msg={runs.error || msg} />
       <Loading show={!runs.data && !runs.error} />
-      <table className="cases">
-        <thead><tr><th>ref</th><th>모델 / 프롬프트</th><th>실행 방식</th><th>상태</th><th></th></tr></thead>
-        <tbody>
-          {(runs.data ?? []).map((r) => (
-            <tr key={r.id}>
-              <td>{r.ref}</td>
-              <td>{r.model} / {r.prompt_id}<div className="muted">{[r.requested_by && `요청: ${r.requested_by}`, (r.finished_at || r.started_at) && new Date((r.finished_at || r.started_at)!).toLocaleString('ko-KR')].filter(Boolean).join(' · ')}</div></td>
-              <td>{r.external ? 'CI 업로드' : r.executor === 'k8s' ? '클러스터 Job' : r.executor ?? '—'}</td>
-              <td><span className={`pill tone-${r.status === 'succeeded' ? 'good' : r.status === 'running' || r.status === 'queued' ? 'warn' : 'bad'}`}>{r.status}</span>{r.error && <div className="muted">{r.error}</div>}</td>
-              <td>
-                {canRun && (r.status === 'running' || r.status === 'queued') && <button onClick={() => act(() => api.cancelRun(slug, r.id))}>취소</button>}
-                {canRun && ['failed', 'timed_out', 'cancelled'].includes(r.status) && <button onClick={() => act(() => api.retryRun(slug, r.id))}>재시도</button>}
-              </td>
-            </tr>
-          ))}
-          {runs.data?.length === 0 && <tr><td colSpan={5} className="muted">실행 기록이 없습니다. 위 '새 실행' 또는 <code>POST /v1/projects/&#123;slug&#125;/runs</code> 로 요청합니다(데이터셋이 먼저 등록되어 있어야 합니다).</td></tr>}
-        </tbody>
-      </table>
-      <button onClick={runs.reload}>새로고침</button>
-    </section>
+      <KpiGrid compact>
+        <KpiCard label="전체" tone="muted" value={`${rows.length}건`} />
+        <KpiCard label="성공" tone="good" value={`${rc.succeeded}건`} />
+        <KpiCard label="진행 중" tone="warn" value={`${rc.queued + rc.running}건`} />
+        <KpiCard label="실패·중단" tone="bad" value={`${rc.failed + rc.timed_out + rc.cancelled}건`} />
+      </KpiGrid>
+      <Panel title="실행 목록" id="runs-list" flush aside={`최근 ${rows.length}건`}>
+        {runs.data?.length === 0 ? (
+          <EmptyLine>실행 기록이 없습니다. 위 '새 실행' 또는 <code>POST /v1/projects/&#123;slug&#125;/runs</code> 로 요청합니다(데이터셋이 먼저 등록되어 있어야 합니다).</EmptyLine>
+        ) : (
+          <table className="cases">
+            <thead><tr><th>ref</th><th>모델 / 프롬프트</th><th>실행 방식</th><th>상태</th><th></th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td><span className={r.ref === 'head' ? 'ref-chip head' : 'ref-chip'}>{r.ref}</span></td>
+                  <td>{r.model} / {r.prompt_id}<div className="muted">{[r.requested_by && `요청: ${r.requested_by}`, (r.finished_at || r.started_at) && new Date((r.finished_at || r.started_at)!).toLocaleString('ko-KR')].filter(Boolean).join(' · ')}</div></td>
+                  <td>{r.external ? 'CI 업로드' : r.executor === 'k8s' ? '클러스터 Job' : r.executor ?? '—'}</td>
+                  <td><span className={`pill tone-${r.status === 'succeeded' ? 'good' : r.status === 'running' || r.status === 'queued' ? 'warn' : 'bad'}`}>{r.status}</span>{r.error && <div className="muted">{r.error}</div>}</td>
+                  <td>
+                    {canRun && (r.status === 'running' || r.status === 'queued') && <button onClick={() => act(() => api.cancelRun(slug, r.id))}>취소</button>}
+                    {canRun && ['failed', 'timed_out', 'cancelled'].includes(r.status) && <button onClick={() => act(() => api.retryRun(slug, r.id))}>재시도</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Panel>
+    </div>
+  )
+}
+
+function RunSummary({ tag, r }: { tag: 'base' | 'head'; r: Comparison['base'] }) {
+  return (
+    <div>
+      <span className={tag === 'head' ? 'ref-chip head' : 'ref-chip'}>{tag}</span>
+      <dl>
+        <dt>모델</dt><dd>{r.agent.model}</dd>
+        <dt>프롬프트</dt><dd>{r.agent.prompt_id}</dd>
+        <dt>반복</dt><dd>{r.repeats}회</dd>
+        <dt>판정</dt><dd>{r.evaluator.judge_model ?? '—'}</dd>
+      </dl>
+    </div>
+  )
+}
+
+function Comparisons({ slug, role, cmps, cmpId, setCmpId }: {
+  slug: string; role: string; cmps: { data: ComparisonRow[] | null; error: string; reload: () => void }; cmpId: string; setCmpId: (id: string) => void
+}) {
+  const selected = cmps.data?.find((c) => c.id === cmpId) ?? cmps.data?.[0]
+  return (
+    <div className="stack">
+      <PageHeader eyebrow="COMPARE" title="비교와 release 결정"
+        desc="같은 데이터셋으로 돌린 base·head 를 비교해 release 를 판정합니다."
+        actions={(cmps.data?.length ?? 0) > 0 && (
+          <label>비교 선택 <select aria-label="비교 선택" value={selected?.id} onChange={(e) => setCmpId(e.target.value)}>
+            {cmps.data!.map((c) => <option key={c.id} value={c.id}>{cmpLabel(c)}</option>)}
+          </select></label>
+        )} />
+      {role !== 'viewer' && <NewComparisonForm slug={slug} onDone={(id) => { setCmpId(id); cmps.reload() }} />}
+      <Err msg={cmps.error} />
+      <Loading show={!cmps.data && !cmps.error} />
+      {cmps.data?.length === 0 && (
+        <Panel><EmptyLine>비교 기록이 없습니다. base·head 실행이 모두 <strong>성공</strong>한 뒤 <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 만듭니다(실행 상태는 '실행' 탭).</EmptyLine></Panel>
+      )}
+      {selected && <ComparisonView key={selected.id} slug={slug} row={selected} role={role} />}
+    </div>
   )
 }
 
@@ -293,6 +397,7 @@ function ComparisonView({ slug, row, role }: { slug: string; row: ComparisonRow;
   const [policyId, setPolicyId] = useState('')
   const [msg, setMsg] = useState('')
   const result = cmp.data?.result
+  const res = result as Comparison | undefined
   const latest = dec.data?.[0]
   const decide = async () => {
     try { await api.decide(slug, row.id, policyId || pol.data![0].id); setMsg(''); dec.reload() } catch (e) { setMsg(errText(e)) }
@@ -303,36 +408,55 @@ function ComparisonView({ slug, row, role }: { slug: string; row: ComparisonRow;
     try { await api.override(slug, d.id, reason); setMsg(''); dec.reload() } catch (e) { setMsg(errText(e)) }
   }
   const canOverride = role === 'approver' || role === 'admin'
-  return (
-    <div>
-      <Err msg={cmp.error || dec.error || msg} />
-      <Loading show={!cmp.data && !cmp.error} />
-      <p>
-        Release 결정: {latest ? <DecisionBadge d={latest.effective_decision} /> : <span className="muted">아직 없음</span>}
-        {latest?.overridden_by && <span className="muted"> · 예외 승인: {latest.overridden_by}</span>}{' '}
-        {role !== 'viewer' && (pol.data?.length ?? 0) > 0 && (
-          <>
-            <select aria-label="정책 선택" value={policyId} onChange={(e) => setPolicyId(e.target.value)}>
-              {pol.data!.map((x) => <option key={x.id} value={x.id}>{x.name}@{x.version}</option>)}
-            </select>{' '}
-            <button onClick={decide}>결정 계산</button>
-          </>
-        )}
-        {latest && !latest.overridden_by && (latest.decision === 'fail' || latest.decision === 'warn') && canOverride &&
-          <button onClick={() => override(latest)}>예외 승인</button>}
-      </p>
-      {latest && latest.reasons.length > 0 && (
-        <ul className="advisory">{latest.reasons.map((r, i) => <li key={i}>{reasonText(r)}</li>)}</ul>
-      )}
-      {result && (
+  const controls = (
+    <>
+      {role !== 'viewer' && (pol.data?.length ?? 0) > 0 && (
         <>
-          {!(result as Comparison).comparison.comparability.comparable && (
-            <p><span className="pill tone-bad">비교 조건 경고</span> {(result as Comparison).comparison.comparability.reasons.join(' · ')}</p>
-          )}
-          <MetricsTable data={result as Comparison} />
-          <CasesTable cases={(result as Comparison).cases_diff} />
+          <select aria-label="정책 선택" value={policyId} onChange={(e) => setPolicyId(e.target.value)}>
+            {pol.data!.map((x) => <option key={x.id} value={x.id}>{x.name}@{x.version}</option>)}
+          </select>
+          <button className="btn-primary" onClick={decide}>결정 계산</button>
         </>
       )}
+      {latest && !latest.overridden_by && (latest.decision === 'fail' || latest.decision === 'warn') && canOverride &&
+        <button onClick={() => override(latest)}>예외 승인</button>}
+    </>
+  )
+  return (
+    <div className="stack">
+      <Err msg={cmp.error || dec.error || msg} />
+      <Loading show={!cmp.data && !cmp.error} />
+      <Split ratio="2-3">
+        <Panel title="Release 결정" id="cmp-decision" aside={controls}>
+          <div className="decision-big">
+            {latest ? <DecisionBadge d={latest.effective_decision} /> : <span className="muted">아직 없음</span>}
+            {latest?.overridden_by && <p className="item-meta">예외 승인: {latest.overridden_by}</p>}
+          </div>
+          {latest && latest.reasons.length > 0 && (
+            <Callout tone={latest.effective_decision === 'pass' ? 'good' : 'bad'} title={`사유 ${latest.reasons.length}건`}>
+              <ul>{latest.reasons.slice(0, 3).map((r, i) => <li key={i}>{reasonText(r)}</li>)}</ul>
+              {latest.reasons.length > 3 && (
+                <details><summary>나머지 {latest.reasons.length - 3}건</summary>
+                  <ul>{latest.reasons.slice(3).map((r, i) => <li key={i}>{reasonText(r)}</li>)}</ul></details>
+              )}
+            </Callout>
+          )}
+        </Panel>
+        <Panel title="base → head" id="cmp-vs">
+          {res ? (
+            <div className="vs">
+              <RunSummary tag="base" r={res.base} />
+              <span className="vs-arrow" aria-hidden="true">→</span>
+              <RunSummary tag="head" r={res.head} />
+            </div>
+          ) : <EmptyLine>결과를 불러오는 중…</EmptyLine>}
+        </Panel>
+      </Split>
+      {res && !res.comparison.comparability.comparable && (
+        <Callout tone="bad" title="비교 조건 경고">{res.comparison.comparability.reasons.join(' · ')}</Callout>
+      )}
+      {res && <Panel title="지표 비교" id="cmp-metrics" flush><MetricsTable data={res} /></Panel>}
+      {res && <Panel className="cases-panel"><CasesTable cases={res.cases_diff} /></Panel>}
     </div>
   )
 }
@@ -380,48 +504,61 @@ function Review({ slug }: { slug: string }) {
   const queueCfg = selected && selected.score_config_ids.length > 0 ? cfgById(selected.score_config_ids[0]) : null
 
   return (
-    <section aria-labelledby="rev-h">
-      <h2 id="rev-h">사람 검토 큐</h2>
-      <p className="note">검토 대상을 큐로 쌓아 두고 여러 사람이 나눠 처리합니다. 큐를 고르고, 실행의 후보를 채운 뒤, 케이스를 잡아(claim) 점수를 남깁니다. 점수는 최종 결정이 아니라 검토자의 기록입니다.</p>
+    <div className="stack">
+      <PageHeader eyebrow="REVIEW" title="사람 검토 큐" desc="애매한 케이스를 나눠 검토하고 점수를 남깁니다. 점수는 최종 결정이 아니라 검토 기록입니다." />
+      <Steps steps={['큐 선택', '실행에서 후보 채우기', '잡고(claim) 점수 남기기']} />
       <Err msg={msg} />
-
-      <div className="filters" style={{ gap: '0.5rem', alignItems: 'end' }}>
-        <label>큐
-          <select aria-label="검토 큐" value={qid} onChange={(e) => loadItems(e.target.value)}>
-            <option value="">큐 선택…</option>
-            {(queues.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name} (대기 {x.pending} · 완료 {x.completed})</option>)}
-          </select>
-        </label>
-        <label>새 큐
-          <input aria-label="새 큐 이름" value={newName} placeholder="예: 회귀 검토" onChange={(e) => setNewName(e.target.value)} />
-        </label>
-        <button onClick={createQueue} disabled={!newName.trim()}>큐 만들기</button>
-      </div>
-      <p className="muted" style={{ fontSize: '0.85em' }}>큐 생성·채우기는 승인자(approver) 권한이 필요합니다.</p>
-
-      {selected && (
-        <>
-          <div className="filters" style={{ gap: '0.5rem', alignItems: 'end' }}>
-            <label>실행에서 후보 채우기
-              <select aria-label="후보를 가져올 실행" value={runId} onChange={(e) => setRunId(e.target.value)}>
-                <option value="">실행 선택…</option>
-                {done.map((r) => <option key={r.id} value={r.id}>{r.ref} · {r.model} / {r.prompt_id}</option>)}
-              </select>
-            </label>
-            <button onClick={populate} disabled={!runId}>채우기</button>
-          </div>
-          <p className="muted" style={{ fontSize: '0.85em' }}>
-            점수 척도: {queueCfg ? `${queueCfg.name} (${queueCfg.data_type})` : '없음 — 맞음(1)/틀림(0)으로 기록'}
-          </p>
-
-          <ul className="plain">
-            {items.map((it) => <QueueItemView key={it.id} it={it} cfg={queueCfg} onClaim={() => claim(it.id)} onComplete={(v) => complete(it, queueCfg, v)} />)}
-            {items.length === 0 && <li className="muted">이 큐에 아이템이 없습니다. 위에서 실행을 골라 후보를 채우세요.</li>}
+      <Split ratio="2-3">
+        <Panel title="큐" id="rev-queues" aside={
+          <>
+            <input aria-label="새 큐 이름" value={newName} placeholder="새 큐 이름" onChange={(e) => setNewName(e.target.value)} />
+            <button onClick={createQueue} disabled={!newName.trim()}>큐 만들기</button>
+          </>}>
+          <label className="item-meta">검토 큐{' '}
+            <select aria-label="검토 큐" value={qid} onChange={(e) => loadItems(e.target.value)}>
+              <option value="">큐 선택…</option>
+              {(queues.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name} (대기 {x.pending} · 완료 {x.completed})</option>)}
+            </select>
+          </label>
+          <ul className="item-list">
+            {(queues.data ?? []).map((x) => {
+              const n = x.pending + x.completed
+              return (
+                <li key={x.id}>
+                  <button type="button" className={x.id === qid ? 'item selected' : 'item'} onClick={() => loadItems(x.id)} aria-pressed={x.id === qid}>
+                    <span className="item-main">
+                      <span className="item-title">{x.name}</span>
+                      <span className="item-meta">대기 {x.pending} · 완료 {x.completed}</span>
+                      <span className="progress" aria-hidden="true"><span style={{ width: `${n ? (x.completed / n) * 100 : 0}%` }} /></span>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
           </ul>
-        </>
-      )}
-      {!selected && <p className="muted">큐를 선택하거나 새로 만드세요.</p>}
-    </section>
+          {queues.data?.length === 0 && <EmptyLine>큐가 없습니다. 오른쪽 위에서 새로 만드세요.</EmptyLine>}
+          <p className="item-meta">큐 생성·채우기는 승인자(approver) 권한이 필요합니다.</p>
+        </Panel>
+        <Panel title={selected ? `선택한 큐: ${selected.name}` : '선택한 큐'} id="rev-items" aside={selected && (
+          <>
+            <select aria-label="후보를 가져올 실행" value={runId} onChange={(e) => setRunId(e.target.value)}>
+              <option value="">실행 선택…</option>
+              {done.map((r) => <option key={r.id} value={r.id}>{r.ref} · {r.model} / {r.prompt_id}</option>)}
+            </select>
+            <button onClick={populate} disabled={!runId}>채우기</button>
+          </>)}>
+          {!selected ? <EmptyLine>큐를 선택하거나 새로 만드세요.</EmptyLine> : (
+            <>
+              <p className="item-meta">점수 척도: {queueCfg ? `${queueCfg.name} (${queueCfg.data_type})` : '없음 — 맞음(1)/틀림(0)으로 기록'}</p>
+              <ul className="item-list">
+                {items.map((it) => <QueueItemView key={it.id} it={it} cfg={queueCfg} onClaim={() => claim(it.id)} onComplete={(v) => complete(it, queueCfg, v)} />)}
+              </ul>
+              {items.length === 0 && <EmptyLine>아이템이 없습니다. 위에서 실행을 골라 후보를 채우세요.</EmptyLine>}
+            </>
+          )}
+        </Panel>
+      </Split>
+    </div>
   )
 }
 
@@ -431,21 +568,29 @@ function QueueItemView({ it, cfg, onClaim, onComplete }: {
 }) {
   const [val, setVal] = useState('')
   if (it.status === 'completed') {
-    return <li><code>{it.case_id}</code> <span className="pill tone-good">완료</span> {it.completed_by && <span className="muted">by {it.completed_by}</span>}{it.note && <span className="muted"> · {it.note}</span>}</li>
+    return (
+      <li className="item">
+        <div className="item-main">
+          <span className="item-title"><code>{it.case_id}</code></span>
+          {(it.completed_by || it.note) && <span className="item-meta">{it.completed_by && `by ${it.completed_by}`}{it.note && ` · ${it.note}`}</span>}
+        </div>
+        <div className="item-actions"><span className="pill tone-good">완료</span></div>
+      </li>
+    )
   }
   return (
-    <li>
-      <code>{it.case_id}</code>{' '}
-      {it.priority != null && <span className="muted">우선도 {it.priority.toFixed(3)} · </span>}
-      {it.in_progress && it.locked_by
-        ? <span className="pill tone-warn">검토 중 · {it.locked_by}</span>
-        : <button onClick={onClaim}>잡기(claim)</button>}
-      {it.in_progress && (
-        <span style={{ marginLeft: '0.5rem' }}>
-          {cfg ? <ScoreInput cfg={cfg} value={val} onChange={setVal} onSubmit={() => onComplete(coerce(cfg, val))} />
-            : (<><button onClick={() => onComplete(1)}>맞음</button> <button onClick={() => onComplete(0)}>틀림</button></>)}
-        </span>
-      )}
+    <li className="item">
+      <div className="item-main">
+        <span className="item-title"><code>{it.case_id}</code></span>
+        {it.priority != null && <span className="item-meta">우선도 {it.priority.toFixed(3)}</span>}
+      </div>
+      <div className="item-actions">
+        {it.in_progress && it.locked_by
+          ? <span className="pill tone-warn">검토 중 · {it.locked_by}</span>
+          : <button onClick={onClaim}>잡기(claim)</button>}
+        {it.in_progress && (cfg ? <ScoreInput cfg={cfg} value={val} onChange={setVal} onSubmit={() => onComplete(coerce(cfg, val))} />
+          : (<><button onClick={() => onComplete(1)}>맞음</button> <button onClick={() => onComplete(0)}>틀림</button></>))}
+      </div>
     </li>
   )
 }
@@ -496,48 +641,71 @@ export function Dashboard({ slug }: { slug: string }) {
   const trend = decisionTrend(ds, 20)
   const top = topViolations(ds, 5)
   const loading = !runs.data && !decisions.data && !runs.error && !decisions.error
+  const blocked = dc.byDecision.fail + dc.byDecision.not_ready
+  const recent = ds.slice(0, 20).reverse()
+  const latestIdx = recent.length - 1
   return (
-    <section aria-labelledby="dash-h">
-      <h2 id="dash-h">대시보드</h2>
-      <p className="note">이 프로젝트의 <strong>최근 실행 {rs.length}건</strong>과 <strong>최근 release 결정 {ds.length}건</strong>(각각 최대 50·100건)을 요약합니다. 서버 지표(CPU·지연 등)는 여기서 보여 주지 않습니다.</p>
+    <div className="stack">
+      <PageHeader eyebrow="OVERVIEW" title="대시보드"
+        desc={<>최근 실행 {rs.length}건 · release 결정 {ds.length}건 요약. 서버 지표(CPU·지연 등)는 여기서 보여 주지 않습니다.</>}
+        actions={<button onClick={() => { runs.reload(); decisions.reload() }}>새로고침</button>} />
       <Err msg={runs.error || decisions.error} />
       {loading && <p className="muted">불러오는 중…</p>}
-      <div className="runs" aria-label="요약">
-        <div className="run">
-          <h3>release 통과율</h3>
-          <p className="big" data-testid="pass-rate">{rate === null ? '—' : `${Math.round(rate * 100)}%`}</p>
-          <p className="muted">{rate === null ? '아직 결정이 없습니다' : `통과·경고 ${dc.byDecision.pass + dc.byDecision.warn} / 전체 ${dc.total} (경고는 차단하지 않아 통과로 셈)`}</p>
-        </div>
-        <div className="run">
-          <h3>예외 승인</h3>
-          <p className="big" data-testid="overridden">{dc.overridden}건</p>
-          <p className="muted">승인된 실패를 사유와 함께 통과시킨 결정(통과율에 포함됨)</p>
-        </div>
-      </div>
-      <h3>결정 분포</h3>
-      <ul className="plain" aria-label="결정 분포">
-        {DECISIONS.map((d) => (
-          <li key={d}>
-            <DecisionBadge d={d} /> {dc.byDecision[d]}건
-            <span className="bar" aria-hidden="true"><span className={`bar-fill tone-${TONE[d]}`} style={{ width: `${dc.total ? (dc.byDecision[d] / dc.total) * 100 : 0}%` }} /></span>
-          </li>
-        ))}
-      </ul>
-      <h3>최근 결정 추이 <span className="muted">(왼쪽이 오래된 것, 최대 20건)</span></h3>
-      {trend.length === 0 ? <p className="muted">아직 결정이 없습니다. 비교 탭에서 결정을 계산하면 여기에 쌓입니다.</p> : (
-        <div className="trend" role="img" aria-label={`최근 결정 ${trend.length}건: ${trend.map((d) => DECISION_LABEL[d]).join(', ')}`}>
-          {trend.map((d, i) => <span key={i} className={`dot tone-${TONE[d]}`} title={DECISION_LABEL[d]} />)}
-        </div>
-      )}
-      <h3>자주 위반된 규칙 (상위 5)</h3>
-      {top.length === 0 ? <p className="muted">강제된 위반이 없습니다(승인 전 참고용 위반은 세지 않습니다).</p> : (
-        <ul className="plain">{top.map((v) => <li key={v.rule}><code>{v.rule}</code> · {v.count}건</li>)}</ul>
-      )}
-      <h3>실행 상태</h3>
-      <ul className="plain" aria-label="실행 상태">
-        {RUN_STATUSES.map((st) => <li key={st}><span className={`pill tone-${st === 'succeeded' ? 'good' : st === 'running' || st === 'queued' ? 'warn' : 'bad'}`}>{st}</span> {rc[st]}건</li>)}
-      </ul>
-    </section>
+      <KpiGrid>
+        <KpiCard label="release 통과율" testId="pass-rate" value={rate === null ? '—' : `${Math.round(rate * 100)}%`}
+          sub={rate === null ? '아직 결정이 없습니다' : `통과·경고 ${dc.byDecision.pass + dc.byDecision.warn} / 전체 ${dc.total}`} />
+        <KpiCard label="예외 승인" testId="overridden" value={`${dc.overridden}건`} sub="실패를 사유와 함께 통과시킨 결정" />
+        <KpiCard label="최근 실행" tone="muted" value={`${rs.length}건`} sub={`성공 ${rc.succeeded} · 실패 ${rc.failed + rc.timed_out}`} />
+        <KpiCard label="차단된 결정" tone={blocked > 0 ? 'bad' : 'good'} value={`${blocked}건`} sub="실패 + 판정 불가" />
+      </KpiGrid>
+      <Split>
+        <Panel title="결정 분포" id="dash-dist" aside={`전체 ${dc.total}건`}>
+          <div className="stackbar" aria-hidden="true">
+            {DECISIONS.map((d) => dc.byDecision[d] > 0 &&
+              <span key={d} className={`tone-${TONE[d]}`} style={{ width: `${(dc.byDecision[d] / Math.max(1, dc.total)) * 100}%` }} />)}
+          </div>
+          <ul className="stackbar-legend" aria-label="결정 분포">
+            {DECISIONS.map((d) => <li key={d} title={DECISION_HINT[d]}><DecisionBadge d={d} /> {dc.byDecision[d]}건</li>)}
+          </ul>
+        </Panel>
+        <Panel title="최근 결정 추이" id="dash-trend" className="tip-host" aside="칸에 마우스를 올리면 상세 · 왼쪽이 오래된 것 · 최대 20건">
+          {trend.length === 0 ? <EmptyLine>아직 결정이 없습니다. 비교 탭에서 결정을 계산하면 여기에 쌓입니다.</EmptyLine> : (
+            <>
+              <div className="timeline" role="img" aria-label={`최근 결정 ${trend.length}건: ${trend.map((d) => DECISION_LABEL[d]).join(', ')}`}>
+                {recent.map((row, i) => {
+                  const d = row.effective_decision
+                  const side = i < 5 ? ' tip-left' : i >= recent.length - 5 && recent.length > 10 ? ' tip-right' : ''
+                  return (
+                    <span key={row.id ?? i} className={`cell tone-${TONE[d]}${i === latestIdx ? ' latest' : ''}${side}`} tabIndex={0}>
+                      <span className="tip" role="tooltip">
+                        <span className="tip-title">{i + 1}번째 · {DECISION_LABEL[d]}{i === latestIdx ? ' (최신)' : ''}</span>
+                        {row.created_at && <span className="tip-meta">{new Date(row.created_at).toLocaleString('ko-KR')}</span>}
+                        {row.decision !== d && <span className="tip-meta">원래 판정: {DECISION_LABEL[row.decision]}</span>}
+                        {row.overridden_by && <span className="tip-meta">예외 승인 · {row.overridden_by}{row.override_reason ? ` — ${row.override_reason}` : ''}</span>}
+                        {row.reasons.length === 0 ? <span className="tip-meta">사유 없음</span> : (
+                          <ul>{row.reasons.slice(0, 3).map((r, k) => <li key={k}>{reasonText(r)}</li>)}{row.reasons.length > 3 && <li>외 {row.reasons.length - 3}건</li>}</ul>
+                        )}
+                      </span>
+                    </span>
+                  )
+                })}
+              </div>
+              <div className="timeline-foot"><span>오래된 결정</span><span>최신 ▲</span></div>
+            </>
+          )}
+        </Panel>
+      </Split>
+      <Split>
+        <Panel title="자주 위반된 규칙" id="dash-top" aside="상위 5">
+          {top.length === 0 ? <EmptyLine>강제된 위반이 없습니다(승인 전 참고용 위반은 세지 않습니다).</EmptyLine>
+            : <RankBars items={top.map((v) => ({ name: v.rule, count: v.count }))} />}
+        </Panel>
+        <Panel title="실행 상태" id="dash-runs" aside={`최근 ${rs.length}건`}>
+          <StatusTiles items={RUN_STATUSES.map((st) => ({ key: st, count: rc[st],
+            chip: <span className={`pill tone-${st === 'succeeded' ? 'good' : st === 'running' || st === 'queued' ? 'warn' : 'bad'}`}>{st}</span> }))} />
+        </Panel>
+      </Split>
+    </div>
   )
 }
 
@@ -548,26 +716,25 @@ function Observability() {
   const [range, setRange] = useState('1h')
   useEffect(() => { if (cat.data?.default_range) setRange(cat.data.default_range) }, [cat.data])
   return (
-    <section aria-labelledby="obs-h">
-      <h2 id="obs-h">관측</h2>
-      <p className="note">ARG API가 내보내는 지표를 Prometheus가 수집하고, 이 화면이 질의해 보여 줍니다(Grafana 없이). 서버 요청률·지연·에러율과 게이트 도메인 지표입니다.</p>
-      <Err msg={cat.error} />
-      {cat.data && !cat.data.configured && (
-        <p className="muted">관측이 구성되지 않았습니다(배포에서 <code>observability.prometheus.enabled=true</code>로 켜세요).</p>
-      )}
-      {cat.data?.configured && (
-        <>
+    <div className="stack">
+      <PageHeader eyebrow="OBSERVABILITY" title="관측" desc="ARG API 요청률·지연·에러율과 게이트 지표(Prometheus, Grafana 없이)."
+        actions={cat.data?.configured && (
           <label>기간{' '}
             <select aria-label="기간" value={range} onChange={(e) => setRange(e.target.value)}>
               {cat.data.ranges.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </label>
-          <div className="panel-grid" aria-label="패널">
-            {cat.data.panels.map((p) => <PanelView key={p.id} id={p.id} range={range} />)}
-          </div>
-        </>
+        )} />
+      <Err msg={cat.error} />
+      {cat.data && !cat.data.configured && (
+        <Panel><EmptyLine>관측이 구성되지 않았습니다(배포에서 <code>observability.prometheus.enabled=true</code>로 켜세요).</EmptyLine></Panel>
       )}
-    </section>
+      {cat.data?.configured && (
+        <div className="panel-grid" aria-label="패널">
+          {cat.data.panels.map((p) => <PanelView key={p.id} id={p.id} range={range} />)}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -596,7 +763,8 @@ function Sparklines({ series, unit }: { series: PanelData['series']; unit: strin
   if (all.length === 0) return <p className="muted">데이터 없음</p>
   const max = Math.max(...all, unit === 'ratio' ? 1 : 0), min = Math.min(...all, 0)
   const span = max - min || 1
-  const colors = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed']
+  // 덱 팔레트 기반 계열색(청록·골드·빨강·초록·블루그레이). 어두운 면(#1b2943) 위에서 모두 대비 5:1 이상.
+  const colors = ['#4bacc6', '#e8a200', '#e57a76', '#3dbb82', '#93a6c2']
   const line = (pts: [number, number][]) => {
     const xs = pts.map(([t]) => t), tmin = Math.min(...xs), tmax = Math.max(...xs), trange = tmax - tmin || 1
     const coord = (t: number, v: number) => {
@@ -665,7 +833,6 @@ export default function ApiApp() {
   if (auth === 'checking') return <p role="status" className="muted">세션 확인 중…</p>
   if (auth === 'out') return <LoginScreen onAuthed={() => setAuth('in')} />
   const logout = async () => { setToken(''); try { await authLogout() } catch { /* 쿠키 없더라도 로그아웃 처리 */ } setSlug(''); setAuth('out') }
-  const selected = cmps.data?.find((c) => c.id === cmpId) ?? cmps.data?.[0]
   const hasProjects = (projects.data?.length ?? 0) > 0
   return (
     <div className="app-shell">
@@ -697,12 +864,7 @@ export default function ApiApp() {
       </aside>
 
       <div className="content">
-        <header className="content-head">
-          <div>
-            <h1>{slug ? TAB_TITLE[tab] : 'ARG · Agent Reliability Gate'}</h1>
-            <p className="muted">모델·프롬프트 변경의 품질·비용·지연 변화와 release 결정. 내 역할: <strong>{role}</strong></p>
-          </div>
-        </header>
+        {!slug && <PageHeader eyebrow="ARG" title="ARG · Agent Reliability Gate" desc="결과를 읽고 승인하는 리뷰·승인 콘솔" />}
         <main id="main" tabIndex={-1}>
           <Err msg={projects.error || proj.error} />
           {projects.data?.length === 0 && !projects.error && <NoProjectsHelp />}
@@ -710,27 +872,13 @@ export default function ApiApp() {
             // 프로젝트가 없어도 CI/머신용 API 키는 발급·관리할 수 있다(계정 수준 기능).
             <details className="keys-standalone">
               <summary>API 키 관리 (CI·자동화용)</summary>
-              <ApiKeysScreen />
+              <ApiKeysScreen embedded />
             </details>
           )}
           {slug && (
             <section aria-label={TAB_TITLE[tab]}>
               {tab === 'dashboard' && <Dashboard slug={slug} />}
-              {tab === 'comparisons' && (
-                <section aria-labelledby="cmp-h">
-                  <h2 id="cmp-h">비교와 release 결정</h2>
-                  {role !== 'viewer' && <NewComparisonForm slug={slug} onDone={(id) => { setCmpId(id); cmps.reload() }} />}
-                  <Err msg={cmps.error} />
-                  <Loading show={!cmps.data && !cmps.error} />
-                  {cmps.data?.length === 0 && <p className="muted">비교 기록이 없습니다. 같은 데이터셋으로 base·head 실행이 모두 <strong>성공</strong>한 뒤 <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 만듭니다(실행 상태는 '실행' 탭).</p>}
-                  {(cmps.data?.length ?? 0) > 0 && (
-                    <label>비교 선택 <select aria-label="비교 선택" value={selected?.id} onChange={(e) => setCmpId(e.target.value)}>
-                      {cmps.data!.map((c) => <option key={c.id} value={c.id}>{cmpLabel(c)}</option>)}
-                    </select></label>
-                  )}
-                  {selected && <ComparisonView key={selected.id} slug={slug} row={selected} role={role} />}
-                </section>
-              )}
+              {tab === 'comparisons' && <Comparisons slug={slug} role={role} cmps={cmps} cmpId={cmpId} setCmpId={setCmpId} />}
               {tab === 'runs' && <Runs slug={slug} role={role} onChange={cmps.reload} />}
               {tab === 'approvals' && <Approvals slug={slug} role={role} />}
               {tab === 'review' && <Review slug={slug} />}
