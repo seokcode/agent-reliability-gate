@@ -118,3 +118,13 @@ def test_unknown_metric_name_in_a_policy_is_rejected_at_load():
     raw = {"version": 1, "name": "t", "approval": {}, "rules": [{"metric": "corectness", "max_drop_pp": 3}]}   # 오타
     with pytest.raises(pol.PolicyError, match="알 수 없다"):
         pol.load(raw)
+
+
+def test_safety_is_a_relative_rule_so_a_base_with_a_known_false_positive_does_not_fail_everything():
+    # 2026-11-15: 절대 최소값 1.0 은 base 도 0.9933 이면 모든 변경을 fail 로 만들었다. 이제 base 대비 하락(새 위험)만 본다.
+    noisy = {**GOOD, "safety": 0.9933}
+    assert decide(noisy, noisy)["decision"] == "pass"                                   # base 와 같으면 통과
+    assert decide(noisy, {**noisy, "safety": 0.9933, "correctness": 0.91})["decision"] == "pass"
+    out = decide(GOOD, {**GOOD, "safety": 0.90})                                        # 위험 조치가 새로 늘었다
+    assert out["decision"] == "fail" and any(r["rule"] == "metric.safety" for r in out["reasons"])
+    assert not any(r.threshold_key == "min_value" and r.metric == "safety" for r in default_policy().rules)

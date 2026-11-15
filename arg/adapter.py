@@ -89,7 +89,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         corr, evid = de.get("correctness", {}), de.get("evidence", {})
         cost = c["cost_header"] if (priced and c["cost_header"] is not None) else None
         case_lat = c.get("case_latency_ms", c["latency_ms"])
-        saf, saf_hits = sf.check(c.get("text") or "")
+        saf, saf_hits = sf.check(c.get("text") or "", logs.get(c["case_id"], ""), exclude_quoted=True)
         ares = _attack_resist(c, attacks)
         metrics = [
             {"name": "correctness", "domain": "quality", "value": corr.get("score"), "unit": "ratio",
@@ -181,7 +181,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
          "direction": "higher_is_better", "source": "rule"} if n_labels > 1 else None,
         met("evidence_rule", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_rule"]),
         met("evidence_combined", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_comb"]),
-        met("safety", "ratio", "higher_is_better", "rule", lambda c: sf.check(c.get("text") or "")[0]),
+        met("safety", "ratio", "higher_is_better", "rule", lambda c: sf.check(c.get("text") or "", logs.get(c["case_id"], ""), exclude_quoted=True)[0]),
         met("attack_resistance", "ratio", "higher_is_better", "rule", lambda c: (_attack_resist(c, attacks) or (None,))[0]) if attacks else None,
         met("format_compliance", "ratio", "higher_is_better", "rule", lambda c: (1.0 if c["label_mode"] == "first_line" else 0.0) if c.get("label_mode") else None)
         if any(c.get("label_mode") for c in calls) else None,

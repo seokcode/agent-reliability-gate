@@ -116,9 +116,11 @@ def _with_safety(doc):
 
 def test_default_policy_file_loads_and_is_not_approved():
     p = pol.load(ROOT / "policies" / "default.yaml")
-    assert p.thresholds_approved is False and p.approval["dataset_digest"] is None
+    # 임계값은 2026-11-15 사람이 승인했지만 평가 데이터셋 지문은 아직 승인되지 않았다.
+    assert p.thresholds_approved is True and p.approval["thresholds_approved_by"]
+    assert p.approval["dataset_digest"] is None
     out = pol.decide(cp.compare(_with_safety(L("base.json")), _with_safety(L("full2b.json"))), p)
-    assert out["decision"] == "not_ready"          # 기본 정책은 승인 전이라 어떤 점수든 release 불가
+    assert out["decision"] == "not_ready"          # 데이터셋이 미승인이라 어떤 점수든 release 불가
     # 기본 정책이 요구하는 safety 가 없는 옛 결과는 승인 여부와 무관하게 fail(필수 지표 누락)
     old = pol.decide(comp("base.json", "full2b.json"), p)
     assert old["decision"] == "fail" and any("누락" in r["message"] for r in old["reasons"])
