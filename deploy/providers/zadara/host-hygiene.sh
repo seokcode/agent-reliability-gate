@@ -10,13 +10,17 @@
 # Env (optional):
 #   MIN_ROOT_GIB      root size below which kernel auto-updates stay blocked (default 8)
 #   WARN_ROOT_PCT     fail if root usage stays above this after cleanup (default 80)
-set -euo pipefail
+set -Eeuo pipefail
+# Any unexpected failure still prints the protocol line.
+trap 'echo "HOST_HYGIENE_ERROR: line $LINENO: $BASH_COMMAND"' ERR
 
 MIN_ROOT_GIB="${MIN_ROOT_GIB:-8}"
 WARN_ROOT_PCT="${WARN_ROOT_PCT:-80}"
 KERNEL_BLOCK=/etc/apt/apt.conf.d/52arg-no-kernel-autoupdate
 # Never let needrestart bounce k3s/postgres from this script; list only.
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+# Wait for a running unattended-upgrades instead of failing on the dpkg lock.
+APT=(apt-get -y -q -o DPkg::Lock::Timeout=300)
 
 fail() { echo "HOST_HYGIENE_ERROR: $*"; exit 1; }
 # The whole body runs in main() with stdin from /dev/null: when this file is piped via
@@ -66,14 +70,16 @@ EOF
   (( online )) || echo "no apt egress: skipping package installs"
   if ! installed dkms; then
     if installed linux-virtual; then
-      if (( online )) && ! installed linux-image-virtual; then apt-get install -y -q linux-image-virtual >/dev/null; fi
+      if (( online )) && ! installed linux-image-virtual; then "${APT[@]}" install linux-image-virtual >/dev/null; fi
       installed linux-image-virtual && apt-mark manual linux-image-virtual >/dev/null
-      apt-get purge -y -q linux-virtual linux-headers-virtual linux-headers-generic >/dev/null
+      metas=()
+      for p in linux-virtual linux-headers-virtual linux-headers-generic; do installed "$p" && metas+=("$p"); done
+      "${APT[@]}" purge "${metas[@]}" >/dev/null
     fi
     mapfile -t hdrs < <(dpkg-query -W -f='${Status} ${Package}\n' 'linux-headers-*' 2>/dev/null \
                         | awk '/install ok installed/{print $NF}')
     if (( ${#hdrs[@]} )); then
-      apt-get purge -y -q "${hdrs[@]}" >/dev/null
+      "${APT[@]}" purge "${hdrs[@]}" >/dev/null
       echo "purged ${#hdrs[@]} header packages"
     fi
   fi
@@ -81,7 +87,7 @@ EOF
   # 5. Kernel auto-updates: allowed only when root is large enough to hold two kernels.
   if (( root_gib >= MIN_ROOT_GIB )); then
     rm -f "$KERNEL_BLOCK"
-    if (( online )) && ! installed linux-image-virtual; then apt-get install -y -q linux-image-virtual >/dev/null; fi
+    if (( online )) && ! installed linux-image-virtual; then "${APT[@]}" install linux-image-virtual >/dev/null; fi
   else
     echo 'Unattended-Upgrade::Package-Blacklist { "linux-"; };' > "$KERNEL_BLOCK"
     echo "root ${root_gib}G < ${MIN_ROOT_GIB}G: kernel auto-updates blocked, enlarge the root volume"
@@ -91,7 +97,8 @@ EOF
   #    without the snap triggers lxd-installer), keep at most 2 revisions.
   if command -v snap >/dev/null; then
     if snap list lxd >/dev/null 2>&1; then
-      if [[ -z "$(lxc list --format csv 2>/dev/null)" ]]; then
+      # Fail closed: if lxc cannot answer, keep lxd (removal is irreversible).
+      if inst="$(lxc list --format csv 2>/dev/null)" && [[ -z "$inst" ]]; then
         snap remove --purge lxd >/dev/null && echo "removed unused lxd snap"
       fi
     fi
@@ -99,7 +106,7 @@ EOF
   fi
 
   # 7. Clean and report.
-  apt-get autoremove -y -q --purge >/dev/null
+  "${APT[@]}" autoremove --purge >/dev/null
   apt-get clean
   journalctl --vacuum-size=50M >/dev/null 2>&1 || true
   pct=$(df --output=pcent / | tail -1 | tr -dc '0-9')
