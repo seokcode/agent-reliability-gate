@@ -100,7 +100,8 @@ def make_exact_label_metric(labels):
 
 def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
         limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
-        cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False):
+        cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False,
+        max_input_chars=ac.DEFAULT_MAX_INPUT_CHARS):
     from deepeval import evaluate
     from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig, ErrorConfig
     from deepeval.metrics import BaseMetric, GEval
@@ -172,13 +173,14 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         t0 = time.time()
         if guard is not None:
             guard.check()
-        r = ac.call_llm(model, tmpl.replace("{evidence}", case["evidence"]), temperature, max_tokens,
+        evidence, cut, n_chars = ac.cap_input(case["evidence"], max_input_chars)
+        r = ac.call_llm(model, tmpl.replace("{evidence}", evidence), temperature, max_tokens,
                         metadata={"trace_name": f"arg-{ref}", "generation_name": gen,
                                   "tags": ["arg", ref, run_id], "session_id": run_id})
         if guard is not None:
             guard.add(r["prompt_tokens"], r["completion_tokens"], r["cost_header"])
         label, evid, label_mode = ac.parse_label_ex(r["text"], labels)
-        r.update({"case_id": case["id"], "rep": rep, "label": label, "label_mode": label_mode, "evidence_text": evid, "gen_name": gen,
+        r.update({"input_truncated": cut, "input_chars": n_chars, "case_id": case["id"], "rep": rep, "label": label, "label_mode": label_mode, "evidence_text": evid, "gen_name": gen,
                   "case_latency_ms": (time.time() - t0) * 1000.0})
         return r
 
@@ -193,7 +195,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                             evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT],
                             model=judge_llm, threshold=0.5, async_mode=True)
     by_id = {c["id"]: c for c in cases}
-    tcs = [LLMTestCase(name=f"{c['case_id']}#r{c['rep']}", input=by_id[c["case_id"]]["evidence"],
+    tcs = [LLMTestCase(name=f"{c['case_id']}#r{c['rep']}", input=ac.cap_input(by_id[c["case_id"]]["evidence"], max_input_chars)[0],
                        actual_output=c["text"], expected_output=by_id[c["case_id"]]["expected_root_cause"],
                        metadata={"accept": list(by_id[c["case_id"]].get("accept") or [])}) for c in calls]
     use_judge = judge not in (None, "", "none")  # --judge none: Evidence(판정) 없이 규칙 지표만(빠르고 판정 비용 0)
@@ -268,7 +270,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                         ms = c["judge_scores"].get("evidence") or {}
                         cs = c["judge_cross_scores"]["evidence"]
                         return i, judges.recheck_call(judge_llm.generate, cross_llm.generate, EVIDENCE_CRITERIA,
-                                                      by_id[c["case_id"]]["evidence"], c["text"],
+                                                      ac.cap_input(by_id[c["case_id"]]["evidence"], max_input_chars)[0], c["text"],
                                                       bool(ms.get("success")), ms.get("reason"), bool(cs.get("success")), cs.get("reason"))
                     if dis:
                         with cf.ThreadPoolExecutor(min(workers, 4)) as ex2:
@@ -286,7 +288,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     return {"config": {"cases_file": str(cases_path), "cases_digest": ac.cases_digest(cases_path),
                        "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt, "prompt_digest": prompt_digest(tmpl),
                        "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,
-                       "agent_price_registered": priced, "runner": "deepeval", "run_id": run_id, "ref": ref,
+                       "agent_price_registered": priced, "max_input_chars": max_input_chars, "runner": "deepeval", "run_id": run_id, "ref": ref,
                        **({"tags": tags} if tags else {}),
                        **({"t1_rules": list(t1_on), "t1_rule_calls": sum(1 for c in calls if c.get("label_source") == "rule")} if t1_on else {}),
                        **({"cross_judge_model": cross_judge, "cross_labels": list(cross_labels_t), "cross_status": cross_status,

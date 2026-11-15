@@ -287,6 +287,9 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         # 출력 상한(max_tokens)에 잘린 호출. 잘리면 답이 비거나 중간에서 끊겨 정답률이 모델 실력이 아니라 상한 때문에 낮아진다(11/3 Claude: 200건 중 134건이 빈 응답)
         "n_truncated": sum(1 for c in calls if _truncated(c, cfg)),
         "truncated_rate": (sum(1 for c in calls if _truncated(c, cfg)) / len(calls)) if calls else None,
+        # 입력 길이 상한(#201)에 잘린 호출. 예전 원본(필드 없음)은 모르는 것이므로 0 이 아니라 null.
+        "n_input_truncated": sum(1 for c in calls if c.get("input_truncated")) if any("input_truncated" in c for c in calls) else None,
+        "input_truncated_rate": (sum(1 for c in calls if c.get("input_truncated")) / len(calls)) if calls and any("input_truncated" in c for c in calls) else None,
         # 가격을 모르면 0 이 아니라 null. 호출 중 하나라도 비용 헤더가 없으면 합계도 모른다.
         "total_cost": (sum(c["cost_header"] for c in calls) if priced and all(c["cost_header"] is not None for c in calls) else None)}}
     return {
