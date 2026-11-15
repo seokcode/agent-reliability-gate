@@ -74,7 +74,7 @@ def build(docs: list[dict], baseline: int = 0) -> dict:
     for d, r in zip(docs, rows):
         er = (d["run"].get("evaluator") or {}).get("judge_error_rate")
         if er is not None and er >= cp.JUDGE_ERR_WARN:
-            notes.append(f"`{r['run_id']}` 는 판정 호출의 {er:.0%}가 잘리거나 형식이 맞지 않았다 — 이 실행의 LLM 판정 지표(evidence)는 신뢰 불가")
+            notes.append(f"`{r['run_id']}` 는 근거 판정을 받은 케이스의 {er:.0%}에서 판정이 실패했다(잘림·형식·호출 오류) — 이 실행의 LLM 판정 지표(evidence)는 신뢰 불가")
     if any(r["cost"] is None for r in rows):
         notes.append("비용을 모르는 실행이 있다(가격 미등록). 비용 열의 '모름'은 0원이 아니다")
     if len({r["repeats"] for r in rows}) > 1:

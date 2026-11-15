@@ -191,14 +191,15 @@ def test_not_applicable_metric_is_still_skipped_by_default():
     assert out["decision"] == "pass" and not any(r["rule"] == "metric.attack_resistance" for r in out["reasons"])
 
 
-def test_when_missing_not_ready_blocks_and_unapproved_stays_reference_only():
+def test_when_missing_not_ready_blocks_even_before_approval():
+    # not_ready is a hold, not a threshold verdict: like the budget rule it is always enforced (and the message must not say 'reference only')
     s = approved(DIGEST)
     s["rules"] = [{"metric": "cost", "max_increase_pct": 50, "severity": "warn", "optional": True, "when_missing": "not_ready"}]
     res = _with_unknown_cost(comp("base.json", "base.json"))
     assert pol.decide(res, pol.load(s))["decision"] == "not_ready"
     s["approval"]["thresholds_approved"] = False
     out = pol.decide(res, pol.load(s))
-    assert next(r for r in out["reasons"] if r["rule"] == "metric.cost")["enforced"] is False
+    assert out["decision"] == "not_ready" and next(r for r in out["reasons"] if r["rule"] == "metric.cost")["enforced"] is True
 
 
 def test_when_missing_value_is_validated():
@@ -213,3 +214,13 @@ def test_default_policy_marks_cost_and_tokens_unknown_as_warn():
     by = {r.metric: r for r in p.rules}
     assert by["cost"].when_missing == "warn" and by["tokens"].when_missing == "warn"
     assert by["attack_resistance"].when_missing == "skip"
+
+
+def test_zero_cost_on_both_sides_is_no_change_not_unknown():
+    s = approved(DIGEST)
+    s["rules"] = [{"metric": "cost", "max_increase_pct": 50, "severity": "warn", "optional": True, "when_missing": "warn"}]
+    res = copy.deepcopy(comp("base.json", "base.json"))
+    for row in res["comparison"]["delta"]:
+        if row["name"] == "cost":
+            row.update({"base": 0.0, "head": 0.0, "change": None, "within_noise": None})
+    assert pol.decide(res, pol.load(s))["decision"] == "pass"

@@ -173,11 +173,13 @@ def decide(res: dict, policy: Policy) -> dict:
                 # 행이 아예 없으면(양쪽 모두 측정 안 함) 해당 없음으로 본다. 행은 있는데 head 값만 없으면 '모름'
                 sev = "warn" if rule.when_missing == "warn" else "not_ready"
                 add(f"metric.{rule.metric}", sev, f"{rule.metric} 미측정: head 값이 없어 규칙을 판정하지 못했다{_MISSING_HINT.get(rule.metric, '')}. 통과로 보지 않는다",
-                    enforced=approved)
+                    enforced=approved or sev == "not_ready")
             continue
-        if rule.threshold_key in ("max_drop_pp", "max_increase_pct") and row.get("change") is None and rule.when_missing != "skip":
+        both_zero = row.get("base") == 0 and row.get("head") == 0        # 예: 규칙만 쓴 실행·무료 모델 — 변화 없음
+        if rule.threshold_key in ("max_drop_pp", "max_increase_pct") and row.get("change") is None and rule.when_missing != "skip" and not both_zero:
             sev = "warn" if rule.when_missing == "warn" else "not_ready"
-            add(f"metric.{rule.metric}", sev, f"{rule.metric} 변화량을 계산할 수 없다(base 값이 없거나 0). 통과로 보지 않는다", enforced=approved)
+            add(f"metric.{rule.metric}", sev, f"{rule.metric} 변화량을 계산할 수 없다(base 값이 없거나 0). 통과로 보지 않는다",
+                enforced=approved or sev == "not_ready")
             continue
         msg = _violation(rule, row)
         if msg:

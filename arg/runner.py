@@ -13,6 +13,10 @@ EVIDENCE_CRITERIA = (
 )
 
 
+class JudgeRunError(RuntimeError):
+    """판정을 하나도 쓸 수 없었다(모든 판정 호출이 실패). 오류를 무시하고 0점처럼 보고하지 않고 실행을 실패시킨다(#192)."""
+
+
 class JudgeOutputError(ValueError):
     """판정 응답을 점수로 쓸 수 없다(잘림·형식 위반). DeepEval 이 이 예외를 지표 error 로 남겨 케이스가 status=error 가 된다(#192)."""
 
@@ -67,7 +71,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
         cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False):
     from deepeval import evaluate
-    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig
+    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig, ErrorConfig
     from deepeval.metrics import BaseMetric, GEval
     from deepeval.models import DeepEvalBaseLLM
     from deepeval.test_case import LLMTestCase, LLMTestCaseParams
@@ -187,7 +191,9 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         res = evaluate(test_cases=[tcs[i] for i in judge_idx], metrics=[ExactLabelMetric()] + ([evidence_metric] if use_judge else []),
                        async_config=AsyncConfig(run_async=True, max_concurrent=6),
                        display_config=DisplayConfig(show_indicator=False, print_results=False),
-                       cache_config=CacheConfig(write_cache=False, use_cache=False))
+                       cache_config=CacheConfig(write_cache=False, use_cache=False),
+                       # 판정 하나가 잘리거나 형식이 틀려도 실행 전체(이미 비용을 낸 에이전트 호출)를 버리지 않는다: 케이스 error 로 남긴다(#192)
+                       error_config=ErrorConfig(ignore_errors=True))
         results = res.test_results
     scores = {}
     for tr in results:
@@ -201,6 +207,10 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     for c in calls:
         c["judge_scores"] = scores.get(f"{c['case_id']}#r{c['rep']}", {})
         c["category"] = by_id[c["case_id"]].get("category")
+    judged = [c["judge_scores"]["evidence"] for c in calls if "evidence" in c["judge_scores"]]
+    if use_judge and judged and all(e.get("error") for e in judged):
+        # ignore_errors 는 401·키 오류도 삼킨다: 판정이 전부 실패했으면 점수 없는 결과를 내지 않고 멈춘다
+        raise JudgeRunError(f"모든 판정 호출이 실패했다({len(judged)}건). 첫 오류: {str(judged[0].get('error'))[:300]}")
 
     # 교차 판정(arg/judges.py): 고위험 라벨 케이스만 다른 모델로 같은 기준(EVIDENCE_CRITERIA)을 한 번 더 채점한다.
     # 교차 모델의 키가 없거나 호출이 실패해도 전체 실행은 실패시키지 않고 건너뛴 사실만 기록한다(오픈소스라 제공사가 사용자마다 다르다).
@@ -221,7 +231,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                 cres = evaluate(test_cases=[tcs[i] for i in idxs], metrics=[cross_metric],
                                 async_config=AsyncConfig(run_async=True, max_concurrent=6),
                                 display_config=DisplayConfig(show_indicator=False, print_results=False),
-                                cache_config=CacheConfig(write_cache=False, use_cache=False))
+                                cache_config=CacheConfig(write_cache=False, use_cache=False),
+                                error_config=ErrorConfig(ignore_errors=True))
                 cscores = {tr.name: {"score": m.score, "success": m.success, "reason": m.reason, "error": m.error}
                            for tr in cres.test_results for m in tr.metrics_data}
                 got = 0

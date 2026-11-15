@@ -705,6 +705,10 @@
             "type": "string"
           },
           "description": "권고 문장(차단 아님)"
+        },
+        "judge_reliability": {
+          "type": "object",
+          "description": "base·head 판정 오류율과 신뢰 불가 여부(#192)"
         }
       }
     }

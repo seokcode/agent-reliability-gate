@@ -104,3 +104,60 @@ def test_compare_flags_unreliable_judge_metrics():
 def test_matrix_notes_unreliable_judge():
     res = matrix.build([_doc_with_judge_errors(0.0), _doc_with_judge_errors(0.5)])
     assert any("판정" in n and "신뢰 불가" in n for n in res["notes"])
+
+
+# ---------------------------------------------------------------- runner end-to-end with a fake gateway (real DeepEval, no network)
+def _run_cases(tmp_path):
+    cases = [{"id": f"c{i}", "evidence": "Run npm test\nFAIL a.test.ts\nError: Process completed with exit code 1.",
+              "expected_root_cause": "test_failure", "category": "test_failure"} for i in range(3)]
+    p = tmp_path / "cases.jsonl"
+    p.write_text("\n".join(json.dumps(c) for c in cases), encoding="utf-8")
+    (tmp_path / "labels.json").write_text(json.dumps(["test_failure", "other"]), encoding="utf-8")
+    (tmp_path / "prompts").mkdir()
+    (tmp_path / "prompts" / "p.txt").write_text("classify: {evidence}", encoding="utf-8")
+    return p
+
+
+def _gateway(judge_finish):
+    def fake(model, prompt, temperature, max_tokens, **kw):
+        if model == "judge":
+            text = '{"steps": ["s"], "score": 8, "reason": "quoted"}' if judge_finish == "stop" else '{"steps": ["s"], "sco'
+            return {"text": text, "prompt_tokens": 9, "completion_tokens": 9, "cost_header": None, "finish_reason": judge_finish,
+                    "latency_ms": 1.0, "litellm_call_id": "j", "sent_params": {"max_tokens": max_tokens}, "applied_tweaks": [],
+                    "response_model": "judge-snap"}
+        return {"text": "test_failure\nEvidence: FAIL a.test.ts", "prompt_tokens": 5, "completion_tokens": 5, "cost_header": None,
+                "finish_reason": "stop", "latency_ms": 1.0, "litellm_call_id": "a", "sent_params": {"max_tokens": max_tokens},
+                "applied_tweaks": [], "response_model": "agent-snap"}
+    return fake
+
+
+def test_truncated_judge_responses_do_not_abort_the_run_and_are_reported(tmp_path, monkeypatch):
+    from arg import common as ac
+    monkeypatch.setattr(ac, "call_llm", _gateway("length"))
+    monkeypatch.setattr(ac, "price_registered", lambda m: False)
+    cases = _run_cases(tmp_path)
+    with pytest.raises(runner.JudgeRunError, match="모든 판정"):
+        # every judge call truncated: no usable evidence score at all -> the run fails loudly instead of reporting zeros
+        runner.run("agent", "p", str(cases), repeats=1, workers=1, judge="judge", prompts_dir=str(tmp_path / "prompts"),
+                   log=lambda m: None, cross_judge="none")
+
+
+def test_partial_judge_failures_are_kept_as_case_errors(tmp_path, monkeypatch):
+    from arg import common as ac
+    state = {"n": 0}
+    good, bad = _gateway("stop"), _gateway("length")
+
+    def mixed(model, prompt, temperature, max_tokens, **kw):
+        if model == "judge":
+            state["n"] += 1
+            return (bad if state["n"] == 1 else good)(model, prompt, temperature, max_tokens, **kw)
+        return good(model, prompt, temperature, max_tokens, **kw)
+    monkeypatch.setattr(ac, "call_llm", mixed)
+    monkeypatch.setattr(ac, "price_registered", lambda m: False)
+    raw = runner.run("agent", "p", str(_run_cases(tmp_path)), repeats=1, workers=1, judge="judge",
+                     prompts_dir=str(tmp_path / "prompts"), log=lambda m: None, cross_judge="none")
+    assert raw["judge_usage"]["truncated"] >= 1
+    doc = adapter.convert(raw, "head", "r1", trace_lookup=None)
+    ev = doc["run"]["evaluator"]
+    assert 0 < ev["judge_error_rate"] < 1 and ev["judge_response_models"] == ["judge-snap"]
+    assert doc["run"]["agent"]["response_models"] == ["agent-snap"]

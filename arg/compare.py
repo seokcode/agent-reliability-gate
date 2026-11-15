@@ -47,8 +47,9 @@ def comparability(b, h):
     if b["run"]["evaluator"].get("judge_model") != h["run"]["evaluator"].get("judge_model"):
         reasons.append("판정 모델이 다름(LLM 판정 지표는 직접 비교 불가)")
     bj, hj = b["run"]["evaluator"].get("judge_response_models"), h["run"]["evaluator"].get("judge_response_models")
-    if bj and hj and sorted(bj) != sorted(hj):
-        # 별칭(judge_model)이 같아도 제공사가 그 뒤의 스냅샷을 바꿨을 수 있다(#191). 에이전트 모델 식별자 변화는 비교 대상이므로 막지 않는다
+    if bj and hj and not set(bj) & set(hj):
+        # 별칭(judge_model)이 같아도 제공사가 그 뒤의 스냅샷을 바꿨을 수 있다(#191). 겹치는 식별자가 하나도 없을 때만 비교 불가로 본다
+        # (한쪽 실행에서만 대체 모델이 섞인 경우는 권고로). 에이전트 모델 식별자 변화는 비교 대상이므로 막지 않는다
         reasons.append(f"판정 모델 식별자가 다름({', '.join(sorted(bj))} vs {', '.join(sorted(hj))}) — 별칭 뒤 판정 모델이 바뀌었다")
     if b["run"]["repeats"] != h["run"]["repeats"]:
         reasons.append(f"반복 횟수가 다름({b['run']['repeats']} vs {h['run']['repeats']})")
@@ -186,6 +187,8 @@ def build(b, h):
             adv.append(f"{side} 응답의 {tr:.0%}가 출력 상한(max_tokens)에 잘렸다 → 정답률이 모델 실력이 아니라 상한 때문에 낮을 수 있다. "
                        "`arg run --max-tokens` 를 키워 다시 돌릴 것(추론 모델은 답 전에 추론 토큰을 쓴다)")
     bj, hj = b["run"]["evaluator"].get("judge_response_models"), h["run"]["evaluator"].get("judge_response_models")
+    if bj and hj and set(bj) & set(hj) and set(bj) != set(hj):
+        adv.append(f"판정 모델 식별자가 일부만 같다({', '.join(sorted(bj))} vs {', '.join(sorted(hj))}) — 한쪽에서 다른 모델이 섞였는지 확인")
     if bool(bj) != bool(hj):
         adv.append("판정 모델 식별자가 한쪽 결과에만 기록돼 있다(예전 실행) — 별칭 뒤 판정 모델이 같은지 확인할 수 없다")
     rel = judge_reliability(b, h)

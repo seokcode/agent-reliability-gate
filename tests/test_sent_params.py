@@ -123,3 +123,16 @@ def test_unknown_judge_identity_on_one_side_is_noted_not_blocked():
     out = cp.compare(_fixture_with_judge(None), _fixture_with_judge(["judge-2026-11"]))
     assert out["comparison"]["comparability"]["comparable"] is True
     assert any("판정 모델 식별자" in a for a in out["comparison"]["advisory"])
+
+
+def test_secrets_in_extra_body_are_not_recorded(gateway, monkeypatch):
+    monkeypatch.setenv("ARG_EXTRA_BODY", '{"api_key": "sk-secret", "extra_headers": {"Authorization": "Bearer x"}, "seed": 7}')
+    r = common.call_llm("alias-model", "hi")
+    assert r["sent_params"]["seed"] == 7 and "sk-secret" not in json.dumps(r) and "Bearer" not in json.dumps(r)
+    assert sorted(r["sent_params"]["_other_keys"]) == ["api_key", "extra_headers"]
+
+
+def test_partially_overlapping_judge_ids_warn_instead_of_blocking():
+    out = cp.compare(_fixture_with_judge(["judge-a"]), _fixture_with_judge(["judge-a", "judge-fallback"]))
+    assert out["comparison"]["comparability"]["comparable"] is True
+    assert any("일부만 같다" in a for a in out["comparison"]["advisory"])
