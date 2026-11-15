@@ -115,6 +115,9 @@ def cmd_run(a):
     except BudgetExceeded as e:
         print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
         return 1
+    except runner.JudgeRunError as e:
+        print(f"arg run: 판정을 하나도 쓸 수 없어 실행을 멈췄다(결과 파일은 쓰지 않음). 판정 모델 이름·키·게이트웨이를 확인할 것: {e}", file=sys.stderr)
+        return 1
     _w(out.with_suffix(".raw.json"), raw)
     checker = None
     if not a.no_trace:
