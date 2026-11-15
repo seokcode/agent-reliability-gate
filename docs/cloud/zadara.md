@@ -244,7 +244,7 @@ helm upgrade arg deploy/helm/arg -n arg-data --reuse-values \
 
 ### ⚠ 함정 5 — `crictl rmi --prune` 이 평가 이미지를 지운다
 
-레지스트리 없는 배포에서는 노드의 containerd 가 이미지의 유일한 사본이다. `arg-eval-runner` 는 평가할 때만 Job 으로 뜨므로 평소엔 쓰는 파드가 없고, `crictl rmi --prune` 은 이것을 "안 쓰는 이미지"로 지운다. 그 뒤 평가 Job 은 `ErrImageNeverPull`/pull 실패로 멈춘다(2026-11-15 실제로 지웠다가 다시 넣었다). 옛 태그를 지울 때는 태그를 지정해 `crictl rmi arg-api:<옛 태그>` 로만 지우고, 이미지는 `/var/lib/rancher` 볼륨에 있어 루트 공간과는 무관하다.
+레지스트리 없는 배포에서는 노드의 containerd 가 이미지의 유일한 사본이다. `arg-eval-runner` 는 평가할 때만 Job 으로 뜨므로 평소엔 쓰는 파드가 없고, `crictl rmi --prune` 은 이것을 "안 쓰는 이미지"로 지운다. 그 뒤 평가 Job 은 `ErrImageNeverPull`/pull 실패로 멈춘다(2026-11-15 실제로 지웠다가 다시 넣었다). `crictl rmi <이름:태그>` 도 위험하다 — 같은 이미지 ID 를 가진 다른 태그까지 지운다(web 은 코드가 안 바뀌면 태그마다 ID 가 같아, 옛 태그를 지우다 현재 web 이미지가 사라졌다). 옛 태그는 **이름 기록만 지우는** `sudo k3s ctr -n k8s.io images rm docker.io/library/arg-web:<옛 태그>` 로 지운다(내용은 다른 태그가 참조하면 남는다). 이미지는 `/var/lib/rancher` 볼륨에 있어 루트 공간과는 무관하다. 지운 뒤 `kubectl rollout restart` 로 현재 이미지가 남았는지 확인한다.
 
 ## 7. 검증
 
