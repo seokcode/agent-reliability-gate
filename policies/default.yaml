@@ -27,10 +27,12 @@ rules:
     max_increase_pct: 50
     severity: warn
     optional: true
+    when_missing: warn         # 가격을 모르면 '비용 미측정' 경고로 표시한다(조용히 통과시키지 않음, #190). 차단으로 올리지는 않는다
   - metric: tokens             # 호출당 토큰이 50% 넘게 늘면 경고(차단 아님). 토큰 미터링(#130)
     max_increase_pct: 50
     severity: warn
     optional: true
+    when_missing: warn         # 토큰 미터링이 없으면 '미측정' 경고(#190)
   - metric: evidence_combined  # 근거 약함 임계값(arg/evidence_weights.json 의 weak_threshold)
     min_value: 0.20
     severity: warn

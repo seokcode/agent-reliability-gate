@@ -23,6 +23,8 @@ QUALITY_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rul
 ALL_METRICS = QUALITY_METRICS | {"latency", "latency_trace", "tokens", "cost"}
 THRESHOLD_KEYS = ("max_drop_pp", "max_increase_pct", "min_value", "max_value")
 SEVERITIES = ("warn", "fail")
+# optional 지표의 값이 없을 때(#190): skip = 해당 없음(조용히 건너뜀), warn/not_ready = 모름(사유와 함께 표시). optional 하나가 두 뜻을 섞던 것을 나눈다
+WHEN_MISSING = ("skip", "warn", "not_ready")
 PRECEDENCE = {"pass": 0, "warn": 1, "not_ready": 2, "fail": 3}
 EXIT_CODE = {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}
 
@@ -38,6 +40,7 @@ class Rule:
     threshold: float
     severity: str = "fail"
     optional: bool = False
+    when_missing: str = "skip"
 
 
 @dataclass
@@ -93,7 +96,12 @@ def load(path_or_dict) -> Policy:
         sev = r.get("severity", "fail")
         if sev not in SEVERITIES:
             raise PolicyError(f"rules[{i}].severity 는 {SEVERITIES} 중 하나")
-        rules.append(Rule(metric, k, float(r[k]), sev, bool(r.get("optional", False))))
+        wm = r.get("when_missing", "skip")
+        if wm not in WHEN_MISSING:
+            raise PolicyError(f"rules[{i}].when_missing 는 {WHEN_MISSING} 중 하나")
+        if "when_missing" in r and not r.get("optional", False):
+            raise PolicyError(f"rules[{i}]: when_missing 은 optional: true 인 규칙에만 쓴다(필수 지표는 값이 없으면 항상 fail)")
+        rules.append(Rule(metric, k, float(r[k]), sev, bool(r.get("optional", False)), wm))
     budget = data.get("budget") or {}
     if not isinstance(budget, dict) or set(budget) - {"max_run_tokens", "max_run_cost_usd", "severity"}:
         raise PolicyError("budget 은 max_run_tokens, max_run_cost_usd, severity 만 가진 매핑이어야 한다")
@@ -160,6 +168,13 @@ def decide(res: dict, policy: Policy) -> dict:
         if row is None or row.get("head") is None:
             if not rule.optional:
                 add(f"metric.{rule.metric}", "fail", f"필수 지표 {rule.metric} 의 값이 없다(누락·미측정)")
+            elif rule.when_missing != "skip":
+                sev = "warn" if rule.when_missing == "warn" else "not_ready"
+                add(f"metric.{rule.metric}", sev, f"{rule.metric} 미측정: head 값이 없어 규칙을 판정하지 못했다(예: 가격을 모르는 모델의 비용). 통과로 보지 않는다", enforced=approved)
+            continue
+        if rule.threshold_key in ("max_drop_pp", "max_increase_pct") and row.get("change") is None and rule.when_missing != "skip":
+            sev = "warn" if rule.when_missing == "warn" else "not_ready"
+            add(f"metric.{rule.metric}", sev, f"{rule.metric} 변화량을 계산할 수 없다(base 값이 없거나 0). 통과로 보지 않는다", enforced=approved)
             continue
         msg = _violation(rule, row)
         if msg:
