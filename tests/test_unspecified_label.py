@@ -65,6 +65,10 @@ def test_label_set_unchanged_and_boundaries_documented():
     for name in labels.LABELS:
         assert name in doc, name
     assert "Request failed" in doc and "프롬프트 반영 제안" in doc
+    # 사용자 결정 두 가지(2026-11-15): 에러가 여러 개/exit code 1 만 → unspecified_failure, 에러와 warning 이 함께 있으면 에러 우선
+    texts = " ".join(t + l for t, l, _ in labels.BOUNDARIES)
+    assert "여러 개" in texts and "exit code 1" in texts and "에러 우선" in texts
+    assert "에러가 우선" in doc and "에러가 여러 개" in doc
 
 
 def test_taxonomy_strings_not_used_by_prompts():

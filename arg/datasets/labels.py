@@ -41,6 +41,10 @@ BOUNDARIES: tuple[tuple[str, str, str], ...] = (
      "수집 로그: `failed to authorize request from '<ip>': missing basic auth`"),
     ("연결 불가·DNS·TLS·서비스 장애(인증·권한 사유 없음)", "network_error",
      "일반 예시: `getaddrinfo ENOTFOUND`, `connection reset by peer`, `503 Service Unavailable`"),
+    ("서로 다른 에러가 여러 개 있어 로그만으로 어느 것이 실패를 일으켰는지 정할 수 없음(같은 원인의 반복·연쇄 오류는 하나로 본다), 또는 `exit code 1` 만 있음", "unspecified_failure",
+     "사용자 결정(2026-11-15): 에러가 여러 개이거나 error code 1 만 발생하면 unspecified_failure. 첫 오류의 후속 오류처럼 원인이 하나로 모이면 그 원인으로 라벨"),
+    ("에러와 warning 이 같은 로그에 함께 있음", "(에러 우선)",
+     "사용자 결정(2026-11-15): 경고(##[warning], Deprecation 등)는 원인 후보에서 제외하고 에러로 라벨한다. 에러 줄이 하나도 없고 경고뿐이면 other(원인이 안 보이면 unspecified_failure)"),
     ("원인이 안 보이는데 고위험 라벨을 붙이고 싶을 때", "unspecified_failure 또는 other",
      "원인 줄이 없으면 unspecified_failure, 원인은 보이나 분류에 없으면 other. permission_denied·missing_secret_or_config 는 근거 줄이 있을 때만"),
 )
