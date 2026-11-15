@@ -62,6 +62,8 @@ def _cross_fields(cfg, calls, cu):
     return {"judge_cross_model": cfg["cross_judge_model"], "judge_cross_labels": list(cfg.get("cross_labels") or []),
             "judge_cross_calls": cu.get("calls", 0),
             "judge_cross_cost_usd": round(cu["cost"], 8) if cu.get("cost_known") and "cost" in cu else None,
+            # 교차 판정 토큰(실데이터 검증에서 누락 발견). 카운터가 없는 예전 raw 는 0 이 아니라 null
+            "judge_cross_tokens": (cu["prompt_tokens"] + cu["completion_tokens"]) if "prompt_tokens" in cu and "completion_tokens" in cu else None,
             "cross_disagreements": sum(1 for c in calls if c.get("cross_disagree")),
             "cross_status": cfg.get("cross_status", "unknown"),
             **_recheck_fields(cfg, calls),

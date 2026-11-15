@@ -80,11 +80,12 @@ def _run_record(d, f) -> dict:
         n_calls = (r["dataset"].get("n_cases") or 0) * (r.get("repeats") or 1)
     pt, ct = u.get("total_prompt_tokens"), u.get("total_completion_tokens")
     agent_tokens = u.get("total_tokens")
+    from . import judge_usage as ju    # 판정 사용량 = 메인 + 교차(정책 예산·비교 보고서와 같은 정의)
     return {"file": str(f), "run_id": r["run_id"], "ref": r["ref"], "created_at": _parse_ts(r.get("created_at")),
             "team": tags.get("team") or "(없음)", "agent": tags.get("agent") or "(없음)", "model": r["agent"]["model"],
             "calls": n_calls, "prompt_tokens": pt, "completion_tokens": ct, "agent_tokens": agent_tokens,
-            "judge_tokens": ev.get("judge_tokens"), "agent_cost": u.get("total_cost"),
-            "judge_cost": ev.get("judge_cost_usd") if ev.get("judge_calls") else 0.0, "judge_calls": ev.get("judge_calls") or 0}
+            "judge_tokens": ju.judge_tokens(ev), "agent_cost": u.get("total_cost"),
+            "judge_cost": ju.judge_cost(ev), "judge_calls": ju.judge_calls(ev)}
 
 
 # ----------------------------------------------------------------------------- 집계
@@ -106,14 +107,19 @@ def aggregate(runs, group_by=("team", "agent"), since=None, until=None) -> list[
         if not _in_window(r, since, until):
             continue
         key = tuple(r[g] for g in group_by)
-        a = rows.setdefault(key, {"key": dict(zip(group_by, key)), "runs": 0, "calls": 0, "tokens": 0, "tokens_known": True,
+        a = rows.setdefault(key, {"key": dict(zip(group_by, key)), "runs": 0, "calls": 0, "tokens_known": True,
+                                  "agent_tokens": 0, "judge_tokens": 0, "judge_known": True,
                                   "cost": 0.0, "known_part": False, "cost_runs_known": 0, "cost_runs_unknown": 0})
         a["runs"] += 1
         a["calls"] += r["calls"] or 0
         if r["agent_tokens"] is None:
             a["tokens_known"] = False
         else:
-            a["tokens"] += r["agent_tokens"] + (r["judge_tokens"] or 0)
+            a["agent_tokens"] += r["agent_tokens"]
+        if r["judge_tokens"] is None and r["judge_calls"]:
+            a["judge_known"] = False                   # 판정을 했는데 토큰을 모른다
+        else:
+            a["judge_tokens"] += r["judge_tokens"] or 0
         if r["agent_cost"] is None or r["judge_cost"] is None:
             a["cost_runs_unknown"] += 1
             if r["agent_cost"] is not None:
@@ -131,7 +137,11 @@ def aggregate(runs, group_by=("team", "agent"), since=None, until=None) -> list[
             status, cost = "unknown", None
         else:
             status, cost = "partial", a["cost"]
-        out.append({"key": a["key"], "runs": a["runs"], "calls": a["calls"], "tokens": a["tokens"] if a["tokens_known"] else None,
+        known = a["tokens_known"] and a["judge_known"]
+        out.append({"key": a["key"], "runs": a["runs"], "calls": a["calls"],
+                    "tokens": (a["agent_tokens"] + a["judge_tokens"]) if known else None,
+                    # 묶음(예: 모델)은 에이전트 모델 기준이다: 판정 모델의 토큰은 judge_tokens 로 따로 보인다
+                    "agent_tokens": a["agent_tokens"] if a["tokens_known"] else None, "judge_tokens": a["judge_tokens"] if a["judge_known"] else None,
                     "cost_usd": cost, "cost_status": status, "cost_unknown_runs": a["cost_runs_unknown"]})
     out.sort(key=lambda x: tuple(x["key"].values()))
     return out
@@ -217,7 +227,7 @@ def check_budgets(runs, budgets, now) -> list[dict]:
         s, e = period_window(b["period"], now)
         sel = [r for r in runs if _in_window(r, s, e)
                and all(b.get(k) in (None, r[k]) for k in ("team", "agent", "model"))]
-        tok_known = all(r["agent_tokens"] is not None for r in sel)
+        tok_known = all(r["agent_tokens"] is not None and r["judge_tokens"] is not None for r in sel)
         tokens = sum((r["agent_tokens"] or 0) + (r["judge_tokens"] or 0) for r in sel)
         cost_unknown = [r for r in sel if r["agent_cost"] is None or r["judge_cost"] is None]
         cost = sum((r["agent_cost"] or 0.0) + (r["judge_cost"] or 0.0) for r in sel if r not in cost_unknown)
