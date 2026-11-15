@@ -182,3 +182,18 @@ def test_job_runs_the_real_cli_path_end_to_end(monkeypatch, tmp_path, digest):
     body = cap.bodies[0][4]
     assert body["status"] == "succeeded" and len(calls) == 24
     assert body["result"]["run"]["agent"]["response_models"] == ["agent-snap"]
+
+
+def test_result_dataset_id_is_the_registered_name_not_the_temp_file(monkeypatch, tmp_path, digest):
+    _env(monkeypatch, tmp_path, digest, ARG_DATASET_NAME="ci_failure_cases")
+    from arg import cli
+    seen = {}
+
+    def fake_main(argv):
+        seen["cases"] = argv[argv.index("--cases") + 1]
+        out = pathlib.Path(argv[argv.index("--out") + 1])
+        out.write_text((FX / "base.json").read_text(encoding="utf-8"), encoding="utf-8")
+        return 0
+    monkeypatch.setattr(cli, "main", fake_main)
+    monkeypatch.setattr(je, "upload", Capture())
+    assert je.main([]) == 0 and pathlib.Path(seen["cases"]).name == "ci_failure_cases.jsonl"
