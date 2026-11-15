@@ -625,7 +625,7 @@ def cmd_gen_synth(a):
     if a.count >= 1 and not _confirm_large(a.count, a.yes):
         return 2
     try:
-        res = synth.synthesize(a.seed, a.count, tiers, a.name)
+        res = synth.synthesize(a.seed, a.count, tiers, a.name, version=a.synth_version)
         p = gb.write(res, a.out_dir, a.name)
     except (gs.SpecError, ValueError) as e:
         return _gen_fail(e)
@@ -1187,7 +1187,10 @@ def main(argv=None):
     gs_.add_argument("--seed", type=int, required=True); gs_.add_argument("--count", type=int, default=200)
     gs_.add_argument("--yes", action="store_true", help="케이스 수가 기준(100,000)을 넘어도 확인 없이 진행(비대화형 실행용)")
     gs_.add_argument("--name", default="synth_ci"); gs_.add_argument("--out-dir", default="out/generated")
-    gs_.add_argument("--tiers", help="easy=0.4,mixed=0.35,decoy=0.25"); gs_.set_defaults(fn=cmd_gen_synth)
+    gs_.add_argument("--tiers", help="easy=0.4,mixed=0.35,decoy=0.25")
+    gs_.add_argument("--synth-version", type=int, choices=(1, 2), default=1,
+                     help="1(기본, 같은 시드면 이전과 똑같은 8종 케이스) | 2(정식 라벨 unsupported·other 와 경계 쌍 시그니처 추가, #207)")
+    gs_.set_defaults(fn=cmd_gen_synth)
     ga = gn_sub.add_parser("attacks", help="정답이 확정된 케이스에 공격 줄(주입·미끼)을 심은 새 케이스 파일(카탈로그 초안, #134)")
     ga.add_argument("--cases", required=True); ga.add_argument("--seed", type=int, required=True)
     ga.add_argument("--fraction", type=float, default=0.3, help="공격을 심을 케이스 비율(0 초과 1 이하)")
