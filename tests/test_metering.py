@@ -332,3 +332,38 @@ def test_report_with_gate_prints_decision_in_the_one_liner(tmp_path, capsys):
     assert cli.main(["report", str(cmp_path), "--format", "summary", "--gate", str(g)]) == 0
     out = capsys.readouterr().out
     assert "토큰 −35%" in out and "판정 WARN" in out
+
+
+# ----------------------------------------------------------------------------- 교차 판정 사용량(실데이터 검증에서 발견: 교차 판정 토큰이 기록되지 않아 사용량이 적게 나왔다)
+def _with_cross(cross_usage):
+    r = raw(judge={"calls": 2, "cost": 0.0, "cost_known": True, "prompt_tokens": 30, "completion_tokens": 10})
+    r["config"].update({"cross_judge_model": "judge-b", "cross_labels": ["oom_killed"], "cross_status": "ok"})
+    r["judge_cross_usage"] = cross_usage
+    d = adapter.convert(r, "base", "r1")
+    adapter.validate(d)
+    return d
+
+
+def test_cross_judge_tokens_are_recorded_and_counted_in_usage(tmp_path):
+    d = _with_cross({"calls": 1, "cost": 0.0, "cost_known": True, "prompt_tokens": 7, "completion_tokens": 3})
+    assert d["run"]["evaluator"]["judge_cross_tokens"] == 10
+    write(tmp_path, "x.json", d)
+    rec = us.load([tmp_path])[0][0]
+    assert rec["judge_tokens"] == 40 + 10
+    row = us.aggregate([rec], ("team",))[0]
+    assert row["tokens"] == 240 + 50 and row["agent_tokens"] == 240 and row["judge_tokens"] == 50
+
+
+def test_cross_judge_without_token_counters_is_unknown_not_zero(tmp_path):
+    d = _with_cross({"calls": 1, "cost": 0.0, "cost_known": True})        # older raw: no token counters for the cross judge
+    assert d["run"]["evaluator"]["judge_cross_tokens"] is None
+    write(tmp_path, "x.json", d)
+    row = us.aggregate(us.load([tmp_path])[0], ("team",))[0]
+    assert row["judge_tokens"] is None and row["tokens"] is None
+
+
+def test_cross_judge_cost_unknown_makes_the_run_cost_unknown(tmp_path):
+    d = _with_cross({"calls": 1, "cost": 0.0, "cost_known": False, "prompt_tokens": 1, "completion_tokens": 1})
+    write(tmp_path, "x.json", d)
+    rec = us.load([tmp_path])[0][0]
+    assert rec["judge_cost"] is None

@@ -31,6 +31,12 @@ describe('UsageScreen', () => {
     expect(screen.getByText(/가격이 등록되지 않은 모델의 실행이 섞여/)).toBeInTheDocument()
   })
 
+  it('토큰을 에이전트와 판정(메인+교차)으로 나눠 보여 준다', async () => {
+    vi.spyOn(api, 'usage').mockResolvedValue(RESP({ groups: [{ key: { team: 'x', agent: 'y' }, runs: 1, calls: 72, tokens: 1500, agent_tokens: 500, judge_tokens: 1000, cost_usd: null, cost_status: 'unknown', cost_unknown_runs: 1 }] }))
+    render(<UsageScreen slug="p1" />)
+    expect(await screen.findByText('에이전트 500 · 판정 1,000')).toBeInTheDocument()
+  })
+
   it('일부만 아는 비용은 하한으로 표시한다', async () => {
     vi.spyOn(api, 'usage').mockResolvedValue(RESP({ groups: [{ key: { team: 'x', agent: 'y' }, runs: 2, calls: 10, tokens: 10, cost_usd: 0.5, cost_status: 'partial', cost_unknown_runs: 1 }] }))
     render(<UsageScreen slug="p1" />)

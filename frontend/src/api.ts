@@ -61,6 +61,7 @@ export interface ApiKeyCreated extends ApiKeyRow { token: string; warning: strin
 // 사용량(#130): 저장된 실행 결과 요약의 읽기 전용 집계. 비용은 가격을 모르면 null(0 아님).
 export interface UsageGroup {
   key: Record<string, string>; runs: number; calls: number; tokens: number | null
+  agent_tokens?: number | null; judge_tokens?: number | null      // 묶음은 에이전트 모델 기준. 판정(메인+교차) 토큰은 따로
   cost_usd: number | null; cost_status: 'measured' | 'partial' | 'unknown'; cost_unknown_runs: number
 }
 export interface UsageResponse { group_by: string[]; groups: UsageGroup[]; runs_considered: number; skipped_runs: number; limit: number; note: string }
