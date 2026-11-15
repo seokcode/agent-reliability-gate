@@ -1,0 +1,12 @@
+Freesentation (프리젠테이션) 2.001
+제작: 피티앤 (이주임)
+
+SIL Open Font License(OFL) 기반. 본고딕(Noto Sans CJK, 산돌커뮤니케이션·Adobe)과
+Roboto(Christian Robertson)를 기반으로 제작.
+
+상업·비상업 용도 모두 무료 사용·수정·재배포 가능. 금지되는 것: 폰트 파일 자체의 단독 유료 판매,
+폰트의 라이선스 변경.
+
+출처: https://freesentation.blog/freesentation
+다운로드: https://github.com/Freesentation/freesentation
+OFL 라이선스 전문: https://www.designptn.com/wp-content/uploads/2024/03/OFL-license.txt
