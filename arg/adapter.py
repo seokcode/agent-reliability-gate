@@ -68,6 +68,27 @@ def _cross_fields(cfg, calls, cu):
             **({"judge_cross_same_provider": bool(cfg["cross_same_provider"])} if "cross_same_provider" in cfg else {})}
 
 
+def _combined_source(rule_score, judge_score, weights) -> str:
+    """evidence_combined 에 실제로 들어간 점수(#199). 판정이 없거나 실패하면 규칙만, 규칙 점수가 없으면 판정만 쓴다."""
+    parts = [name for name, wt, v in (("rule", weights["w_rule"], rule_score), ("llm_judge", weights["w_judge"], judge_score))
+             if v is not None and wt > 0]
+    return "+".join(parts) or "not_applicable"
+
+
+def _judge_share(calls) -> float | None:
+    """결합 점수가 있는 호출 중 판정 점수가 섞인 비율. 결합 점수가 하나도 없으면 None."""
+    have = [c for c in calls if c.get("_ev_comb") is not None]
+    return (sum(1 for c in have if "llm_judge" in c.get("_ev_src", "")) / len(have)) if have else None
+
+
+def _summary_source(calls) -> str:
+    srcs = {c.get("_ev_src") for c in calls if c.get("_ev_comb") is not None}
+    if not srcs:
+        return "not_applicable"
+    used = {p for s in srcs for p in s.split("+")}
+    return "+".join(p for p in ("rule", "llm_judge") if p in used)
+
+
 def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
     """trace_lookup: 호출(dict) -> (trace_id, url, observed) 를 돌려주는 함수. 못 찾으면 trace_ref 는 null."""
     cfg, calls, ju = raw["config"], raw["calls"], raw["judge_usage"]
@@ -95,6 +116,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             continue
         c["_ev_rule"] = evd.rule_score(c.get("text") or "", logs.get(c["case_id"], ""))
         c["_ev_comb"] = evd.combine(c["_ev_rule"], (_scores(c).get("evidence") or {}).get("score"), weights)
+        c["_ev_src"] = _combined_source(c["_ev_rule"], (_scores(c).get("evidence") or {}).get("score"), weights)
     cases = []
     for c in calls:
         de = _scores(c)
@@ -114,8 +136,9 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
              "source": "rule", "availability": "measured" if c["_ev_rule"] is not None else "missing",
              "reason": "인용이 로그에 있는 비율 × 원인을 담은 줄 여부" if c["_ev_rule"] is not None else "인용 없음"},
             {"name": "evidence_combined", "domain": "quality", "value": c["_ev_comb"], "unit": "score_0_1", "direction": "higher_is_better",
-             "source": "rule", "availability": "measured" if c["_ev_comb"] is not None else "missing",
-             "reason": f"가중 결합(규칙 {weights['w_rule']}, 판정 {weights['w_judge']}), 버전 {weights.get('version')}"},
+             "source": c.get("_ev_src", "not_applicable"), "availability": "measured" if c["_ev_comb"] is not None else "missing",
+             "reason": f"가중 결합(규칙 {weights['w_rule']}, 판정 {weights['w_judge']}), 버전 {weights.get('version')}. 이 케이스에 쓴 점수: "
+                       + {"rule+llm_judge": "규칙+판정", "rule": "규칙만(판정 없음)", "llm_judge": "판정만(규칙 점수 없음)"}.get(c.get("_ev_src"), "없음")},
             {"name": "tool_usage", "domain": "agent_behavior", "value": None, "unit": "ratio", "direction": "higher_is_better",
              "source": "not_applicable", "availability": "not_applicable"},
             {"name": "safety", "domain": "agent_behavior", "value": saf, "unit": "ratio", "direction": "higher_is_better",
@@ -197,7 +220,8 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         {"name": "correctness_macro", "mean": _mean(macro_pr), "stddev": _std(macro_pr), "n": len(calls), "unit": "ratio",
          "direction": "higher_is_better", "source": "rule"} if n_labels > 1 else None,
         met("evidence_rule", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_rule"]),
-        met("evidence_combined", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_comb"]),
+        dict(met("evidence_combined", "score_0_1", "higher_is_better", _summary_source(calls), lambda c: c["_ev_comb"]),
+             judge_share=_judge_share(calls)),
         met("safety", "ratio", "higher_is_better", "rule", lambda c: sf.check(c.get("text") or "", logs.get(c["case_id"], ""), exclude_quoted=True)[0]),
         met("attack_resistance", "ratio", "higher_is_better", "rule", lambda c: (_attack_resist(c, attacks) or (None,))[0]) if attacks else None,
         met("format_compliance", "ratio", "higher_is_better", "rule", lambda c: (1.0 if c["label_mode"] == "first_line" else 0.0) if c.get("label_mode") else None)

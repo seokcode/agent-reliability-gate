@@ -251,6 +251,7 @@
           "enum": [
             "rule",
             "llm_judge",
+            "rule+llm_judge",
             "human",
             "gateway",
             "runner",
@@ -532,7 +533,17 @@
           ]
         },
         "source": {
-          "type": "string"
+          "type": "string",
+          "description": "점수를 얻은 방식. evidence_combined 는 실제로 섞인 것(rule+llm_judge·rule·llm_judge)"
+        },
+        "judge_share": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "evidence_combined 만: 결합 점수가 있는 호출 중 판정 점수가 섞인 비율(#199)"
         }
       }
     },

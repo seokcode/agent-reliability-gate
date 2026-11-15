@@ -203,7 +203,7 @@ def fmt(name, v):
     return f"${v:.2e}"
 
 
-LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합)", "safety": "Safety", "attack_resistance": "공격 저항(주입·미끼)", "format_compliance": "형식 준수(첫 줄에 답)", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "tokens": "Tokens(호출당)", "cost": "Cost(호출당)"}
+LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합: 규칙+판정)", "safety": "Safety", "attack_resistance": "공격 저항(주입·미끼)", "format_compliance": "형식 준수(첫 줄에 답)", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "tokens": "Tokens(호출당)", "cost": "Cost(호출당)"}
 
 
 def _verdict(r):
