@@ -402,8 +402,9 @@ def get_run(run_id: str, request: Request, include_result: bool = False, ctx: Ct
 
 
 def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, model: str, prompt_id: str, repeats: int, judge: str | None,
-               action: str, extra: dict | None = None) -> tuple[EvaluationRun, list[str]]:
-    """실행 레코드를 만들고 실행기에 넘긴다(제출·재시도 공용). 실행기 오류는 요청을 실패시키지 않고 레코드에 남긴다."""
+               action: str, extra: dict | None = None, execute: bool = True) -> tuple[EvaluationRun, list[str]]:
+    """실행 레코드를 만들고 실행기에 넘긴다(제출·재시도 공용). 실행기 오류는 요청을 실패시키지 않고 레코드에 남긴다.
+    execute=False 면 외부(CI) 실행: 실행기를 부르지 않고 running 으로 두며 결과 업로드를 기다린다(시간 초과는 그대로 적용)."""
     warnings = []
     gw = request.app.state.model_gateway
     if gw.configured and not gw.price_registered(model):
@@ -411,9 +412,15 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
     ex = request.app.state.executor
     run = EvaluationRun(project_id=ctx.project.id, dataset_id=ds.id, policy_id=policy_id, ref=RunRef(ref), model=model,
                         prompt_id=prompt_id, repeats=repeats, judge=judge, status=RunStatus.queued,
-                        executor=Executor(ex.name) if ex.name in {e.value for e in Executor} else Executor.ci, requested_by=ctx.principal.subject)
+                        executor=(Executor(ex.name) if ex.name in {e.value for e in Executor} else Executor.ci) if execute else Executor.ci,
+                        requested_by=ctx.principal.subject)
     ctx.db.add(run)
     ctx.db.flush()
+    if not execute:
+        run.status, run.started_at = RunStatus.running, _now()
+        audit.record(ctx.db, ctx.principal.subject, action, "run", run.id, ctx.project.id,
+                     {"model": model, "prompt_id": prompt_id, "repeats": repeats, "dataset": ds.digest, "external": True, **(extra or {})})
+        return run, warnings
     try:
         run.job_name = ex.submit(RunRequest(run_id=str(run.id), project_slug=ctx.project.slug, ref=ref, model=model, prompt_id=prompt_id,
                                             repeats=repeats, judge=judge, dataset_name=ds.name, dataset_version=ds.version,
@@ -432,7 +439,8 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
 def submit_run(body: RunIn, request: Request, ctx: Ctx = Depends(project_access(Role.evaluator))):
     ds = _get(ctx.db, Dataset, _uuid(body.dataset_id, "dataset_id"), ctx.project, "데이터셋")
     pid = _get(ctx.db, Policy, _uuid(body.policy_id, "policy_id"), ctx.project, "정책").id if body.policy_id else None
-    run, warnings = _start_run(ctx, request, ds, pid, body.ref, body.model, body.prompt_id, body.repeats, body.judge, "run.submit")
+    run, warnings = _start_run(ctx, request, ds, pid, body.ref, body.model, body.prompt_id, body.repeats, body.judge, "run.submit",
+                               execute=body.execute)
     ctx.db.commit()
     return {**run_out(run), "warnings": warnings}
 
@@ -447,7 +455,7 @@ def retry_run(run_id: str, request: Request, ctx: Ctx = Depends(project_access(R
     if ds is None:
         raise HTTPException(409, "원래 데이터셋을 찾을 수 없어 재시도할 수 없다")
     run, warnings = _start_run(ctx, request, ds, old.policy_id, old.ref.value, old.model, old.prompt_id, old.repeats, old.judge,
-                               "run.retry", {"retry_of": str(old.id)})
+                               "run.retry", {"retry_of": str(old.id)}, execute=not (old.executor == Executor.ci and not old.job_name))
     ctx.db.commit()
     return {**run_out(run), "warnings": warnings, "retry_of": str(old.id)}
 
