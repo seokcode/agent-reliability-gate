@@ -159,3 +159,26 @@ def test_job_env_carries_the_dataset_id_not_a_tokened_uri():
                      dataset_version="1", dataset_digest="d", dataset_source_uri=None, dataset_id="d1")
     env = _job_env(req, "http://arg-api.arg-data.svc:8000", None, {})
     assert env["ARG_DATASET_URI"] == "" and env["ARG_DATASET_ID"] == "d1"
+
+
+def test_job_runs_the_real_cli_path_end_to_end(monkeypatch, tmp_path, digest):
+    """Regression (found running a web-triggered Job on Zadara): the Job built `arg run` options by hand and missed
+    options added later (max_cost_usd ...), so every cluster run failed with AttributeError. Only the gateway is faked here."""
+    _env(monkeypatch, tmp_path, digest)
+    monkeypatch.setenv("ARG_REPEATS", "1")
+    monkeypatch.setenv("ARG_PROMPTS_DIR", str(ROOT / "data" / "ci" / "prompts"))
+    calls = []
+
+    def fake_llm(model, prompt, temperature, max_tokens, **kw):
+        calls.append(model)
+        return {"text": "test_failure\nEvidence: FAIL", "prompt_tokens": 5, "completion_tokens": 3, "cost_header": None,
+                "finish_reason": "stop", "latency_ms": 1.0, "litellm_call_id": "x", "sent_params": {"max_tokens": max_tokens},
+                "applied_tweaks": [], "response_model": "agent-snap"}
+    monkeypatch.setattr(ac, "call_llm", fake_llm)
+    monkeypatch.setattr(ac, "price_registered", lambda m: False)
+    cap = Capture()
+    monkeypatch.setattr(je, "upload", cap)
+    assert je.main([]) == 0, cap.bodies
+    body = cap.bodies[0][4]
+    assert body["status"] == "succeeded" and len(calls) == 24
+    assert body["result"]["run"]["agent"]["response_models"] == ["agent-snap"]

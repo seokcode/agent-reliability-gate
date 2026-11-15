@@ -143,13 +143,20 @@ def main(argv: list[str] | None = None) -> int:
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"{run_id}.json"
         judge = _env("ARG_JUDGE", "none")
-        ns = argparse.Namespace(
-            ref=_env("ARG_REF", "adhoc"), run_id=run_id, model=_env("ARG_MODEL", required=True), prompt=_env("ARG_PROMPT_ID", required=True),
-            cases=str(cases), prompts_dir=_env("ARG_PROMPTS_DIR") or None, judge=judge, repeats=int(_env("ARG_REPEATS", "3")),
-            workers=int(_env("ARG_WORKERS", "4")), limit=0, max_tokens=int(_env("ARG_MAX_TOKENS", "120")),
-            temperature=float(_env("ARG_TEMPERATURE", "0.0")), out=str(out), no_trace=not trace_store.from_env().configured,
-            queue=False, flush_wait=int(_env("ARG_FLUSH_WAIT", "15")))
-        cli.cmd_run(ns)
+        # `arg run` 과 같은 파서를 거친다: 직접 만든 Namespace 는 나중에 추가된 옵션(max_cost_usd 등)을 빠뜨려 모든 클러스터 실행이 실패했다
+        argv = ["run", "--ref", _env("ARG_REF", "adhoc"), "--run-id", run_id, "--model", _env("ARG_MODEL", required=True),
+                "--prompt", _env("ARG_PROMPT_ID", required=True), "--cases", str(cases), "--judge", judge,
+                "--repeats", _env("ARG_REPEATS", "3"), "--workers", _env("ARG_WORKERS", "4"), "--max-tokens", _env("ARG_MAX_TOKENS", "120"),
+                "--temperature", _env("ARG_TEMPERATURE", "0.0"), "--out", str(out), "--flush-wait", _env("ARG_FLUSH_WAIT", "15")]
+        if _env("ARG_PROMPTS_DIR"):
+            argv += ["--prompts-dir", _env("ARG_PROMPTS_DIR")]
+        if judge == "none":
+            argv += ["--cross-judge", "none"]
+        if not trace_store.from_env().configured:
+            argv.append("--no-trace")
+        rc = cli.main(argv)
+        if rc not in (0, None) or not out.exists():
+            raise JobError(f"평가 실행이 실패했다(arg run 종료 코드 {rc})")
         result = json.loads(out.read_text(encoding="utf-8"))
         body = {"status": "succeeded", "result": result, "artifact_uri": out.resolve().as_uri()}
     except JobError as e:
