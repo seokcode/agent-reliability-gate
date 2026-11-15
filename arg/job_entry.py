@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import pathlib
 import sys
@@ -140,6 +141,10 @@ def main(argv: list[str] | None = None) -> int:
         uri, ds_id = _env("ARG_DATASET_URI"), _env("ARG_DATASET_ID")
         cases = (fetch_dataset(uri, work, _env("ARG_DATASET_DIGEST")) if uri or not ds_id
                  else fetch_from_api(api_url, token, project, ds_id, work, _env("ARG_DATASET_DIGEST")))
+        # 결과의 dataset.id 는 파일 이름에서 온다: 임시 이름(cases)이 아니라 등록된 데이터셋 이름으로 둔다
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", _env("ARG_DATASET_NAME"))[:100].strip("._")
+        if safe:
+            cases = cases.rename(cases.with_name(f"{safe}.jsonl"))
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"{run_id}.json"
         judge = _env("ARG_JUDGE", "none")
