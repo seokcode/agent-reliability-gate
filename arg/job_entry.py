@@ -42,19 +42,46 @@ def redact(msg: str, secrets: list[str]) -> str:
     return msg
 
 
-def _same_origin(uri: str, base: str | None) -> bool:
-    if not base:
-        return False
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):          # 리디렉션을 따라가면 Authorization 이 다른 호스트로 복사된다
+        return None
+
+
+def export_url(api_url: str, project: str, dataset_id: str) -> str:
+    return f"{api_url.rstrip('/')}/v1/projects/{urllib.parse.quote(project, safe='')}/datasets/{urllib.parse.quote(dataset_id, safe='')}/export.jsonl"
+
+
+def fetch_from_api(api_url: str, token: str, project: str, dataset_id: str, dest_dir: pathlib.Path, expected_digest: str) -> pathlib.Path:
+    """ARG 에 저장된 데이터셋 아이템을 이 실행의 프로젝트·데이터셋 export 에서만 읽는다(토큰은 이 한 주소에만, 리디렉션·프록시 없음).
+    다른 프로젝트의 export 를 source_uri 로 가리켜 Job 토큰으로 대신 읽게 하는 경로(confused deputy)를 막는다."""
+    url = export_url(api_url, project, dataset_id)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    req = urllib.request.Request(url, headers={"User-Agent": "arg-job", "Authorization": f"Bearer {token}"})
     try:
-        a, b = urllib.parse.urlsplit(uri), urllib.parse.urlsplit(base)
-        return (a.scheme, a.hostname, a.port) == (b.scheme, b.hostname, b.port) and a.path.startswith("/v1/")
-    except ValueError:            # 잘못된 포트 등: 같은 출처로 보지 않는다
-        return False
+        with opener.open(req, timeout=60) as r:
+            data = r.read(MAX_DATASET_BYTES + 1)
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise JobError(f"ARG 에서 데이터셋을 읽지 못했다: {type(e).__name__}")
+    if len(data) > MAX_DATASET_BYTES:
+        raise JobError("데이터셋이 너무 크다(최대 50MB)")
+    dest = dest_dir / "cases.jsonl"
+    dest.write_bytes(data)
+    return _check_digest(dest, expected_digest)
 
 
-def fetch_dataset(uri: str, dest_dir: pathlib.Path, expected_digest: str, api_url: str | None = None, token: str | None = None) -> pathlib.Path:
-    """데이터셋(JSONL)을 dest_dir 로 가져와 지문을 확인한다. 승인된 데이터셋과 다르면 JobError.
-    ARG API 자체(api_url 과 같은 출처의 /v1/...)에서 읽을 때만 Job 토큰을 붙이고, 그때는 클러스터 안 http 도 허용한다."""
+def _check_digest(dest: pathlib.Path, expected_digest: str) -> pathlib.Path:
+    from . import common as ac
+    try:
+        got = ac.cases_digest(dest)
+    except Exception:
+        raise JobError("데이터셋을 읽을 수 없다(JSONL 형식과 필수 필드를 확인)")
+    if expected_digest and got != expected_digest:
+        raise JobError(f"데이터셋 지문이 승인된 값과 다르다(기대 {expected_digest}, 실제 {got})")
+    return dest
+
+
+def fetch_dataset(uri: str, dest_dir: pathlib.Path, expected_digest: str) -> pathlib.Path:
+    """데이터셋(JSONL)을 dest_dir 로 가져와 지문을 확인한다. 승인된 데이터셋과 다르면 JobError. 외부 주소에는 토큰을 붙이지 않는다."""
     from . import common as ac
     if not uri:
         raise JobError("데이터셋 위치(ARG_DATASET_URI)가 비어 있다")
@@ -67,11 +94,8 @@ def fetch_dataset(uri: str, dest_dir: pathlib.Path, expected_digest: str, api_ur
         if src.stat().st_size > MAX_DATASET_BYTES:
             raise JobError("데이터셋이 너무 크다(최대 50MB)")
         dest.write_bytes(src.read_bytes())
-    elif parsed.scheme == "https" or (parsed.scheme == "http" and _same_origin(uri, api_url)):
-        headers = {"User-Agent": "arg-job"}
-        if token and _same_origin(uri, api_url):
-            headers["Authorization"] = f"Bearer {token}"          # 다른 호스트로는 절대 보내지 않는다
-        req = urllib.request.Request(uri, headers=headers)
+    elif parsed.scheme == "https":
+        req = urllib.request.Request(uri, headers={"User-Agent": "arg-job"})
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 data = r.read(MAX_DATASET_BYTES + 1)
@@ -82,13 +106,7 @@ def fetch_dataset(uri: str, dest_dir: pathlib.Path, expected_digest: str, api_ur
         dest.write_bytes(data)
     else:
         raise JobError(f"허용하지 않는 데이터셋 주소 형식이다({parsed.scheme}:). https, file, 로컬 경로만 쓴다")
-    try:
-        got = ac.cases_digest(dest)
-    except Exception:
-        raise JobError("데이터셋을 읽을 수 없다(JSONL 형식과 필수 필드를 확인)")
-    if expected_digest and got != expected_digest:
-        raise JobError(f"데이터셋 지문이 승인된 값과 다르다(기대 {expected_digest}, 실제 {got})")
-    return dest
+    return _check_digest(dest, expected_digest)
 
 
 def upload(api_url: str, token: str, project: str, run_id: str, body: dict, timeout: int = 60) -> int:
@@ -119,7 +137,9 @@ def main(argv: list[str] | None = None) -> int:
         from . import cli, common as ac
         from .adapters import trace_store
         work = pathlib.Path(tempfile.mkdtemp(prefix="arg-job-"))
-        cases = fetch_dataset(_env("ARG_DATASET_URI"), work, _env("ARG_DATASET_DIGEST"), api_url=api_url, token=token)
+        uri, ds_id = _env("ARG_DATASET_URI"), _env("ARG_DATASET_ID")
+        cases = (fetch_dataset(uri, work, _env("ARG_DATASET_DIGEST")) if uri or not ds_id
+                 else fetch_from_api(api_url, token, project, ds_id, work, _env("ARG_DATASET_DIGEST")))
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"{run_id}.json"
         judge = _env("ARG_JUDGE", "none")

@@ -47,3 +47,11 @@ def test_cluster_run_without_source_uri_points_the_job_at_the_export(api, projec
     api.post("/v1/projects/p1/runs", json={"dataset_id": ds["id"], "model": "m", "prompt_id": "p"}, headers=hdr("alice"))
     req = executor.submitted[0]
     assert req.dataset_source_uri is None and req.dataset_id == ds["id"]
+
+
+def test_item_input_cannot_override_the_case_id(api, project):
+    ds = api.post("/v1/projects/p1/datasets", json={"name": "e", "version": "1", "digest": "abcd1234", "n_cases": 1}, headers=hdr("alice")).json()
+    body = {"item_key": "k1", "input": {"id": "spoofed", "evidence": "x", "category": "test_failure"}, "expected_output": {"expected_root_cause": "test_failure"}}
+    assert api.put(f"/v1/projects/p1/datasets/{ds['id']}/items/k1", json=body, headers=hdr("alice")).status_code == 200
+    row = json.loads(api.get(f"/v1/projects/p1/datasets/{ds['id']}/export.jsonl", headers=hdr("bob")).text.strip())
+    assert row["id"] == "k1"

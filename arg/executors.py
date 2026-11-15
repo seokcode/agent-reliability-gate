@@ -30,8 +30,8 @@ def _job_env(req: RunRequest, api_url: str, api_token: str | None, extra: dict[s
     env = {
         "ARG_RUN_ID": req.run_id, "ARG_PROJECT": req.project_slug, "ARG_API_URL": api_url, "ARG_REF": req.ref,
         "ARG_MODEL": req.model, "ARG_PROMPT_ID": req.prompt_id, "ARG_REPEATS": str(req.repeats), "ARG_JUDGE": req.judge or "none",
-        "ARG_DATASET_URI": req.dataset_source_uri or (f"{api_url.rstrip('/')}/v1/projects/{req.project_slug}/datasets/{req.dataset_id}/export.jsonl"
-                                                      if req.dataset_id else ""),
+        # source_uri 가 없으면 Job 이 ARG_DATASET_ID 로 export 주소를 직접 만들고 그 주소에만 토큰을 붙인다(source_uri 에는 토큰을 붙이지 않는다)
+        "ARG_DATASET_URI": req.dataset_source_uri or "", "ARG_DATASET_ID": req.dataset_id or "",
         "ARG_DATASET_DIGEST": req.dataset_digest,
         "PYTHONUTF8": "1", "DEEPEVAL_TELEMETRY_OPT_OUT": "YES",
     }
