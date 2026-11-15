@@ -168,11 +168,11 @@ def test_adapter_without_recheck_is_backward_compatible():
     assert "cross_recheck" not in ev and ev["cross_disagreements"] == 1
 
 
-def test_cli_cross_recheck_flag_default_on_and_off():
+def test_cli_cross_recheck_flag_default_off_and_on():
     import argparse
     p = argparse.ArgumentParser()
-    p.add_argument("--cross-recheck", action=argparse.BooleanOptionalAction, default=True)
-    assert p.parse_args([]).cross_recheck is True and p.parse_args(["--no-cross-recheck"]).cross_recheck is False
+    p.add_argument("--cross-recheck", action=argparse.BooleanOptionalAction, default=False)
+    assert p.parse_args([]).cross_recheck is False and p.parse_args(["--cross-recheck"]).cross_recheck is True
     # 실제 CLI 정의에도 같은 옵션이 있다
     import io, contextlib
     buf = io.StringIO()
@@ -181,7 +181,11 @@ def test_cli_cross_recheck_flag_default_on_and_off():
             cli.main(["run", "--help"])
         except SystemExit:
             pass
-    assert "--no-cross-recheck" in buf.getvalue()
+    assert "--cross-recheck" in buf.getvalue()
+    # 실제 CLI 기본값은 꺼짐(같은 제공사 구성에서 오판 포착률 28.5%→3.1%)
+    args = cli.build_parser().parse_args(["run", "--ref", "base", "--model", "solar-mini4", "--prompt", "ci_terse", "--out", "x.json"]) if hasattr(cli, "build_parser") else None
+    if args is not None:
+        assert args.cross_recheck is False
 
 
 def test_result_with_recheck_passes_schema():

@@ -919,8 +919,8 @@ def main(argv=None):
     r.add_argument("--cross-judge", default=_jd.DEFAULT_CROSS,
                    help="교차 판정 모델(기본 %(default)s, none 이면 끔). 고위험 라벨 케이스만 한 번 더 채점하고 메인과 갈리면 사람 검토로 보낸다")
     r.add_argument("--cross-labels", default=",".join(_jd.DEFAULT_CROSS_LABELS), help="교차 판정할 고위험 라벨(쉼표 구분, 기본 %(default)s)")
-    r.add_argument("--cross-recheck", action=argparse.BooleanOptionalAction, default=True,
-                   help="메인·교차 판정이 갈리면 서로의 판정·이유를 보여 주고 1회 재검토한 뒤, 그래도 갈릴 때만 사람 검토로 보낸다(기본 켜짐, --no-cross-recheck 로 끔: 갈리자마자 사람 검토)")
+    r.add_argument("--cross-recheck", action=argparse.BooleanOptionalAction, default=False,
+                   help="메인·교차 판정이 갈리면 서로의 판정·이유를 보여 주고 1회 재검토한 뒤, 그래도 갈릴 때만 사람 검토로 보낸다(기본 꺼짐: 갈리자마자 사람 검토. 같은 제공사 구성에서는 재검토가 오판 포착률을 떨어뜨려 켜지 않기를 권한다, docs/judges.md)")
     r.add_argument("--t1-rules", default=None,
                    help="결정적 1차 규칙(모델 호출 생략, 쉼표 구분). 현재 unspecified: 래퍼 줄(종료 코드 등)만 있고 원인 줄이 없으면 unspecified_failure 로 확정. "
                         "기본은 꺼짐 — 정답이 있는 평가에서 켜면 모델이 아니라 규칙의 점수가 섞인다(docs/labels.md)")

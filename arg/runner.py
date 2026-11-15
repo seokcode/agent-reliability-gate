@@ -40,7 +40,7 @@ def load_prompt(name, prompts_dir=None):
 
 def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
         limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
-        cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=True):
+        cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False):
     from deepeval import evaluate
     from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig
     from deepeval.metrics import BaseMetric, GEval
