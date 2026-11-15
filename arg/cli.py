@@ -79,6 +79,11 @@ def cmd_judges(a):
     return 0
 
 
+def cmd_setup(a):
+    from . import setup_cmd
+    return setup_cmd.run(a)
+
+
 # ---------------------------------------------------------------- run / convert
 def cmd_run(a):
     from . import adapter, langfuse as lf, runner
@@ -907,6 +912,19 @@ def main(argv=None):
     sg.add_argument("--ids", help="감사 대상 id 목록 CSV(id 열). 없으면 전체")
     sg.add_argument("--out", required=True, help="출력(.csv 또는 .json)")
     sg.set_defaults(fn=cmd_datasets_suggest)
+    st = sub.add_parser("setup", help="사용할 제공사·판정 모델을 고르고 키 설정을 안내한다(기본은 계획만 출력, 파일은 --write 를 줄 때만 쓴다)")
+    st.add_argument("--providers", help="쓸 제공사(쉼표): upstage,openai,anthropic,google")
+    st.add_argument("--main", help="메인 판정 모델(없으면 추천)"); st.add_argument("--cross", help="교차 판정 모델(없으면 추천, none 이면 끔)")
+    st.add_argument("--gateway-url", help="모델 게이트웨이 주소(기본 ARG_GATEWAY_URL 또는 http://127.0.0.1:4000)")
+    st.add_argument("--env-file", help="ARG .env 경로(기본: 저장소 루트 .env)")
+    st.add_argument("--print", dest="print_plan", action="store_true", help="계획만 출력(기본 동작, 아무 파일도 쓰지 않는다)")
+    st.add_argument("--write", action="store_true", help="ARG .env 에 ARG_* 값만 기록한다(기존 파일은 .env.bak 로 백업, 다른 줄은 보존)")
+    st.add_argument("--print-gateway-config", action="store_true", help="선택한 모델의 LiteLLM model_list 설정 조각을 출력한다(키 값 없음)")
+    st.add_argument("--check", action="store_true", help="게이트웨이 도달·모델 목록만 점검한다(모델 호출·토큰 소비 없음)")
+    st.add_argument("--interactive", action="store_true", help="질문하며 정한다(터미널에서만)")
+    st.add_argument("--write-keys", action="store_true", help="현재 환경변수의 제공사 키를 --gateway-env 파일에 쓴다(홈 안 경로만, 권한 0600, 값은 출력하지 않는다)")
+    st.add_argument("--gateway-env", help="--write-keys 로 쓸 게이트웨이용 env 파일 경로")
+    st.set_defaults(fn=cmd_setup)
     jg = sub.add_parser("judges", help="판정 모델 구성(메인 + 고위험 교차)과 우리가 한 검증 요약, 경고를 보여 준다")
     jg.add_argument("--main"); jg.add_argument("--cross"); jg.add_argument("--cross-labels")
     jg.set_defaults(fn=cmd_judges)
@@ -915,8 +933,8 @@ def main(argv=None):
     r.add_argument("--model", required=True); r.add_argument("--prompt", required=True)
     r.add_argument("--cases"); r.add_argument("--prompts-dir")
     from . import judges as _jd
-    r.add_argument("--judge", default=_jd.DEFAULT_MAIN, help="메인 판정 모델(기본 %(default)s, none 이면 판정 없이 규칙 지표만)")
-    r.add_argument("--cross-judge", default=_jd.DEFAULT_CROSS,
+    r.add_argument("--judge", default=ac.cfg("ARG_JUDGE") or _jd.DEFAULT_MAIN, help="메인 판정 모델(기본 %(default)s, none 이면 판정 없이 규칙 지표만)")
+    r.add_argument("--cross-judge", default=ac.cfg("ARG_CROSS_JUDGE") or _jd.DEFAULT_CROSS,
                    help="교차 판정 모델(기본 %(default)s, none 이면 끔). 고위험 라벨 케이스만 한 번 더 채점하고 메인과 갈리면 사람 검토로 보낸다")
     r.add_argument("--cross-labels", default=",".join(_jd.DEFAULT_CROSS_LABELS), help="교차 판정할 고위험 라벨(쉼표 구분, 기본 %(default)s)")
     r.add_argument("--cross-recheck", action=argparse.BooleanOptionalAction, default=False,
