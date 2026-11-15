@@ -13,7 +13,9 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -45,25 +47,30 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _binary_in_archive(asset: pathlib.Path) -> bytes:
-    """릴리스 아카이브 안의 trivy 실행 파일(trivy 또는 trivy.exe) 내용."""
+def _binary_in_archive(data: bytes, name: str) -> tuple[str, bytes]:
+    """릴리스 아카이브(메모리의 바이트) 안의 trivy 실행 파일 (이름, 내용). 디스크에 풀지 않는다."""
     names = ("trivy", "trivy.exe")
-    if zipfile.is_zipfile(asset):
-        with zipfile.ZipFile(asset) as zf:
+    buf = io.BytesIO(data)
+    if zipfile.is_zipfile(buf):
+        with zipfile.ZipFile(buf) as zf:
             for n in zf.namelist():
                 if pathlib.PurePosixPath(n).name in names:
-                    return zf.read(n)
-    elif tarfile.is_tarfile(asset):
-        with tarfile.open(asset) as tf:
+                    return pathlib.PurePosixPath(n).name, zf.read(n)
+    else:
+        buf.seek(0)
+        with tarfile.open(fileobj=buf) as tf:
             for m in tf.getmembers():
                 if m.isfile() and pathlib.PurePosixPath(m.name).name in names:
-                    return tf.extractfile(m).read()
-    raise ScanError(f"아카이브에서 trivy 실행 파일을 찾지 못했다: {asset.name}")
+                    return pathlib.PurePosixPath(m.name).name, tf.extractfile(m).read()
+    raise ScanError(f"아카이브에서 trivy 실행 파일을 찾지 못했다: {name}")
 
 
-def verify_scanner_release(asset: str, bundle: str, version: str, scanner: str, cosign: str = "cosign", timeout: int = 120) -> dict:
+def verify_scanner_release(asset: str, bundle: str, version: str, scanner: str, workdir: str, cosign: str = "cosign", timeout: int = 120) -> dict:
     """릴리스 아카이브의 sigstore 서명을 cosign 으로 검증하고, 실행할 스캐너가 그 아카이브 안의 실행 파일과 같은지(sha256) 확인한다.
-    반환: {verified, version, signer, asset_sha256, reason}. 어느 단계든 실패하면 verified=False(모르면 통과시키지 않는다)."""
+
+    검증과 실행 사이의 바꿔치기(TOCTOU)를 막으려고 아카이브를 **한 번만** 메모리로 읽는다. cosign 은 그 바이트를 비공개 작업 폴더(workdir,
+    호출자가 만들고 지운다)에 쓴 사본을 검증하고, 같은 바이트에서 꺼낸 실행 파일을 workdir 에 0500 으로 써 둔다 — 호출자는 `executable` 만 실행한다.
+    반환: {verified, version, signer, asset_sha256, reason, executable(검증됐을 때만)}. 어느 단계든 실패하면 verified=False(모르면 통과시키지 않는다)."""
     m = _TAG.match(version or "")
     if not m:
         raise ScanError(f"스캐너 버전은 릴리스 태그(v0.76.1 형식)여야 한다: {version!r}")
@@ -71,13 +78,19 @@ def verify_scanner_release(asset: str, bundle: str, version: str, scanner: str, 
     signer = TRIVY_SIGNER.format(tag=f"v{ver}")
     out = {"verified": False, "version": ver, "signer": signer, "method": "cosign verify-blob (sigstore bundle)",
            "asset": pathlib.Path(asset).name, "asset_sha256": None, "reason": None}
+    wd = pathlib.Path(workdir)
     try:
-        out["asset_sha256"] = _sha256(pathlib.Path(asset).read_bytes())
-        pathlib.Path(bundle).stat()
+        data = pathlib.Path(asset).read_bytes()
+        out["asset_sha256"] = _sha256(data)
+        bundle_copy = wd / "bundle.sigstore.json"
+        bundle_copy.write_bytes(pathlib.Path(bundle).read_bytes())
+        asset_copy = wd / "asset.bin"
+        asset_copy.write_bytes(data)
     except OSError as e:
         out["reason"] = f"배포본·서명 번들을 읽지 못했다: {e}"
         return out
-    argv = [cosign, "verify-blob", str(asset), "--bundle", str(bundle),
+    # 절대 경로만 넘긴다('-' 로 시작하는 이름이 cosign 플래그로 읽히지 않게)
+    argv = [cosign, "verify-blob", str(asset_copy.resolve()), "--bundle", str(bundle_copy.resolve()),
             "--certificate-identity", signer, "--certificate-oidc-issuer", SIGSTORE_ISSUER]
     try:
         p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
@@ -88,15 +101,19 @@ def verify_scanner_release(asset: str, bundle: str, version: str, scanner: str, 
         out["reason"] = f"서명 검증 실패(cosign 종료 코드 {p.returncode}): {((p.stderr or '') + (p.stdout or '')).strip()[-300:]}"
         return out
     try:
-        inner = _sha256(_binary_in_archive(pathlib.Path(asset)))
-        actual = _sha256(pathlib.Path(scanner).read_bytes())
-    except (OSError, ScanError, tarfile.TarError, zipfile.BadZipFile) as e:
-        out["reason"] = f"실행할 스캐너와 서명된 배포본을 대조하지 못했다: {e}"
+        exe_name, inner = _binary_in_archive(data, out["asset"])
+        actual = pathlib.Path(scanner).read_bytes()
+    except Exception as e:   # 손상된 아카이브(zlib·lzma·EOF 등)도 실패로 처리한다
+        out["reason"] = f"실행할 스캐너와 서명된 배포본을 대조하지 못했다: {type(e).__name__}: {e}"
         return out
-    if inner != actual:
+    if _sha256(inner) != _sha256(actual):
         out["reason"] = "실행할 스캐너가 서명된 배포본 안의 실행 파일과 다르다(sha256 불일치)"
         return out
+    exe = wd / exe_name
+    exe.write_bytes(inner)
+    os.chmod(exe, 0o500)
     out["verified"] = True
+    out["executable"] = str(exe)
     return out
 
 

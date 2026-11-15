@@ -53,7 +53,9 @@ arg scan-compare base.json head.json --require-verified-scanner     # 한쪽이�
 - 검증: `cosign verify-blob --bundle … --certificate-identity https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/<태그> --certificate-oidc-issuer https://token.actions.githubusercontent.com`. 서명 주체는 패턴이 아니라 **그 태그의 릴리스 워크플로 하나로 정확히** 고정한다([Trivy 공식 문서](https://trivy.dev/docs/latest/getting-started/signature-verification/), 2026-11-15 확인).
 - 그다음 `--trivy` 로 실행할 파일이 **서명된 아카이브 안의 실행 파일과 같은지**(sha256) 대조한다. 서명은 아카이브를 보증할 뿐이라, 다른 경로의 실행 파일을 돌리면 의미가 없다.
 - 어느 단계든 실패하면 스캔하지 않고 보고서도 만들지 않는다(종료 코드 1, NOT READY). cosign 이 없어도 실패다(모르면 통과시키지 않는다). 검증 결과는 보고서 `_arg.scanner_verification` 에 남고, `scan-compare --require-verified-scanner` 는 검증한 버전과 보고서의 스캐너 버전이 다르면 not_ready.
-- cosign 은 ARG 에 포함되지 않은 외부 도구다(`--cosign` 으로 경로 지정).
+- 검증과 실행 사이 바꿔치기(TOCTOU) 방지: 아카이브를 한 번만 메모리로 읽고, cosign 은 그 바이트의 비공개 사본(임시 폴더 0700)을 검증한다. 스캔은 **같은 바이트에서 꺼낸 실행 파일 사본(0500)** 으로 하고 끝나면 지운다. `--trivy` 경로는 대조에만 쓰고 실행하지 않는다.
+- cosign 은 ARG 에 포함되지 않은 외부 도구다. CI 에서는 `--cosign` 을 **절대 경로**로 주고 cosign 자체도 고정 버전·체크섬으로 설치한다(PATH 의 가짜 cosign 이 0 만 돌려줘도 통과하기 때문).
+- 보고서의 `_arg.scanner_verification` 은 **자기 신고 기록**이다(서명된 증명이 아니다). 누구나 JSON 에 `verified: true` 를 쓸 수 있으므로, 비교는 직접 `arg scan --verify-…` 로 만든 보고서끼리 한다.
 
 실제로 돌린 결과(2026-11-15, cosign v3.1.4, Trivy v0.76.1 macOS-ARM64):
 

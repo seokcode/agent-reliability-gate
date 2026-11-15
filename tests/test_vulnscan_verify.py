@@ -51,11 +51,15 @@ def cosign_ok(monkeypatch):
 @pytest.mark.parametrize("kind", ["tar.gz", "zip"])
 def test_verified_release_pins_the_exact_signing_identity_and_binary(tmp_path, cosign_ok, kind):
     asset, bundle, exe = make_release(tmp_path, kind)
-    v = vs.verify_scanner_release(str(asset), str(bundle), "v0.76.1", str(exe), cosign="/opt/cosign")
+    wd = tmp_path / "wd"; wd.mkdir()
+    v = vs.verify_scanner_release(str(asset), str(bundle), "v0.76.1", str(exe), str(wd), cosign="/opt/cosign")
     assert v["verified"] is True and v["version"] == "0.76.1"
     argv = cosign_ok["argv"]
     assert argv[:2] == ["/opt/cosign", "verify-blob"] and not cosign_ok["kw"].get("shell")
-    assert argv[argv.index("--bundle") + 1] == str(bundle)
+    # cosign checks a private copy of the bytes we read once; the scanner run is a copy extracted from those same bytes
+    assert pathlib.Path(argv[2]).parent == wd.resolve() and pathlib.Path(argv[argv.index("--bundle") + 1]).parent == wd.resolve()
+    run = pathlib.Path(v["executable"])
+    assert run.parent == wd and run.read_bytes() == BINARY and (run.stat().st_mode & 0o777) == 0o500
     assert argv[argv.index("--certificate-identity") + 1] == \
         "https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.76.1"
     assert argv[argv.index("--certificate-oidc-issuer") + 1] == "https://token.actions.githubusercontent.com"
@@ -65,20 +69,20 @@ def test_verified_release_pins_the_exact_signing_identity_and_binary(tmp_path, c
 def test_bad_signature_is_not_verified(tmp_path, monkeypatch):
     asset, bundle, exe = make_release(tmp_path)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: Proc(1, stderr="Error: none of the expected identities matched"))
-    v = vs.verify_scanner_release(str(asset), str(bundle), "v0.76.1", str(exe))
+    v = vs.verify_scanner_release(str(asset), str(bundle), "v0.76.1", str(exe), str(tmp_path))
     assert v["verified"] is False and "identities" in v["reason"]
 
 
 def test_missing_cosign_is_not_verified(tmp_path, monkeypatch):
     asset, bundle, exe = make_release(tmp_path)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("cosign")))
-    v = vs.verify_scanner_release(str(asset), str(bundle), "v0.76.1", str(exe))
+    v = vs.verify_scanner_release(str(asset), str(bundle), "v0.76.1", str(exe), str(tmp_path))
     assert v["verified"] is False and "cosign" in v["reason"]
 
 
 def test_binary_that_differs_from_the_signed_archive_is_not_verified(tmp_path, cosign_ok):
     asset, bundle, exe = make_release(tmp_path, binary=b"something else")
-    v = vs.verify_scanner_release(str(asset), str(bundle), "v0.76.1", str(exe))
+    v = vs.verify_scanner_release(str(asset), str(bundle), "v0.76.1", str(exe), str(tmp_path))
     assert v["verified"] is False and "다르다" in v["reason"]
 
 
@@ -86,7 +90,7 @@ def test_binary_that_differs_from_the_signed_archive_is_not_verified(tmp_path, c
 def test_version_must_be_a_release_tag(tmp_path, version):
     asset, bundle, exe = make_release(tmp_path)
     with pytest.raises(vs.ScanError, match="버전"):
-        vs.verify_scanner_release(str(asset), str(bundle), version, str(exe))
+        vs.verify_scanner_release(str(asset), str(bundle), version, str(exe), str(tmp_path))
 
 
 def _with_verification(name, verification):
@@ -124,3 +128,49 @@ def test_cli_scan_refuses_to_scan_with_an_unverified_scanner(tmp_path, monkeypat
                "--verify-asset", str(asset), "--verify-bundle", str(bundle), "--trivy-version", "v0.76.1"])
     assert rc == 1 and calls == ["cosign"]                     # cosign ran, the scanner never did
     assert not (tmp_path / "r.json").exists()
+
+
+def test_archive_swapped_after_verification_is_not_what_runs(tmp_path, monkeypatch):
+    """The asset file is replaced while cosign runs: the executable still comes from the bytes that were verified."""
+    asset, bundle, exe = make_release(tmp_path)
+
+    def swap_during_cosign(argv, **kw):
+        with tarfile.open(asset, "w:gz") as tf:                       # attacker rewrites the original path
+            info = tarfile.TarInfo("trivy"); evil = b"evil"; info.size = len(evil)
+            tf.addfile(info, io.BytesIO(evil))
+        return Proc(0, stderr="Verified OK")
+    monkeypatch.setattr(subprocess, "run", swap_during_cosign)
+    wd = tmp_path / "wd"; wd.mkdir()
+    v = vs.verify_scanner_release(str(asset), str(bundle), "v0.76.1", str(exe), str(wd))
+    assert v["verified"] is True and pathlib.Path(v["executable"]).read_bytes() == BINARY
+
+
+def test_corrupt_archive_is_not_verified(tmp_path, cosign_ok):
+    asset, bundle, exe = make_release(tmp_path)
+    asset.write_bytes(b"\x1f\x8b not really gzip")
+    v = vs.verify_scanner_release(str(asset), str(bundle), "v0.76.1", str(exe), str(tmp_path))
+    assert v["verified"] is False and "대조하지 못했다" in v["reason"]
+
+
+def test_cli_scan_runs_the_verified_copy_and_cleans_it_up(tmp_path, monkeypatch):
+    asset, bundle, exe = make_release(tmp_path)
+    ran = {}
+
+    def fake(argv, **kw):
+        if argv[1] == "verify-blob":
+            return Proc(0, stderr="Verified OK")
+        ran["exe"] = argv[0]
+        ran["content"] = pathlib.Path(argv[0]).read_bytes()
+        out = pathlib.Path(argv[argv.index("--output") + 1])
+        out.write_text(json.dumps({"SchemaVersion": 2, "Trivy": {"Version": "0.76.1"}, "ArtifactName": "x", "ArtifactType": "filesystem",
+                                   "Results": [{"Target": "requirements.lock", "Class": "lang-pkgs", "Type": "pip", "Packages": [{"Name": "a", "Version": "1"}]}]}),
+                       encoding="utf-8")
+        return Proc(0)
+    monkeypatch.setattr(subprocess, "run", fake)
+    out = tmp_path / "r.json"
+    rc = main(["scan", "--trivy", str(exe), "--target", str(tmp_path / "x"), "--out", str(out),
+               "--verify-asset", str(asset), "--verify-bundle", str(bundle), "--trivy-version", "v0.76.1"])
+    assert rc == 0 and ran["exe"] != str(exe) and ran["content"] == BINARY
+    assert not pathlib.Path(ran["exe"]).exists()                       # private copy removed afterwards
+    saved = json.loads(out.read_text(encoding="utf-8"))["_arg"]["scanner_verification"]
+    assert saved["verified"] is True and "executable" not in saved

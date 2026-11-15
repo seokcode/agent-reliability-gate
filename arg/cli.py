@@ -632,18 +632,30 @@ def cmd_scan(a):
         if not (a.verify_asset and a.verify_bundle and a.trivy_version):
             print("arg scan: --verify-asset, --verify-bundle, --trivy-version 은 함께 준다", file=sys.stderr)
             return 2
+        import shutil
+        import tempfile
+        workdir = tempfile.mkdtemp(prefix="arg-scan-verify-")        # 0700, 이 실행만 쓴다
         try:
-            verification = vs.verify_scanner_release(a.verify_asset, a.verify_bundle, a.trivy_version, a.trivy, a.cosign)
-        except vs.ScanError as e:
-            print("arg scan:", e, file=sys.stderr)
-            return 2
-        if not verification["verified"]:
-            # 서명을 확인하지 못한 스캐너는 실행하지 않는다(not_ready). 보고서도 만들지 않는다
-            print(f"arg scan: NOT READY — 스캐너 배포본 서명 미검증: {verification['reason']}", file=sys.stderr)
-            return 1
-        print(f"스캐너 배포본 서명 검증됨: {verification['asset']} ({verification['signer']})")
+            try:
+                verification = vs.verify_scanner_release(a.verify_asset, a.verify_bundle, a.trivy_version, a.trivy, workdir, a.cosign)
+            except vs.ScanError as e:
+                print("arg scan:", e, file=sys.stderr)
+                return 2
+            if not verification["verified"]:
+                # 서명을 확인하지 못한 스캐너는 실행하지 않는다(not_ready). 보고서도 만들지 않는다
+                print(f"arg scan: NOT READY — 스캐너 배포본 서명 미검증: {verification['reason']}", file=sys.stderr)
+                return 1
+            print(f"스캐너 배포본 서명 검증됨: {verification['asset']} ({verification['signer']})")
+            exe = verification.pop("executable")       # 검증한 바이트에서 꺼낸 사본만 실행한다(--trivy 경로를 다시 열지 않는다)
+            return _scan_report(a, vs, exe, verification)
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+    return _scan_report(a, vs, a.trivy, None)
+
+
+def _scan_report(a, vs, trivy: str, verification: dict | None) -> int:
     try:
-        rep = vs.run_scan(a.trivy, a.target, a.out, a.kind, a.cache_dir, a.skip_db_update, a.file_pattern, verification=verification)
+        rep = vs.run_scan(trivy, a.target, a.out, a.kind, a.cache_dir, a.skip_db_update, a.file_pattern, verification=verification)
     except vs.ScanError as e:
         print("arg scan:", e, file=sys.stderr)
         return 2
