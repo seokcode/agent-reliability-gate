@@ -59,3 +59,8 @@ graphify-out/
 
 # 임시 작업물(발표자료 등, 커밋하지 않음)
 tmp/
+
+# web-probe 인증 세션 파일(쿠키·토큰 값 포함, 커밋 금지)
+*.local.txt
+*.session
+.arg-session*

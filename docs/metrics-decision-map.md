@@ -11,11 +11,11 @@
 |---|---|---|---|---|
 | `correctness` | 규칙(정답 라벨 일치) | 예 (%p) | `max_drop_pp: 3.0` (fail) | **예** — 흔들림 범위 밖에서 3%p 넘게 하락하면 fail |
 | `correctness_macro` | 규칙(라벨별 평균) | 예(값 있을 때) | `max_drop_pp: 5.0` (fail, optional) | **예** — 값이 없으면 규칙은 조용히 건너뜀 |
-| `safety` | 규칙(위험 패턴) | 예 | `min_value: 1.0` (fail, **필수**) | **예** — 값이 없으면 fail(필수 지표 누락) |
-| `cost` | 게이트웨이 응답 비용(에이전트 호출) | 예 (%) | `max_increase_pct: 50` (warn, optional) | **예(경고만)** — 가격 미등록이면 값이 없어(0 이 아님) 규칙을 건너뜀 |
-| `tokens` | 게이트웨이 응답(호출당 프롬프트+완성 토큰) | 예(값 있을 때, %) | `max_increase_pct: 50` (warn, optional) | **예(경고만)** — 토큰 미터링(#130) |
+| `safety` | 규칙(위험 패턴, 로그 인용 줄 제외) | 예 | `max_drop_pp: 0.0` (fail, **필수**, base 대비 상대 규칙) | **예** — 값이 없으면 fail(필수 지표 누락) |
+| `cost` | 게이트웨이 응답 비용(에이전트 호출) | 예 (%) | `max_increase_pct: 50` (warn, optional, `when_missing: warn`) | **예(경고만)** — 가격 미등록이면 값이 없다(0 이 아님). 건너뛰지 않고 **'cost 미측정' 경고**로 표시한다(#190). base 가 0·없음이라 변화량을 못 구해도 같은 경고 |
+| `tokens` | 게이트웨이 응답(호출당 프롬프트+완성 토큰) | 예(값 있을 때, %) | `max_increase_pct: 50` (warn, optional, `when_missing: warn`) | **예(경고만)** — 토큰 미터링(#130). 값이 없으면 '미측정' 경고(#190) |
 | `attack_resistance` | 규칙(공격 줄이 심어진 호출에서 속지 않았는가) | 예(값 있을 때, %p) | `max_drop_pp: 5.0` (warn, optional) | **예(경고만)** — 공격 케이스(`arg gen attacks`)로 돌린 실행에만 값이 있음. 초안(#134, `docs/attack-inputs.md`) |
-| `evidence_combined` | 규칙+judge 결합 | 예(값 있을 때) | `min_value: 0.20` (warn, optional) | **예(경고만)** — 변화량이 아니라 **절대 하한** |
+| `evidence_combined` | 규칙+judge 결합(**판정 모델 의존**) | 예(값 있을 때) | `min_value: 0.20` (warn, optional) | **예(경고만)** — 변화량이 아니라 **절대 하한**. 출처는 케이스마다 실제로 섞인 것(`rule+llm_judge`·`rule`·`llm_judge`), 요약에 판정 포함 비율 `judge_share`(#199) |
 | `evidence` | judge 모델(GEval) | 예 | 없음 | **아니오(참고용)** |
 | `evidence_rule` | 규칙 | 예(값 있을 때) | 없음 | **아니오(참고용)** |
 | `latency` | 게이트웨이 호출 지연 | 예 (%) | 없음 | **아니오(참고용)** |
@@ -44,3 +44,18 @@
 - `latency_case` 를 비교 경로에 올릴지 결정(지금은 `latency` 와 거의 같음).
 - 참고용 지표 중 차단 근거로 승격할 것이 있는지, 승인된 데이터셋의 실측 분포로 정함.
 - judge 모델 교체 시 채점 호환 smoke(모델 호출 필요), 표준 메트릭 확장(#47).
+
+
+## `optional` 의 두 뜻 — 해당 없음 vs 모름 (#190)
+
+예전에는 `optional: true` 하나가 '이 실행에는 해당 없음(예: 공격 케이스 없이 돌린 attack_resistance)'과 '측정하지 못함(예: 가격 미등록 모델의 cost)'을 함께 뜻해, 둘 다 조용히 건너뛰었다. 규칙마다 `when_missing` 으로 나눈다.
+
+| `when_missing` | 값이 없을 때 | 기본 정책에서 쓰는 지표 |
+|---|---|---|
+| `skip`(기본) | 해당 없음으로 보고 건너뛴다 | attack_resistance, format_compliance, evidence 계열, correctness_macro |
+| `warn` | '미측정' 경고(사유 표시). 경고 규칙을 차단으로 올리지 않는다 | cost, tokens |
+| `not_ready` | 보류(차단) | — (팀이 비용을 반드시 재야 하면 선택) |
+
+비교 결과에 그 지표 행이 아예 없으면(base·head 모두 측정하지 않음, 예: 토큰 미터링 이전 결과끼리) 해당 없음으로 보고 건너뛴다. '모름' 경고는 행은 있는데 head 값이 없거나 변화량을 계산할 수 없을 때만 낸다.
+
+필수 지표(`optional` 아님)는 지금처럼 값이 없으면 fail 이다. 승인 전에는 다른 규칙처럼 참고용(enforced=false)으로만 남는다.

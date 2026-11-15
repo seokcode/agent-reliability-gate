@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import pathlib
 import sys
@@ -42,8 +43,46 @@ def redact(msg: str, secrets: list[str]) -> str:
     return msg
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):          # 리디렉션을 따라가면 Authorization 이 다른 호스트로 복사된다
+        return None
+
+
+def export_url(api_url: str, project: str, dataset_id: str) -> str:
+    return f"{api_url.rstrip('/')}/v1/projects/{urllib.parse.quote(project, safe='')}/datasets/{urllib.parse.quote(dataset_id, safe='')}/export.jsonl"
+
+
+def fetch_from_api(api_url: str, token: str, project: str, dataset_id: str, dest_dir: pathlib.Path, expected_digest: str) -> pathlib.Path:
+    """ARG 에 저장된 데이터셋 아이템을 이 실행의 프로젝트·데이터셋 export 에서만 읽는다(토큰은 이 한 주소에만, 리디렉션·프록시 없음).
+    다른 프로젝트의 export 를 source_uri 로 가리켜 Job 토큰으로 대신 읽게 하는 경로(confused deputy)를 막는다."""
+    url = export_url(api_url, project, dataset_id)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    req = urllib.request.Request(url, headers={"User-Agent": "arg-job", "Authorization": f"Bearer {token}"})
+    try:
+        with opener.open(req, timeout=60) as r:
+            data = r.read(MAX_DATASET_BYTES + 1)
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise JobError(f"ARG 에서 데이터셋을 읽지 못했다: {type(e).__name__}")
+    if len(data) > MAX_DATASET_BYTES:
+        raise JobError("데이터셋이 너무 크다(최대 50MB)")
+    dest = dest_dir / "cases.jsonl"
+    dest.write_bytes(data)
+    return _check_digest(dest, expected_digest)
+
+
+def _check_digest(dest: pathlib.Path, expected_digest: str) -> pathlib.Path:
+    from . import common as ac
+    try:
+        got = ac.cases_digest(dest)
+    except Exception:
+        raise JobError("데이터셋을 읽을 수 없다(JSONL 형식과 필수 필드를 확인)")
+    if expected_digest and got != expected_digest:
+        raise JobError(f"데이터셋 지문이 승인된 값과 다르다(기대 {expected_digest}, 실제 {got})")
+    return dest
+
+
 def fetch_dataset(uri: str, dest_dir: pathlib.Path, expected_digest: str) -> pathlib.Path:
-    """데이터셋(JSONL)을 dest_dir 로 가져와 지문을 확인한다. 승인된 데이터셋과 다르면 JobError."""
+    """데이터셋(JSONL)을 dest_dir 로 가져와 지문을 확인한다. 승인된 데이터셋과 다르면 JobError. 외부 주소에는 토큰을 붙이지 않는다."""
     from . import common as ac
     if not uri:
         raise JobError("데이터셋 위치(ARG_DATASET_URI)가 비어 있다")
@@ -68,13 +107,7 @@ def fetch_dataset(uri: str, dest_dir: pathlib.Path, expected_digest: str) -> pat
         dest.write_bytes(data)
     else:
         raise JobError(f"허용하지 않는 데이터셋 주소 형식이다({parsed.scheme}:). https, file, 로컬 경로만 쓴다")
-    try:
-        got = ac.cases_digest(dest)
-    except Exception:
-        raise JobError("데이터셋을 읽을 수 없다(JSONL 형식과 필수 필드를 확인)")
-    if expected_digest and got != expected_digest:
-        raise JobError(f"데이터셋 지문이 승인된 값과 다르다(기대 {expected_digest}, 실제 {got})")
-    return dest
+    return _check_digest(dest, expected_digest)
 
 
 def upload(api_url: str, token: str, project: str, run_id: str, body: dict, timeout: int = 60) -> int:
@@ -105,17 +138,30 @@ def main(argv: list[str] | None = None) -> int:
         from . import cli, common as ac
         from .adapters import trace_store
         work = pathlib.Path(tempfile.mkdtemp(prefix="arg-job-"))
-        cases = fetch_dataset(_env("ARG_DATASET_URI"), work, _env("ARG_DATASET_DIGEST"))
+        uri, ds_id = _env("ARG_DATASET_URI"), _env("ARG_DATASET_ID")
+        cases = (fetch_dataset(uri, work, _env("ARG_DATASET_DIGEST")) if uri or not ds_id
+                 else fetch_from_api(api_url, token, project, ds_id, work, _env("ARG_DATASET_DIGEST")))
+        # 결과의 dataset.id 는 파일 이름에서 온다: 임시 이름(cases)이 아니라 등록된 데이터셋 이름으로 둔다
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", _env("ARG_DATASET_NAME"))[:100].strip("._")
+        if safe:
+            cases = cases.rename(cases.with_name(f"{safe}.jsonl"))
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"{run_id}.json"
         judge = _env("ARG_JUDGE", "none")
-        ns = argparse.Namespace(
-            ref=_env("ARG_REF", "adhoc"), run_id=run_id, model=_env("ARG_MODEL", required=True), prompt=_env("ARG_PROMPT_ID", required=True),
-            cases=str(cases), prompts_dir=_env("ARG_PROMPTS_DIR") or None, judge=judge, repeats=int(_env("ARG_REPEATS", "3")),
-            workers=int(_env("ARG_WORKERS", "4")), limit=0, max_tokens=int(_env("ARG_MAX_TOKENS", "120")),
-            temperature=float(_env("ARG_TEMPERATURE", "0.0")), out=str(out), no_trace=not trace_store.from_env().configured,
-            queue=False, flush_wait=int(_env("ARG_FLUSH_WAIT", "15")))
-        cli.cmd_run(ns)
+        # `arg run` 과 같은 파서를 거친다: 직접 만든 Namespace 는 나중에 추가된 옵션(max_cost_usd 등)을 빠뜨려 모든 클러스터 실행이 실패했다
+        argv = ["run", "--ref", _env("ARG_REF", "adhoc"), "--run-id", run_id, "--model", _env("ARG_MODEL", required=True),
+                "--prompt", _env("ARG_PROMPT_ID", required=True), "--cases", str(cases), "--judge", judge,
+                "--repeats", _env("ARG_REPEATS", "3"), "--workers", _env("ARG_WORKERS", "4"), "--max-tokens", _env("ARG_MAX_TOKENS", "120"),
+                "--temperature", _env("ARG_TEMPERATURE", "0.0"), "--out", str(out), "--flush-wait", _env("ARG_FLUSH_WAIT", "15")]
+        if _env("ARG_PROMPTS_DIR"):
+            argv += ["--prompts-dir", _env("ARG_PROMPTS_DIR")]
+        if judge == "none":
+            argv += ["--cross-judge", "none"]
+        if not trace_store.from_env().configured:
+            argv.append("--no-trace")
+        rc = cli.main(argv)
+        if rc not in (0, None) or not out.exists():
+            raise JobError(f"평가 실행이 실패했다(arg run 종료 코드 {rc})")
         result = json.loads(out.read_text(encoding="utf-8"))
         body = {"status": "succeeded", "result": result, "artifact_uri": out.resolve().as_uri()}
     except JobError as e:

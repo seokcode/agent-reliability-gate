@@ -71,6 +71,8 @@ class RunIn(BaseModel):
     repeats: int = Field(default=3, ge=1, le=10)
     judge: str | None = None
     policy_id: str | None = None
+    # False: CI 가 이미 평가를 돌렸고 결과만 올린다. 실행기(k8s Job 등)를 부르지 않고 실행 레코드만 만든다(결과는 /result 로)
+    execute: bool = True
 
 
 class RunResultIn(BaseModel):
