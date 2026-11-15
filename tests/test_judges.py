@@ -6,13 +6,13 @@ from arg import adapter, cli, judges, router
 
 def test_defaults():
     assert judges.DEFAULT_MAIN == "solar-pro4"
-    assert judges.DEFAULT_CROSS == "solar-mini4"
+    assert judges.DEFAULT_CROSS == "gpt-6-luna"      # 2026-11-15 사용자 결정(보고서 20)
     assert set(judges.DEFAULT_CROSS_LABELS) == {"permission_denied", "missing_secret_or_config"}
     assert set(judges.DEFAULT_CROSS_LABELS) == set(router.HIGH_RISK)
     r = judges.resolve()
-    assert (r["main"], r["cross"]) == ("solar-pro4", "solar-mini4") and r["warnings"] == []
-    # 기본 구성은 같은 제공사지만 경고가 아니라 한 번만 안내(notes)하고 same_provider 로 기록한다
-    assert r["same_provider"] is True and len(r["notes"]) == 1 and "독립성" in r["notes"][0]
+    assert (r["main"], r["cross"]) == ("solar-pro4", "gpt-6-luna") and r["warnings"] == []
+    # 기본 구성은 제공사가 서로 달라(Upstage, OpenAI) '같은 제공사' 안내·경고가 없다
+    assert r["same_provider"] is False and r["notes"] == []
 
 
 def test_provider_of():
@@ -25,7 +25,7 @@ def test_provider_of():
 
 def test_warnings_are_warn_only():
     assert any("같다" in w for w in judges.warnings("solar-pro4", "solar-pro4"))
-    assert judges.warnings("solar-pro4", "solar-mini4") == []          # 기본 구성: 경고 아님(안내만)
+    assert any("같은 제공사" in w for w in judges.warnings("solar-pro4", "solar-mini4"))   # 더 이상 기본 구성이 아니므로 같은 제공사 경고
     assert any("같은 제공사" in w for w in judges.warnings("solar-pro4", "solar-pro3"))  # 기본 구성이 아닌 같은 제공사 조합은 경고
     assert judges.warnings("solar-pro4", "gpt-6-luna") == [] and judges.notes("solar-pro4", "gpt-6-luna") == []  # 다른 제공사: 경고·안내 없음
     assert any("검증 이력 없음" in w for w in judges.warnings("solar-pro4", "my-local-llm"))
@@ -44,10 +44,11 @@ def test_cli_parser_defaults(capsys):
     import argparse
     assert cli.main(["judges"]) == 0
     out = capsys.readouterr().out
-    assert "solar-pro4" in out and "solar-mini4" in out and "독립성" in out and "역할로는 아직 검증 전" in out
-    assert cli.main(["judges", "--cross", "gpt-6-luna"]) == 0   # 사용자가 다른 제공사 모델을 고를 수 있다
+    assert "solar-pro4" in out and "gpt-6-luna" in out and "49.3%" in out and "b662e7362df3b6b8" in out   # 교차 역할 측정과 정답 기준 병기
+    assert "독립성은 약하다" not in out and "같은 제공사" not in out and "아직 검증 전" not in out
+    assert cli.main(["judges", "--cross", "solar-mini4"]) == 0   # 사용자가 같은 제공사 모델을 고를 수도 있다(경고만)
     out2 = capsys.readouterr().out
-    assert "gpt-6-luna" in out2 and "독립성은 약하다" not in out2
+    assert "solar-mini4" in out2 and "69.4%" in out2 and "같은 제공사" in out2
     assert cli.main(["judges", "--main", "my-model", "--cross", "none"]) == 0
     assert "검증 이력 없음" in capsys.readouterr().out
 
@@ -194,3 +195,27 @@ def test_result_with_recheck_passes_schema():
     schema = json.loads((pathlib.Path(adapter.__file__).parent / "schema" / "arg-result.schema.json").read_text(encoding="utf-8"))
     jsonschema.validate(adapter.convert(_raw_recheck(True), "base", "r1"), schema)
     jsonschema.validate(adapter.convert(_raw_recheck(False), "base", "r1"), schema)
+
+
+def test_cross_role_notes_cover_validated_models_and_basis():
+    # 교차 판정 역할 측정(보고서 20)이 세 모델 모두에 있고 정답 기준(final2 지문)이 함께 적힌다
+    for m in ("gpt-6-luna", "solar-mini4", "claude-haiku-5-5"):
+        assert judges.cross_role_note(m) and "오판 포착률" in judges.cross_role_note(m)
+    assert "b662e7362df3b6b8" in judges.CROSS_ROLE_BASIS and "final2" in judges.CROSS_ROLE_BASIS
+    assert judges.CROSS_ROLE_UNVALIDATED == ()
+
+
+def test_unavailable_notice_default_and_custom():
+    n = judges.unavailable_notice("gpt-6-luna")
+    assert "gpt-6-luna" in n and "건너뜁니다" in n and "OpenAI 키" in n and "--cross-judge solar-mini4" in n and "독립성" in n
+    c = judges.unavailable_notice("my-model")
+    assert "my-model" in c and "건너뜁니다" in c and "OpenAI 키" not in c
+
+
+def test_runner_skip_logs_unavailable_notice_once(monkeypatch):
+    # 소스 수준 확인: 교차가 unavailable 일 때 runner 가 안내를 한 번만 log 한다(키 없음·모델 미등록은 예외 경로, 점수 없음은 got==0 경로)
+    import inspect
+    from arg import runner
+    src = inspect.getsource(runner.run)
+    assert src.count("judges.unavailable_notice(cross_judge)") == 1
+    assert 'cross_status = "unavailable"' in src
