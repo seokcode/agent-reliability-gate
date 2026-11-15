@@ -288,7 +288,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                 log(f"교차 판정 {cross_judge!r} 건너뜀(전체 실행은 계속): {type(e).__name__}: {str(e)[:160]}")
             cross_usage = cross_llm.usage
             if cross_status == "unavailable":
-                log(f"교차 판정 {cross_judge!r}: 사용할 수 있는 점수가 없어 이번 실행에서는 교차 판정 없이 진행했다")
+                log(judges.unavailable_notice(cross_judge))      # 키 없음·모델 미등록 등: 실행은 계속하고 안내는 이 한 번뿐
     return {"config": {"cases_file": str(cases_path), "cases_digest": ac.cases_digest(cases_path),
                        "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt, "prompt_digest": prompt_digest(tmpl),
                        **({"prompt_info": _prompts.info(prompt_res)} if prompt_res is not None else {}),

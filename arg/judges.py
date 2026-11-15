@@ -1,9 +1,10 @@
 """판정 모델 구성(메인 + 고위험 교차 판정). 순수 함수만 있고 네트워크 호출이 없다.
 
 - 메인 판정: 모든 케이스의 Evidence(근거 인용)를 채점한다. 기본 solar-pro4.
-- 교차 판정: 고위험 라벨(기본 permission_denied, missing_secret_or_config) 케이스만 다른 모델로 한 번 더 채점한다. 기본 solar-mini4.
-  (OpenAI 크레딧 소진으로 gpt-6-luna 대신 저비용 Upstage 모델을 기본으로 둔다. 메인과 같은 제공사라 독립성은 약하다 —
-  제공사가 다른 gpt-6-luna·claude-haiku-5-5 가 대안이다. TODO: 교차 판정 '역할'의 검증은 reports/12_solar-mini4_후보_검증.md 결과로 연결한다.)
+- 교차 판정: 고위험 라벨(기본 permission_denied, missing_secret_or_config) 케이스만 다른 모델로 한 번 더 채점한다. 기본 gpt-6-luna(OpenAI).
+  (2026-11-15 사용자 결정. 근거: reports/20_gpt-6-luna_교차판정_검증.md — 최종 정답 final2 기준 고위험 615쌍에서 luna 가 mini4·haiku 보다
+  오판 포착률·갈림 정밀도·독립성이 높았다. OpenAI 키(게이트웨이)가 없으면 교차 판정만 건너뛰고 안내한다. 키가 없는 사용자는
+  --cross-judge solar-mini4 로 바꿀 수 있으나 같은 제공사라 독립성이 약하다.)
   메인과 교차의 성공 여부가 갈리면 한 번 재검토(서로의 판정·이유를 보여 주는 조정 라운드)하고, 그래도 갈리면 사람 검토로 보낸다
   (router.decide 의 cross_disagree 는 '재검토 후에도 갈림'을 뜻한다. 재검토를 끄면 갈리자마자 사람 검토).
 - 오픈소스라 사용자가 쓰는 제공사를 알 수 없다. 같은 제공사로 골라도 막지 않고 경고만 한다.
@@ -11,10 +12,20 @@
 from __future__ import annotations
 
 DEFAULT_MAIN = "solar-pro4"
-DEFAULT_CROSS = "solar-mini4"
+DEFAULT_CROSS = "gpt-6-luna"
 DEFAULT_CROSS_LABELS = ("permission_denied", "missing_secret_or_config")   # router.HIGH_RISK 와 같은 값
 NONE_VALUES = (None, "", "none")
-CROSS_ROLE_UNVALIDATED = ("solar-mini4",)   # 분류 정확도만 측정했고 '교차 판정 역할'로는 아직 검증하지 않은 모델
+CROSS_ROLE_UNVALIDATED = ()   # '교차 판정 역할'을 아직 검증하지 않은 모델(2026-11-15 보고서 20 으로 luna·mini4·haiku 모두 측정해 비었다)
+# '교차 판정 역할'의 측정(reports/20_gpt-6-luna_교차판정_검증.md): 최종 정답 final2(지문 b662e7362df3b6b8), 고위험 615쌍, 메인 solar-pro4, 호출 1회.
+CROSS_ROLE_BASIS = ("고위험 615쌍, 정답 세트 final2(지문 b662e7362df3b6b8; 정답 일부는 모델 판정), 메인 solar-pro4 와의 비교, 호출 1회 — 참고용")
+CROSS_ROLE_NOTES = {
+    "gpt-6-luna": "교차 판정 역할: 오판 포착률 49.3%, 갈림 정밀도 44.2%, 갈림 비율 26.8%, 메인과 함께 틀리는 비율 38.2%, 호출 1,000회당 약 $0.064 "
+                  "(에이전트가 틀렸는데 메인과 함께 YES 14.2%로 놓침은 mini4 보다 많다)",
+    "solar-mini4": "교차 판정 역할: 오판 포착률 33.8%, 갈림 정밀도 19.7%, 갈림 비율 41.3%, 메인과 함께 틀리는 비율 69.4%(같은 제공사라 독립성 약함), "
+                   "호출 1,000회당 약 $0.042",
+    "claude-haiku-5-5": "교차 판정 역할: 오판 포착률 36.5%, 갈림 정밀도 18.1%, 갈림 비율 48.6%, 메인과 함께 틀리는 비율 64.0%, 호출 1,000회당 약 $0.123"
+                        "(상한 설정에 따라 형식 오류가 날 수 있다)",
+}
 
 _PREFIX_PROVIDER = (("solar-", "upstage"), ("syn-", "upstage"), ("gpt-", "openai"), ("o1", "openai"), ("o3", "openai"),
                     ("claude-", "anthropic"), ("gemini-", "google"), ("gemma", "google"))
@@ -49,6 +60,21 @@ def provider_of(model) -> str:
 
 def validation_note(model) -> str | None:
     return VALIDATION_NOTES.get(model)
+
+
+def cross_role_note(model) -> str | None:
+    """교차 판정 '역할'로 측정한 요약(없으면 None)."""
+    return CROSS_ROLE_NOTES.get(model)
+
+
+def unavailable_notice(cross) -> str:
+    """교차 판정을 쓸 수 없어(키 없음·게이트웨이에 모델 없음·호출 실패) 건너뛸 때 실행 중 한 번만 보여 줄 안내."""
+    if cross == DEFAULT_CROSS:
+        return (f"[판정 모델 안내] 기본 교차 판정 {cross} 를 쓸 수 없어 이번 실행에서는 교차 판정을 건너뜁니다. "
+                f"OpenAI 키(게이트웨이)를 설정하거나 --cross-judge solar-mini4 (같은 제공사라 독립성이 약함)로 바꿀 수 있습니다. "
+                "건너뛴 사실은 결과 JSON evaluator.cross_status 에 기록됩니다.")
+    return (f"[판정 모델 안내] 교차 판정 {cross} 를 쓸 수 없어 이번 실행에서는 교차 판정을 건너뜁니다. "
+            "게이트웨이의 키·모델 등록을 확인하거나 --cross-judge 로 다른 모델을 고르세요(결과 JSON evaluator.cross_status 에 기록됩니다).")
 
 
 def parse_labels(value) -> tuple[str, ...]:
@@ -185,7 +211,12 @@ def render(res: dict) -> str:
         n = validation_note(m)
         extra = " (교차 판정 역할로는 아직 검증 전)" if role == "교차" and m in CROSS_ROLE_UNVALIDATED else ""
         lines.append(f"  [{role}] {m}: " + (n if n else "검증 이력 없음") + extra)
+        rn = cross_role_note(m) if role == "교차" else None
+        if rn:
+            lines.append(f"      {rn}")
     lines += ["", f"  ※ {VALIDATION_CAVEAT}"]
+    if not is_off(res["cross"]) and cross_role_note(res["cross"]):
+        lines.append(f"  ※ 교차 판정 역할 측정 기준: {CROSS_ROLE_BASIS}")
     if res.get("notes"):
         lines += ["", "안내:"] + [f"  - {x}" for x in res["notes"]]
     if res["warnings"]:

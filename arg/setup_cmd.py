@@ -32,6 +32,12 @@ METRICS = {
     "gpt-5.4-nano":     dict(acc=63.6, fmt=99.9,  cons=91, cost_1k=0.69, in_m=0.14, out_m=1.25),
     "gpt-5-nano":       dict(acc=21.2, fmt=98.8,  cons=84, cost_1k=0.18, in_m=0.04, out_m=0.40),
 }
+# '교차 판정 역할' 측정(reports/20_gpt-6-luna_교차판정_검증.md; arg/judges.py CROSS_ROLE_NOTES 와 같은 값). 고위험 615쌍, 정답 final2.
+CROSS_ROLE = {
+    "gpt-6-luna":       dict(catch=49.3, prec=44.2, dis=26.8, common=38.2),
+    "claude-haiku-5-5": dict(catch=36.5, prec=18.1, dis=48.6, common=64.0),
+    "solar-mini4":      dict(catch=33.8, prec=19.7, dis=41.3, common=69.4),
+}
 MIN_RECOMMEND_ACC = 50.0     # 이보다 낮은 모델은 추천하지 않는다(gpt-5-nano)
 
 # 제공사별 게이트웨이(LiteLLM) 설정 정보. 키 환경변수 이름은 제공사 표준 이름이다.
@@ -75,22 +81,34 @@ def recommend(providers, main=None, cross=None) -> dict:
     else:
         reasons.append(f"메인 {main}: 사용자 지정.")
 
-    # 교차: 메인과 다른 제공사 우선 → 같은 제공사 다른 모델(독립성 경고)
+    # 교차: 교차 판정 '역할'을 측정한 모델 우선(보고서 20: 지금은 gpt-6-luna 가 가장 낫다) → 그 밖에는 다른 제공사 → 같은 제공사 저렴한 모델
     if cross is None:
         others = [m for m in cands if m != main]
-        diff = [m for m in others if judges.provider_of(m) != judges.provider_of(main)]
-        if diff:
-            cross = sorted(diff, key=_rank_key, reverse=True)[0]
-            reasons.append(f"교차 {cross}: 메인({main})과 **다른 제공사**({judges.provider_of(cross)})라 서로의 오류를 놓칠 가능성이 낮다.")
-        elif others:
-            # 같은 제공사뿐: 저렴한 모델 우선(교차 판정은 고위험 케이스만 호출)
-            cross = sorted(others, key=lambda m: METRICS[m]["cost_1k"])[0]
-            reasons.append(f"교차 {cross}: 선택한 제공사가 하나뿐이라 같은 제공사의 저렴한 모델을 제안한다(호출 1,000회당 약 ${METRICS[cross]['cost_1k']}).")
-        elif main != judges.DEFAULT_MAIN or judges.DEFAULT_CROSS == main:
-            cross = "none"
-            warns.append("교차 판정에 쓸 다른 검증 모델이 선택한 제공사에 없어 교차 판정을 끄는 구성을 제안한다(--cross 로 지정 가능). 제공사를 하나 더 추가하면 독립 교차 판정이 가능하다.")
+        measured = [m for m in others if m in CROSS_ROLE]
+        if measured:
+            cross = sorted(measured, key=lambda m: CROSS_ROLE[m]["catch"], reverse=True)[0]
+            cm = CROSS_ROLE[cross]
+            reasons.append(f"교차 {cross}: 검증된 모델 우선 — 교차 판정 역할 측정(고위험 615쌍, 최종 정답 기준)에서 오판 포착률 {cm['catch']}%, "
+                           f"갈림 정밀도 {cm['prec']}%, 메인과 함께 틀리는 비율 {cm['common']}%. 현재 기본 교차 판정은 {judges.DEFAULT_CROSS}다.")
+            if cross != judges.DEFAULT_CROSS:
+                best = CROSS_ROLE[judges.DEFAULT_CROSS]
+                warns.append(f"{judges.DEFAULT_CROSS}(OpenAI)를 쓰지 않는 구성이라 교차 판정 성능이 낮다({cross}: 오판 포착률 {cm['catch']}% vs {best['catch']}%, "
+                             f"갈림 정밀도 {cm['prec']}% vs {best['prec']}%). OpenAI 를 추가하면 {judges.DEFAULT_CROSS} 를 추천한다.")
+            if judges.provider_of(cross) == judges.provider_of(main):
+                warns.append(f"교차({cross})가 메인({main})과 같은 제공사라 독립성이 약하다(메인과 함께 틀리는 비율 {cm['common']}%).")
         else:
-            cross = judges.DEFAULT_CROSS
+            diff = [m for m in others if judges.provider_of(m) != judges.provider_of(main)]
+            if diff:
+                cross = sorted(diff, key=_rank_key, reverse=True)[0]
+                reasons.append(f"교차 {cross}: 메인({main})과 다른 제공사({judges.provider_of(cross)})지만 교차 판정 역할은 측정하지 않았다(분류 정확도만 측정).")
+            elif others:
+                cross = sorted(others, key=lambda m: METRICS[m]["cost_1k"])[0]
+                reasons.append(f"교차 {cross}: 선택한 제공사가 하나뿐이라 같은 제공사의 저렴한 모델을 제안한다(호출 1,000회당 약 ${METRICS[cross]['cost_1k']}).")
+            elif main != judges.DEFAULT_MAIN or judges.DEFAULT_CROSS == main:
+                cross = "none"
+                warns.append("교차 판정에 쓸 다른 검증 모델이 선택한 제공사에 없어 교차 판정을 끄는 구성을 제안한다(--cross 로 지정 가능). 제공사를 하나 더 추가하면 독립 교차 판정이 가능하다.")
+            else:
+                cross = judges.DEFAULT_CROSS
     else:
         reasons.append(f"교차 {cross}: 사용자 지정.")
 

@@ -41,7 +41,9 @@ def test_metrics_match_validation_notes():
 def test_recommend_single_provider_same_provider_cheap_cross():
     r = setup_cmd.recommend(["upstage"])
     assert (r["main"], r["cross"]) == ("solar-pro4", "solar-mini4")
-    assert r["same_provider"] is True and r["notes"]          # 기본 구성: 독립성 안내
+    # 기본 구성(luna)이 아니라 같은 제공사 조합이므로 독립성·성능 경고를 함께 준다
+    assert r["same_provider"] is True and any("같은 제공사" in w for w in r["warnings"])
+    assert any("gpt-6-luna" in w and "49.3" in w for w in r["warnings"])
 
 
 def test_recommend_prefers_other_provider_for_cross():
@@ -266,3 +268,23 @@ def test_cli_run_defaults_follow_env(monkeypatch, capsys):
         cli.main(["run", "--help"])
     out = capsys.readouterr().out
     assert "기본 gpt-6-luna" in out
+
+
+def test_recommend_validated_model_first_luna_when_openai_selected():
+    # 검증된 모델 우선: openai 를 고르면 교차는 gpt-6-luna, haiku(분류 정확도가 더 높음)가 아니라 교차 역할 측정으로 고른다
+    r = setup_cmd.recommend(["upstage", "openai", "anthropic"])
+    assert (r["main"], r["cross"]) == ("solar-pro4", "gpt-6-luna")
+    assert any("검증된 모델 우선" in x and "gpt-6-luna" in x for x in r["reasons"])
+    assert not any("성능이 낮다" in w for w in r["warnings"])
+
+
+def test_recommend_without_openai_warns_lower_cross_performance():
+    r = setup_cmd.recommend(["upstage", "anthropic"])
+    assert r["cross"] == "claude-haiku-5-5"
+    assert any("gpt-6-luna" in w and "성능이 낮다" in w and "36.5" in w for w in r["warnings"])
+
+
+def test_cross_role_table_matches_judges_notes():
+    for m, d in setup_cmd.CROSS_ROLE.items():
+        note = judges.CROSS_ROLE_NOTES[m]
+        assert f"{d['catch']}%" in note and f"{d['prec']}%" in note and f"{d['common']}%" in note, m
