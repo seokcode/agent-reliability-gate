@@ -92,11 +92,11 @@ spec:
         - { port: 6443, protocol: TCP }
         - { port: 443, protocol: TCP }
     {{- end }}
-    # 선택 upstream(모델·Langfuse). 사설 대역은 제외한다.
+    # 선택 upstream(모델·Langfuse). 사설·메타데이터(169.254/16)·CGNAT 대역은 제외한다.
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
-            except: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+            except: {{ include "arg.publicEgressExcept" . }}
       ports:
         {{- range .Values.networkPolicy.externalEgressPorts }}
         - port: {{ . }}
@@ -347,7 +347,7 @@ spec:
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
-            except: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+            except: {{ include "arg.publicEgressExcept" . }}
       ports:
         {{- range .Values.networkPolicy.externalEgressPorts }}
         - port: {{ . }}

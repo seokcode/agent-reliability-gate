@@ -112,6 +112,22 @@ def test_eval_rbac_is_minimal_and_job_cannot_reach_db():
     assert {"Ingress", "Egress"} <= set(next(d for d in ds if d["metadata"]["name"] == "arg-default-deny")["spec"]["policyTypes"])
 
 
+# Cloud metadata (169.254.169.254) hands out instance credentials; CGNAT/loopback/"this network" are not public either.
+NON_PUBLIC_V4 = {"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"}
+
+
+@pytest.mark.parametrize("name,namespace", [("arg-api", "arg-app"), ("arg-eval-job", "arg-eval")])
+def test_public_egress_excludes_metadata_and_non_public_ranges(name, namespace):
+    ds = docs()
+    np = next(d for d in ds if d["kind"] == "NetworkPolicy" and d["metadata"].get("namespace", "arg-app") == namespace
+              and d["metadata"]["name"] == name)
+    public = [b["ipBlock"] for r in np["spec"]["egress"] for b in r.get("to", [])
+              if "ipBlock" in b and b["ipBlock"]["cidr"] == "0.0.0.0/0"]
+    assert public, "expected a public egress rule"
+    for block in public:
+        assert NON_PUBLIC_V4 <= set(block.get("except", [])), block
+
+
 def test_migration_runs_as_helm_hook_not_at_server_start():
     ds = docs()
     job = next(d for d in ds if d["kind"] == "Job" and d["metadata"]["name"] == "arg-migrate")

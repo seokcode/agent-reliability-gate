@@ -97,7 +97,7 @@ networkPolicy:
   ingressNamespace: ""            # ingress controller 네임스페이스(예: kube-system, ingress-nginx). 비우면 모든 네임스페이스에서 허용하지 않음
   monitoringNamespace: ""         # Prometheus 네임스페이스(/metrics scrape 허용). 비우면 scrape 불가
   kubeApiCidr: ""                 # API 가 Job 을 만들려면 kube-apiserver 로 나가야 한다. K3s 단일 노드의 private IP/32 를 넣는다(확인 필요)
-  externalEgressPorts: [443]
+  externalEgressPorts: [443]      # API·평가 Job 의 공인 인터넷 egress 포트. 사설·클라우드 메타데이터(169.254/16)·CGNAT(100.64/10, Tailscale 포함)·loopback 은 막는다(arg.publicEgressExcept). 게이트웨이가 그런 대역에 있으면 gateway.namespace(클러스터 안) 를 쓴다
   # 클러스터 안 모델 게이트웨이(예: 같은 클러스터에 배포한 LiteLLM). 평가 Job 은 기본적으로 공인 IP 의 443 으로만 나갈 수 있어
   # 사설 주소(Service)의 게이트웨이에는 연결할 수 없다. namespace 를 주면 그 네임스페이스(+podLabels)의 port 로만 연다. 비우면 규칙 없음(#72).
   gateway: { namespace: "", podLabels: {}, port: 4000 }
