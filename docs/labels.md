@@ -38,6 +38,17 @@
 - `other` 와 `unspecified_failure` 의 차이: 앞은 "원인(실패한 단계·이유)은 보이나 분류에 없다", 뒤는 "원인이 안 보인다". 같은 로그인 실패라도 사유 줄이 보이면 `missing_secret_or_config`/`permission_denied`, 사유가 전혀 없으면 `unspecified_failure` 또는 `other`.
 - 코드: `arg/datasets/labels.py` 의 `TAXONOMY`(설명 문자열)와 `BOUNDARIES`(이 표). 이 문자열은 **모델 프롬프트에 쓰이지 않는다**(아래 참고).
 
+### 추가 규칙 두 가지 (사용자 결정, 2026-11-15)
+
+| 상황 | 라벨 | 설명 |
+|---|---|---|
+| **에러가 여러 개** 있어 로그만으로 어느 것이 실패를 일으켰는지 정할 수 없음, 또는 **`exit code 1` 만** 발생 | `unspecified_failure` | 하나의 근본 원인을 지목할 수 없으면 원인 미지정으로 본다 |
+| **에러와 warning 이 함께** 있음 | **에러가 우선** | 경고(`##[warning]`, Deprecation 등)는 원인 후보에서 제외하고 에러 줄로 라벨한다. 에러가 하나도 없고 경고뿐이면 `other`(원인이 안 보이면 `unspecified_failure`) |
+
+- "에러가 여러 개"의 해석(구현 시 명시한 가정): **서로 다른 종류의 에러가 둘 이상이고 어느 것이 원인인지 로그로 정할 수 없을 때**다. 첫 오류의 후속 오류(연쇄)나 같은 원인의 반복은 하나로 보고, 그 원인으로 라벨한다(예: `npm error code ERESOLVE` 뒤에 따라오는 `exit code 1` 은 dependency_conflict). 이 가정이 사용자 의도와 다르면 알려 달라.
+- 위 "래퍼 앞에 원인 줄이 있으면 그 원인으로 라벨"과 충돌하지 않게 정리: 원인 줄이 **하나로 모이면** 그 원인, **여럿으로 갈라지면** unspecified_failure.
+- 이 두 규칙도 `BOUNDARIES` 문서·사람 감사 도구의 정의에만 반영했고 **모델 프롬프트와 결정적 1차 규칙(T1 엄격판)에는 적용하지 않았다**(프롬프트 변경은 기존 벤치마크와 비교 가능성을 깨므로 재측정 후 반영). 사람 감사 30건 중 이 규칙으로 달라질 수 있는 건은 별도로 다시 볼 필요가 있다.
+
 ### 이 문구가 모델 프롬프트에 영향을 주는가 — 주지 않는다 (확인 근거)
 - `arg/datasets/labels.py` 의 `TAXONOMY`·`BOUNDARIES` 는 `tests/` 외에는 어디서도 import 되지 않는다(`grep -rn "TAXONOMY" arg` 결과는 정의 한 줄뿐).
 - 분류 에이전트 프롬프트는 `data/ci/prompts/*.txt`(ci_terse, ci_full, ci_full2a/2b, ci_full3, ci_fix)이며 이번에 바꾸지 않았다. 검증 벤치(P1X3 등)의 13라벨 프롬프트는 이 저장소 밖(`cloud_bro_4/data/external/gha/bench/`)에 있고 건드리지 않았다.
