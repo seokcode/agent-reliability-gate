@@ -6,6 +6,8 @@ import { CasesTable, MetricsTable } from './App'
 import LoginScreen from './LoginScreen'
 import ApiKeysScreen from './ApiKeysScreen'
 import UsageScreen from './UsageScreen'
+import AuditScreen from './AuditScreen'
+import { NewComparisonForm, NewRunForm } from './RunForms'
 import Brand from './Brand'
 import { DECISIONS, RUN_STATUSES, decisionCounts, decisionTrend, passRate, runStatusCounts, topViolations } from './dashboard'
 import type { Comparison } from './types'
@@ -242,15 +244,17 @@ function Runs({ slug, role, onChange }: { slug: string; role: string; onChange: 
   return (
     <section aria-labelledby="runs-h">
       <h2 id="runs-h">평가 실행</h2>
+      {canRun && <NewRunForm slug={slug} onDone={() => { runs.reload(); onChange() }} />}
       <Err msg={runs.error || msg} />
       <Loading show={!runs.data && !runs.error} />
       <table className="cases">
-        <thead><tr><th>ref</th><th>모델 / 프롬프트</th><th>상태</th><th></th></tr></thead>
+        <thead><tr><th>ref</th><th>모델 / 프롬프트</th><th>실행 방식</th><th>상태</th><th></th></tr></thead>
         <tbody>
           {(runs.data ?? []).map((r) => (
             <tr key={r.id}>
               <td>{r.ref}</td>
-              <td>{r.model} / {r.prompt_id}</td>
+              <td>{r.model} / {r.prompt_id}{r.requested_by && <div className="muted">요청: {r.requested_by}</div>}</td>
+              <td>{r.executor === 'ci' ? 'CI 업로드' : r.executor === 'k8s' ? '클러스터 Job' : r.executor ?? '—'}</td>
               <td><span className={`pill tone-${r.status === 'succeeded' ? 'good' : r.status === 'running' || r.status === 'queued' ? 'warn' : 'bad'}`}>{r.status}</span>{r.error && <div className="muted">{r.error}</div>}</td>
               <td>
                 {canRun && (r.status === 'running' || r.status === 'queued') && <button onClick={() => act(() => api.cancelRun(slug, r.id))}>취소</button>}
@@ -258,7 +262,7 @@ function Runs({ slug, role, onChange }: { slug: string; role: string; onChange: 
               </td>
             </tr>
           ))}
-          {runs.data?.length === 0 && <tr><td colSpan={4} className="muted">실행 기록이 없습니다. 평가 실행은 <code>POST /v1/projects/&#123;slug&#125;/runs</code> 로 요청하고, 데이터셋이 먼저 등록되어 있어야 합니다.</td></tr>}
+          {runs.data?.length === 0 && <tr><td colSpan={5} className="muted">실행 기록이 없습니다. 위 '새 실행' 또는 <code>POST /v1/projects/&#123;slug&#125;/runs</code> 로 요청합니다(데이터셋이 먼저 등록되어 있어야 합니다).</td></tr>}
         </tbody>
       </table>
       <button onClick={runs.reload}>새로고침</button>
@@ -615,9 +619,10 @@ function Sparklines({ series, unit }: { series: PanelData['series']; unit: strin
   )
 }
 
-type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review' | 'observability' | 'usage' | 'keys'
+type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review' | 'observability' | 'usage' | 'keys' | 'audit'
 const NAV_ITEMS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토'], ['observability', '관측'], ['usage', '사용량'], ['keys', 'API 키']]
-const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', approvals: '승인', review: '사람 검토', observability: '관측', usage: '사용량', keys: 'API 키' }
+const AUDIT_ITEM: [Tab, string] = ['audit', '감사 기록']     // approver 이상만(API 도 approver 이상만 허용)
+const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', approvals: '승인', review: '사람 검토', observability: '관측', usage: '사용량', keys: 'API 키', audit: '감사 기록' }
 
 export default function ApiApp() {
   // 인증 상태: 토큰(CI용)이 있으면 즉시 'in', 없으면 세션 쿠키를 확인한다.
@@ -664,7 +669,7 @@ export default function ApiApp() {
         )}
         {slug && (
           <nav className="sidebar-nav" aria-label="화면 구역">
-            <SideNav items={NAV_ITEMS} value={tab} onChange={setTab} />
+            <SideNav items={role === 'approver' || role === 'admin' ? [...NAV_ITEMS, AUDIT_ITEM] : NAV_ITEMS} value={tab} onChange={setTab} />
           </nav>
         )}
         <div className="sidebar-foot">
@@ -696,6 +701,7 @@ export default function ApiApp() {
               {tab === 'comparisons' && (
                 <section aria-labelledby="cmp-h">
                   <h2 id="cmp-h">비교와 release 결정</h2>
+                  {role !== 'viewer' && <NewComparisonForm slug={slug} onDone={(id) => { setCmpId(id); cmps.reload() }} />}
                   <Err msg={cmps.error} />
                   <Loading show={!cmps.data && !cmps.error} />
                   {cmps.data?.length === 0 && <p className="muted">비교 기록이 없습니다. 같은 데이터셋으로 base·head 실행이 모두 <strong>성공</strong>한 뒤 <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 만듭니다(실행 상태는 '실행' 탭).</p>}
@@ -713,6 +719,7 @@ export default function ApiApp() {
               {tab === 'observability' && <Observability />}
               {tab === 'usage' && <UsageScreen slug={slug} />}
               {tab === 'keys' && <ApiKeysScreen />}
+              {tab === 'audit' && (role === 'approver' || role === 'admin') && <AuditScreen slug={slug} />}
             </section>
           )}
         </main>

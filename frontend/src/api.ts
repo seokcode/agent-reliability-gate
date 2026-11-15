@@ -9,7 +9,13 @@ export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancell
 export interface Project { id: string; slug: string; name: string; my_role?: string }
 export interface DatasetRow { id: string; name: string; version: string; digest: string; n_cases: number; approved: boolean; approved_by: string | null }
 export interface PolicyRow { id: string; name: string; version: string; thresholds_approved: boolean; thresholds_approved_by: string | null }
-export interface RunRow { id: string; ref: string; model: string; prompt_id: string; status: RunStatus; error: string | null; started_at: string | null; finished_at: string | null }
+export interface RunRow {
+  id: string; ref: string; model: string; prompt_id: string; status: RunStatus; error: string | null; started_at: string | null; finished_at: string | null
+  executor?: string; requested_by?: string; repeats?: number; judge?: string | null; dataset_id?: string | null
+}
+export interface RunCreate { dataset_id: string; ref: 'base' | 'head' | 'adhoc'; model: string; prompt_id: string; repeats: number; judge?: string | null; policy_id?: string | null; execute: boolean }
+export interface RunCreated extends RunRow { warnings: string[] }
+export interface AuditRow { id: string; at: string; actor: string; action: string; target_type: string; target_id: string | null; detail: Record<string, unknown> | null }
 export interface ComparisonRow { id: string; base_run_id: string; head_run_id: string; created_at: string; comparable: boolean | null }
 export interface DecisionRow {
   id: string; comparison_id: string; decision: Decision; effective_decision: Decision; reasons: unknown[]
@@ -124,6 +130,10 @@ export const api = {
   runs: (s: string) => call<RunRow[]>('GET', `${p(s)}/runs`),
   cancelRun: (s: string, id: string) => call<RunRow>('POST', `${p(s)}/runs/${id}/cancel`),
   retryRun: (s: string, id: string) => call<RunRow>('POST', `${p(s)}/runs/${id}/retry`),
+  createRun: (s: string, body: RunCreate) => call<RunCreated>('POST', `${p(s)}/runs`, body),
+  createComparison: (s: string, baseRunId: string, headRunId: string) =>
+    call<ComparisonRow>('POST', `${p(s)}/comparisons`, { base_run_id: baseRunId, head_run_id: headRunId }),
+  audit: (s: string, limit = 100, offset = 0) => call<AuditRow[]>('GET', `${p(s)}/audit?limit=${limit}&offset=${offset}`),
   comparisons: (s: string) => call<ComparisonRow[]>('GET', `${p(s)}/comparisons`),
   comparison: (s: string, id: string) => call<{ id: string; result: Comparison }>('GET', `${p(s)}/comparisons/${id}`),
   decisions: (s: string, cid: string) => call<DecisionRow[]>('GET', `${p(s)}/comparisons/${cid}/decisions`),
