@@ -13,6 +13,15 @@ import { DECISIONS, RUN_STATUSES, decisionCounts, decisionTrend, passRate, runSt
 import type { Comparison } from './types'
 import './index.css'
 
+const sideLabel = (s?: { model: string | null; prompt_id: string | null }) => (s?.model ? `${s.model}/${s.prompt_id}` : '?')
+/** 비교 목록 라벨: 무엇을 무엇과 비교했는지(모델/프롬프트), 데이터셋, 시각. 예전 응답(base/head 없음)은 시각·id 로 */
+export function cmpLabel(c: ComparisonRow): string {
+  const when = new Date(c.created_at).toLocaleString('ko-KR')
+  if (!c.base || !c.head) return `${when} · ${c.id.slice(0, 8)}`
+  const ds = c.base.dataset === c.head.dataset ? c.base.dataset : `${c.base.dataset} ≠ ${c.head.dataset}`
+  return `${sideLabel(c.base)} → ${sideLabel(c.head)} · ${ds}${c.comparable === false ? ' · 비교 불가' : ''} · ${when}`
+}
+
 export const DECISION_LABEL: Record<Decision, string> = { pass: '통과', warn: '경고', fail: '실패', not_ready: '판정 불가(승인 필요)' }
 const TONE: Record<Decision, string> = { pass: 'good', warn: 'warn', fail: 'bad', not_ready: 'warn' }
 
@@ -260,7 +269,7 @@ function Runs({ slug, role, onChange }: { slug: string; role: string; onChange: 
           {(runs.data ?? []).map((r) => (
             <tr key={r.id}>
               <td>{r.ref}</td>
-              <td>{r.model} / {r.prompt_id}{r.requested_by && <div className="muted">요청: {r.requested_by}</div>}</td>
+              <td>{r.model} / {r.prompt_id}<div className="muted">{[r.requested_by && `요청: ${r.requested_by}`, (r.finished_at || r.started_at) && new Date((r.finished_at || r.started_at)!).toLocaleString('ko-KR')].filter(Boolean).join(' · ')}</div></td>
               <td>{r.external ? 'CI 업로드' : r.executor === 'k8s' ? '클러스터 Job' : r.executor ?? '—'}</td>
               <td><span className={`pill tone-${r.status === 'succeeded' ? 'good' : r.status === 'running' || r.status === 'queued' ? 'warn' : 'bad'}`}>{r.status}</span>{r.error && <div className="muted">{r.error}</div>}</td>
               <td>
@@ -716,7 +725,7 @@ export default function ApiApp() {
                   {cmps.data?.length === 0 && <p className="muted">비교 기록이 없습니다. 같은 데이터셋으로 base·head 실행이 모두 <strong>성공</strong>한 뒤 <code>POST /v1/projects/&#123;slug&#125;/comparisons</code> 로 만듭니다(실행 상태는 '실행' 탭).</p>}
                   {(cmps.data?.length ?? 0) > 0 && (
                     <label>비교 선택 <select aria-label="비교 선택" value={selected?.id} onChange={(e) => setCmpId(e.target.value)}>
-                      {cmps.data!.map((c) => <option key={c.id} value={c.id}>{new Date(c.created_at).toLocaleString('ko-KR')} · {c.id.slice(0, 8)}</option>)}
+                      {cmps.data!.map((c) => <option key={c.id} value={c.id}>{cmpLabel(c)}</option>)}
                     </select></label>
                   )}
                   {selected && <ComparisonView key={selected.id} slug={slug} row={selected} role={role} />}

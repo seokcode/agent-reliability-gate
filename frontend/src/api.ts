@@ -16,7 +16,8 @@ export interface RunRow {
 export interface RunCreate { dataset_id: string; ref: 'base' | 'head' | 'adhoc'; model: string; prompt_id: string; repeats: number; judge?: string | null; policy_id?: string | null; execute: boolean }
 export interface RunCreated extends RunRow { warnings: string[] }
 export interface AuditRow { id: string; at: string; actor: string; action: string; target_type: string; target_id: string | null; detail: Record<string, unknown> | null }
-export interface ComparisonRow { id: string; base_run_id: string; head_run_id: string; created_at: string; comparable: boolean | null }
+export interface RunSide { model: string | null; prompt_id: string | null; dataset: string | null; ref: string | null }
+export interface ComparisonRow { id: string; base_run_id: string; head_run_id: string; created_at: string; comparable: boolean | null; base?: RunSide; head?: RunSide }
 export interface DecisionRow {
   id: string; comparison_id: string; decision: Decision; effective_decision: Decision; reasons: unknown[]
   overridden_by: string | null; override_reason: string | null; created_at: string

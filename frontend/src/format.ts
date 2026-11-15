@@ -11,6 +11,7 @@ export const METRIC_LABEL: Record<string, string> = {
   format_compliance: '형식 준수 (첫 줄에 답)',
   latency: 'Latency (호출 지연)',
   latency_trace: 'Latency (trace 전체)',
+  tokens: 'Tokens (호출당 토큰)',
   cost: 'Cost (호출당 비용)',
 }
 
@@ -22,6 +23,7 @@ export function fmtValue(name: string, v: number | null): string {
   if (QUALITY.has(name)) return `${(v * 100).toFixed(1)}%`
   if (name === 'latency' || name === 'latency_trace') return `${v.toFixed(0)} ms`
   if (name === 'cost') return `$${v.toExponential(2)}`
+  if (name === 'tokens') return Math.round(v).toLocaleString('en-US')
   return String(v)
 }
 
@@ -36,7 +38,7 @@ export function verdict(r: DeltaRow): Verdict {
   const change = r.change_kind === 'pp' ? `${sign(r.change)}${r.change.toFixed(1)}%p` : `${sign(r.change)}${r.change.toFixed(1)}%`
   if (r.within_noise === null) return { change, note: '편차 미상', tone: 'neutral' }
   if (r.within_noise) return { change, note: '흔들림 범위 안', tone: 'neutral' }
-  const lowerIsBetter = r.name === 'latency' || r.name === 'latency_trace' || r.name === 'cost'
+  const lowerIsBetter = r.name === 'latency' || r.name === 'latency_trace' || r.name === 'cost' || r.name === 'tokens'
   const better = lowerIsBetter ? r.change < 0 : r.change > 0
   return { change, note: better ? '개선' : '악화', tone: better ? 'good' : 'bad' }
 }
