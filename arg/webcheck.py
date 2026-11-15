@@ -30,8 +30,8 @@ class WebCheckError(Exception):
     pass
 
 
-def _check_host(host: str, allow_private: bool) -> str:
-    """이름을 한 번 해석해 모든 주소를 검사하고, 접속할 주소(첫 번째)를 돌려준다. 접속은 이 주소로만 한다(#182, DNS rebinding)."""
+def _check_host(host: str, allow_private: bool) -> list[str]:
+    """이름을 한 번 해석해 모든 주소를 검사하고, 접속할 주소 목록(해석 순서)을 돌려준다. 접속은 이 주소들로만 한다(#182, DNS rebinding)."""
     try:
         ips = netpin.resolve(host)
     except OSError as e:
@@ -41,7 +41,7 @@ def _check_host(host: str, allow_private: bool) -> str:
     for ip in ips:
         if not allow_private and netpin.is_blocked(ip):
             raise WebCheckError(f"사설·루프백 주소는 기본으로 막는다: {host} -> {ip} (로컬 시험은 --allow-private)")
-    return str(ips[0])
+    return [str(ip) for ip in ips]
 
 
 def _once(u, path: str, allow_private: bool, timeout: float, verify_tls: bool, extra_headers: dict | None = None):

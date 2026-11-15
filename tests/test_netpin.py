@@ -64,7 +64,8 @@ def test_webcheck_blocks_when_the_name_points_to_private_space(monkeypatch):
         wc.fetch("http://rebind.example.test/", probe=False)
 
 
-@pytest.mark.parametrize("ip", ["100.64.1.1", "169.254.169.254", "::ffff:10.0.0.1", "0.0.0.0", "fc00::1"])
+@pytest.mark.parametrize("ip", ["100.64.1.1", "169.254.169.254", "::ffff:10.0.0.1", "0.0.0.0", "fc00::1",
+                                "64:ff9b::a00:1", "::7f00:1", "2002:7f00:1::", "198.18.0.1", "192.0.0.8", "255.255.255.255", "::"])
 def test_non_public_addresses_are_blocked(ip):
     assert netpin.is_blocked(ipaddress.ip_address(ip))
 
@@ -77,8 +78,32 @@ def test_public_addresses_are_allowed(ip):
 def test_webprobe_pins_the_address_checked_during_authorization(monkeypatch, local_server):
     calls = _rebinding_dns(monkeypatch, ["127.0.0.1", "93.184.216.34"])   # private at authorization, public afterwards
     auth = wp.authorize(f"http://rebind.example.test:{local_server}/", i_own_this_target=True)
-    assert auth["public"] is False and auth["ip"] == "127.0.0.1"
-    p = wp._Prober(f"http://rebind.example.test:{local_server}/", max_requests=2, interval=0, timeout=3, pin_ip=auth["ip"])
+    assert auth["public"] is False and auth["ips"] == ["127.0.0.1"]
+    p = wp._Prober(f"http://rebind.example.test:{local_server}/", max_requests=2, interval=0, timeout=3, pin_ips=auth["ips"])
     status, _h, _b = p.req("GET", "/")
     assert status == 200
     assert calls == ["127.0.0.1"]                                  # the probe never re-resolved to the public address
+
+
+def test_falls_back_to_the_next_validated_address_only(monkeypatch, local_server):
+    # Two validated addresses: the first refuses connections, the second is the server. No re-resolution.
+    real = socket.getaddrinfo
+    calls = []
+
+    def fake(host, port, *a, **k):
+        try:
+            ipaddress.ip_address(host)
+            return real(host, port, *a, **k)
+        except ValueError:
+            calls.append(host)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.2", 0)),
+                    (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+    monkeypatch.setattr(socket, "getaddrinfo", fake)
+    res = wc.fetch(f"http://multi.example.test:{local_server}/", allow_private=True, probe=False, timeout=3)
+    assert res["status"] == 200 and calls == ["multi.example.test"]
+
+
+def test_webprobe_authorization_classes_are_unchanged():
+    # Only private/loopback/link-local may be authorised by --i-own-this-target alone; CGNAT stays "public".
+    assert wp._is_private(ipaddress.ip_address("10.0.0.1")) and wp._is_private(ipaddress.ip_address("::ffff:127.0.0.1"))
+    assert not wp._is_private(ipaddress.ip_address("100.64.1.1"))
