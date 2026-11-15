@@ -6,11 +6,13 @@ from arg import adapter, cli, judges, router
 
 def test_defaults():
     assert judges.DEFAULT_MAIN == "solar-pro4"
-    assert judges.DEFAULT_CROSS == "gpt-6-luna"
+    assert judges.DEFAULT_CROSS == "solar-mini4"
     assert set(judges.DEFAULT_CROSS_LABELS) == {"permission_denied", "missing_secret_or_config"}
     assert set(judges.DEFAULT_CROSS_LABELS) == set(router.HIGH_RISK)
     r = judges.resolve()
-    assert (r["main"], r["cross"]) == ("solar-pro4", "gpt-6-luna") and r["warnings"] == []
+    assert (r["main"], r["cross"]) == ("solar-pro4", "solar-mini4") and r["warnings"] == []
+    # 기본 구성은 같은 제공사지만 경고가 아니라 한 번만 안내(notes)하고 same_provider 로 기록한다
+    assert r["same_provider"] is True and len(r["notes"]) == 1 and "독립성" in r["notes"][0]
 
 
 def test_provider_of():
@@ -23,7 +25,9 @@ def test_provider_of():
 
 def test_warnings_are_warn_only():
     assert any("같다" in w for w in judges.warnings("solar-pro4", "solar-pro4"))
-    assert any("같은 제공사" in w for w in judges.warnings("solar-pro4", "solar-mini4"))
+    assert judges.warnings("solar-pro4", "solar-mini4") == []          # 기본 구성: 경고 아님(안내만)
+    assert any("같은 제공사" in w for w in judges.warnings("solar-pro4", "solar-pro3"))  # 기본 구성이 아닌 같은 제공사 조합은 경고
+    assert judges.warnings("solar-pro4", "gpt-6-luna") == [] and judges.notes("solar-pro4", "gpt-6-luna") == []  # 다른 제공사: 경고·안내 없음
     assert any("검증 이력 없음" in w for w in judges.warnings("solar-pro4", "my-local-llm"))
     assert judges.warnings("solar-pro4", "none") == []
     assert judges.warnings("none", "gpt-6-luna")  # 메인 꺼짐 경고, 예외 없음
@@ -40,7 +44,10 @@ def test_cli_parser_defaults(capsys):
     import argparse
     assert cli.main(["judges"]) == 0
     out = capsys.readouterr().out
-    assert "solar-pro4" in out and "gpt-6-luna" in out
+    assert "solar-pro4" in out and "solar-mini4" in out and "독립성" in out and "역할로는 아직 검증 전" in out
+    assert cli.main(["judges", "--cross", "gpt-6-luna"]) == 0   # 사용자가 다른 제공사 모델을 고를 수 있다
+    out2 = capsys.readouterr().out
+    assert "gpt-6-luna" in out2 and "독립성은 약하다" not in out2
     assert cli.main(["judges", "--main", "my-model", "--cross", "none"]) == 0
     assert "검증 이력 없음" in capsys.readouterr().out
 
@@ -73,3 +80,16 @@ def test_adapter_cross_fields_and_pending():
     assert doc["cases"][0]["human_review"]["status"] == "pending"
     doc2 = adapter.convert(_raw(False), "base", "r1")
     assert "human_review" not in doc2["cases"][0]
+
+
+def test_runner_config_same_provider_flows_to_result():
+    cfg = {"cross_judge_model": "solar-mini4", "cross_labels": ["permission_denied"], "cross_status": "ok", "cross_same_provider": True}
+    f = adapter._cross_fields(cfg, [], {"calls": 0})
+    assert f["judge_cross_same_provider"] is True and f["judge_cross_model"] == "solar-mini4"
+    assert "judge_cross_same_provider" not in adapter._cross_fields({**cfg, "cross_same_provider": None} if False else {k: v for k, v in cfg.items() if k != "cross_same_provider"}, [], {})
+
+
+def test_cross_failure_is_skipped_status_unavailable():
+    # 교차 모델 호출 실패는 전체 실행을 깨지 않고 cross_status=unavailable 로 남는다(runner 의 건너뛰기 경로를 어댑터 쪽에서 확인)
+    cfg = {"cross_judge_model": "solar-mini4", "cross_labels": [], "cross_status": "unavailable"}
+    assert adapter._cross_fields(cfg, [{"cross_disagree": True}, {}], {})["cross_status"] == "unavailable"

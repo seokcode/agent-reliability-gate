@@ -52,7 +52,8 @@ def _cross_fields(cfg, calls, cu):
             "judge_cross_calls": cu.get("calls", 0),
             "judge_cross_cost_usd": round(cu["cost"], 8) if cu.get("cost_known") and "cost" in cu else None,
             "cross_disagreements": sum(1 for c in calls if c.get("cross_disagree")),
-            "cross_status": cfg.get("cross_status", "unknown")}
+            "cross_status": cfg.get("cross_status", "unknown"),
+            **({"judge_cross_same_provider": bool(cfg["cross_same_provider"])} if "cross_same_provider" in cfg else {})}
 
 
 def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):

@@ -200,7 +200,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                        "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,
                        "agent_price_registered": priced, "runner": "deepeval", "run_id": run_id, "ref": ref,
                        **({"tags": tags} if tags else {}),
-                       **({"cross_judge_model": cross_judge, "cross_labels": list(cross_labels_t), "cross_status": cross_status} if cross_on else {}),
+                       **({"cross_judge_model": cross_judge, "cross_labels": list(cross_labels_t), "cross_status": cross_status,
+                                    "cross_same_provider": judges.same_provider(judge, cross_judge)} if cross_on else {}),
                        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
             "calls": calls, "judge_usage": judge_llm.usage,
             **({"judge_cross_usage": cross_usage} if cross_usage else {})}
