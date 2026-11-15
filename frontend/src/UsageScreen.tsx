@@ -53,7 +53,7 @@ export default function UsageScreen({ slug }: { slug: string }) {
                   <td>{num(g.runs)}</td>
                   <td>{num(g.calls)}</td>
                   <td>{g.tokens === null ? <span className="muted">모름</span> : num(g.tokens)}
-                    {g.agent_tokens != null && g.judge_tokens != null && <div className="muted">에이전트 {num(g.agent_tokens)} · 판정 {num(g.judge_tokens)}</div>}</td>
+                    {g.agent_tokens != null && <div className="muted">에이전트 {num(g.agent_tokens)} · 판정 {g.judge_tokens != null ? num(g.judge_tokens) : '모름'}</div>}</td>
                   <td>{costCell(g)}</td>
                 </tr>
               ))}

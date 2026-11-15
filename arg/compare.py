@@ -294,8 +294,9 @@ def markdown(b, h, cmp, diff=None, trace_links=True, max_cases=10, decision=None
                          f"| {'▼ 악화' if d['direction'] == 'worse' else '▲ 개선'} | {lk(d['trace_base'], 'base')} {lk(d['trace_head'], 'head')} |")
             if len(changed) > max_cases:
                 L.append(f"\n_… 외 {len(changed) - max_cases}건은 화면에서 확인_")
-    judge_b, judge_h = b["run"]["evaluator"].get("judge_cost_usd"), h["run"]["evaluator"].get("judge_cost_usd")
-    L += ["", f"_판정 모델 비용(별도): base ${judge_b if judge_b is not None else '—'}, head ${judge_h if judge_h is not None else '—'}._",
+    from . import judge_usage as ju
+    judge_b, judge_h = ju.judge_cost(b["run"]["evaluator"]), ju.judge_cost(h["run"]["evaluator"])
+    L += ["", f"_판정 모델 비용(별도, 메인+교차): base ${judge_b if judge_b is not None else '—'}, head ${judge_h if judge_h is not None else '—'}._",
           "_v0.1은 report-only입니다. 차단하지 않고 결과만 보여 줍니다. 허용 오차 = 반복 편차 2배 또는 케이스 1건 분량 중 큰 값._"]
     return "\n".join(L)
 

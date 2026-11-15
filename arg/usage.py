@@ -80,18 +80,12 @@ def _run_record(d, f) -> dict:
         n_calls = (r["dataset"].get("n_cases") or 0) * (r.get("repeats") or 1)
     pt, ct = u.get("total_prompt_tokens"), u.get("total_completion_tokens")
     agent_tokens = u.get("total_tokens")
-    # 판정 사용량 = 메인 판정 + 교차 판정. 교차 판정을 했는데 토큰·비용을 모르면 합계도 모른다(0 으로 보지 않는다)
-    judge_tokens, judge_cost = ev.get("judge_tokens"), (ev.get("judge_cost_usd") if ev.get("judge_calls") else 0.0)
-    if ev.get("judge_cross_calls"):
-        ct_ = ev.get("judge_cross_tokens")
-        judge_tokens = None if (judge_tokens is None or ct_ is None) else judge_tokens + ct_
-        cc = ev.get("judge_cross_cost_usd")
-        judge_cost = None if (judge_cost is None or cc is None) else judge_cost + cc
+    from . import judge_usage as ju    # 판정 사용량 = 메인 + 교차(정책 예산·비교 보고서와 같은 정의)
     return {"file": str(f), "run_id": r["run_id"], "ref": r["ref"], "created_at": _parse_ts(r.get("created_at")),
             "team": tags.get("team") or "(없음)", "agent": tags.get("agent") or "(없음)", "model": r["agent"]["model"],
             "calls": n_calls, "prompt_tokens": pt, "completion_tokens": ct, "agent_tokens": agent_tokens,
-            "judge_tokens": judge_tokens, "agent_cost": u.get("total_cost"),
-            "judge_cost": judge_cost, "judge_calls": (ev.get("judge_calls") or 0) + (ev.get("judge_cross_calls") or 0)}
+            "judge_tokens": ju.judge_tokens(ev), "agent_cost": u.get("total_cost"),
+            "judge_cost": ju.judge_cost(ev), "judge_calls": ju.judge_calls(ev)}
 
 
 # ----------------------------------------------------------------------------- 집계
@@ -113,7 +107,7 @@ def aggregate(runs, group_by=("team", "agent"), since=None, until=None) -> list[
         if not _in_window(r, since, until):
             continue
         key = tuple(r[g] for g in group_by)
-        a = rows.setdefault(key, {"key": dict(zip(group_by, key)), "runs": 0, "calls": 0, "tokens": 0, "tokens_known": True,
+        a = rows.setdefault(key, {"key": dict(zip(group_by, key)), "runs": 0, "calls": 0, "tokens_known": True,
                                   "agent_tokens": 0, "judge_tokens": 0, "judge_known": True,
                                   "cost": 0.0, "known_part": False, "cost_runs_known": 0, "cost_runs_unknown": 0})
         a["runs"] += 1
@@ -233,7 +227,7 @@ def check_budgets(runs, budgets, now) -> list[dict]:
         s, e = period_window(b["period"], now)
         sel = [r for r in runs if _in_window(r, s, e)
                and all(b.get(k) in (None, r[k]) for k in ("team", "agent", "model"))]
-        tok_known = all(r["agent_tokens"] is not None for r in sel)
+        tok_known = all(r["agent_tokens"] is not None and r["judge_tokens"] is not None for r in sel)
         tokens = sum((r["agent_tokens"] or 0) + (r["judge_tokens"] or 0) for r in sel)
         cost_unknown = [r for r in sel if r["agent_cost"] is None or r["judge_cost"] is None]
         cost = sum((r["agent_cost"] or 0.0) + (r["judge_cost"] or 0.0) for r in sel if r not in cost_unknown)

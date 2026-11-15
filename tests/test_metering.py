@@ -367,3 +367,18 @@ def test_cross_judge_cost_unknown_makes_the_run_cost_unknown(tmp_path):
     write(tmp_path, "x.json", d)
     rec = us.load([tmp_path])[0][0]
     assert rec["judge_cost"] is None
+
+
+def test_budget_with_unknown_judge_tokens_is_unknown_not_ok(tmp_path):
+    d = _with_cross({"calls": 1, "cost": 0.0, "cost_known": True})        # cross judge ran, tokens unknown
+    write(tmp_path, "x.json", d)
+    runs = us.load([tmp_path])[0]
+    res = us.check_budgets(runs, [{"name": "b", "period": "month", "max_tokens": 10 ** 9}], us._parse_ts("2026-11-03T05:00:00Z"))
+    assert res[0]["status"] == "unknown"
+
+
+def test_policy_run_budget_counts_the_cross_judge():
+    from arg import judge_usage as ju
+    ev = {"judge_calls": 2, "judge_tokens": 40, "judge_cost_usd": 0.01, "judge_cross_calls": 1, "judge_cross_tokens": 10, "judge_cross_cost_usd": None}
+    assert ju.judge_tokens(ev) == 50 and ju.judge_cost(ev) is None
+    assert ju.judge_tokens({"judge_calls": 0, "judge_tokens": None, "judge_cross_calls": 1, "judge_cross_tokens": 5}) == 5
