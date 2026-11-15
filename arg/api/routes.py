@@ -86,7 +86,7 @@ def policy_out(p: Policy) -> dict:
 
 def run_out(r: EvaluationRun, with_result: bool = False) -> dict:
     out = {"id": str(r.id), "ref": r.ref.value, "model": r.model, "prompt_id": r.prompt_id, "repeats": r.repeats, "judge": r.judge,
-           "status": r.status.value, "executor": r.executor.value, "job_name": r.job_name, "dataset_id": str(r.dataset_id) if r.dataset_id else None,
+           "status": r.status.value, "executor": r.executor.value, "external": r.external, "job_name": r.job_name, "dataset_id": str(r.dataset_id) if r.dataset_id else None,
            "requested_by": r.requested_by, "started_at": _iso(r.started_at), "finished_at": _iso(r.finished_at),
            "artifact_uri": r.artifact_uri, "error": r.error,
            "summary": (r.result_summary or {}).get("summary") if r.result_summary else None}
@@ -413,7 +413,7 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
     run = EvaluationRun(project_id=ctx.project.id, dataset_id=ds.id, policy_id=policy_id, ref=RunRef(ref), model=model,
                         prompt_id=prompt_id, repeats=repeats, judge=judge, status=RunStatus.queued,
                         executor=(Executor(ex.name) if ex.name in {e.value for e in Executor} else Executor.ci) if execute else Executor.ci,
-                        requested_by=ctx.principal.subject)
+                        external=not execute, requested_by=ctx.principal.subject)
     ctx.db.add(run)
     ctx.db.flush()
     if not execute:
@@ -455,7 +455,7 @@ def retry_run(run_id: str, request: Request, ctx: Ctx = Depends(project_access(R
     if ds is None:
         raise HTTPException(409, "원래 데이터셋을 찾을 수 없어 재시도할 수 없다")
     run, warnings = _start_run(ctx, request, ds, old.policy_id, old.ref.value, old.model, old.prompt_id, old.repeats, old.judge,
-                               "run.retry", {"retry_of": str(old.id)}, execute=not (old.executor == Executor.ci and not old.job_name))
+                               "run.retry", {"retry_of": str(old.id)}, execute=not old.external)
     ctx.db.commit()
     return {**run_out(run), "warnings": warnings, "retry_of": str(old.id)}
 
@@ -484,6 +484,9 @@ def upload_result(run_id: str, body: RunResultIn, request: Request, ctx: Ctx = D
     run = _get(ctx.db, EvaluationRun, _uuid(run_id, "run_id"), ctx.project, "실행")
     if run.status in {RunStatus.cancelled, RunStatus.succeeded, RunStatus.timed_out}:
         raise HTTPException(409, f"이미 {run.status.value} 상태라 결과를 받을 수 없다")
+    # 외부(CI) 실행은 클러스터가 돌린 것이 아니다: 예약한 주체(또는 approver 이상)만 결과를 올린다
+    if run.external and ctx.principal.subject != run.requested_by and not has_role(ctx.role, Role.approver):
+        raise HTTPException(403, "외부 실행 결과는 예약한 주체 또는 approver 이상만 올릴 수 있다")
     if body.status == "failed":
         run.status, run.error, run.finished_at = RunStatus.failed, (body.error or "평가 실행 실패")[:2000], _now()
         audit.record(ctx.db, ctx.principal.subject, "run.result_failed", "run", run.id, ctx.project.id, {"error": (body.error or "")[:200]})
@@ -517,10 +520,18 @@ def create_comparison(body: ComparisonIn, ctx: Ctx = Depends(project_access(Role
         if r.status != RunStatus.succeeded or not r.result_summary:
             raise HTTPException(409, f"{name} 실행이 성공 상태가 아니다({r.status.value})")
     result = cp.compare(base.result_summary, head.result_summary)
+    # 출처: 외부(CI) 업로드 결과가 섞였는지 비교 결과·감사에 남긴다(클러스터가 돌린 것과 구분)
+    ext = [name for r, name in ((base, "base"), (head, "head")) if r.external]
+    result["provenance"] = {"base_executor": base.executor.value, "head_executor": head.executor.value,
+                            "base_external": base.external, "head_external": head.external}
+    if ext:
+        result.setdefault("comparison", {}).setdefault("advisory", []).append(
+            f"{'·'.join(ext)} 결과는 외부(CI)에서 올린 것이다(클러스터에서 재현하지 않음) — 출처: " + ", ".join(f"{n}={r.requested_by}" for r, n in ((base, "base"), (head, "head")) if r.external))
     c = Comparison(project_id=ctx.project.id, base_run_id=base.id, head_run_id=head.id, result=result)
     ctx.db.add(c)
     ctx.db.flush()
-    audit.record(ctx.db, ctx.principal.subject, "comparison.create", "comparison", c.id, ctx.project.id, {"base": str(base.id), "head": str(head.id)})
+    audit.record(ctx.db, ctx.principal.subject, "comparison.create", "comparison", c.id, ctx.project.id,
+                 {"base": str(base.id), "head": str(head.id), **({"external": ext} if ext else {})})
     ctx.db.commit()
     return {"id": str(c.id), "base_run_id": str(base.id), "head_run_id": str(head.id), "result": result}
 

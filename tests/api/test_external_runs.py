@@ -15,7 +15,7 @@ def reserve(api, ds, token="alice", **extra):
 def test_external_run_does_not_call_the_executor_and_accepts_the_upload(api, project, executor):
     ds = make_dataset(api)
     run = reserve(api, ds)
-    assert executor.submitted == [] and run["status"] == "running" and run["executor"] == "ci" and not run.get("job_name")
+    assert executor.submitted == [] and run["status"] == "running" and run["executor"] == "ci" and run["external"] is True and not run.get("job_name")
     doc = load("head.json")
     r = api.post(f"/v1/projects/p1/runs/{run['id']}/result", json={"status": "succeeded", "result": doc}, headers=hdr("alice"))
     assert r.status_code == 200 and r.json()["status"] == "succeeded"
@@ -52,3 +52,35 @@ def test_default_still_executes(api, project, executor):
     ds = make_dataset(api)
     r = api.post("/v1/projects/p1/runs", json={"dataset_id": ds["id"], "model": "m", "prompt_id": "p"}, headers=hdr("alice"))
     assert r.status_code == 202 and len(executor.submitted) == 1
+
+
+def test_only_the_reserver_or_an_approver_can_upload_an_external_result(api, project):
+    ds = make_dataset(api)
+    assert api.post("/v1/projects/p1/members", json={"subject": "dave", "role": "evaluator"}, headers=hdr("admin")).status_code == 201
+    run = reserve(api, ds)                                       # reserved by alice
+    body = {"status": "succeeded", "result": load("head.json")}
+    r = api.post(f"/v1/projects/p1/runs/{run['id']}/result", json=body, headers=hdr("dave"))     # another evaluator
+    assert r.status_code == 403 and "예약한 주체" in r.text
+    assert api.post(f"/v1/projects/p1/runs/{run['id']}/result", json=body, headers=hdr("carol")).status_code == 200
+
+
+def test_comparison_records_that_results_came_from_ci(api, project):
+    ds = make_dataset(api)
+    b, h = reserve(api, ds), reserve(api, ds)
+    for rid, fx in ((b["id"], "base.json"), (h["id"], "head.json")):
+        assert api.post(f"/v1/projects/p1/runs/{rid}/result", json={"status": "succeeded", "result": load(fx)}, headers=hdr("alice")).status_code == 200
+    r = api.post("/v1/projects/p1/comparisons", json={"base_run_id": b["id"], "head_run_id": h["id"]}, headers=hdr("alice"))
+    assert r.status_code == 201, r.text
+    res = r.json()["result"]
+    assert res["provenance"]["base_external"] is True and res["provenance"]["head_external"] is True
+    assert any("외부(CI)" in a for a in res["comparison"]["advisory"])
+
+
+def test_executor_failure_is_not_mistaken_for_an_external_run(api, project, executor):
+    ds = make_dataset(api)
+    executor.fail = True                                         # submit raises: no job_name, but this is not an external run
+    r = api.post("/v1/projects/p1/runs", json={"dataset_id": ds["id"], "model": "m", "prompt_id": "p"}, headers=hdr("alice")).json()
+    assert r["status"] == "failed" and r["external"] is False
+    executor.fail = False
+    retry = api.post(f"/v1/projects/p1/runs/{r['id']}/retry", headers=hdr("alice")).json()
+    assert retry["external"] is False and len(executor.submitted) == 1
