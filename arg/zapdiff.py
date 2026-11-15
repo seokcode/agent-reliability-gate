@@ -63,10 +63,12 @@ def load_report(src: Any) -> dict:
         d = src
     if not isinstance(d, dict) or d.get("@programName") != "ZAP" or not isinstance(d.get("site"), list):
         raise ZapError("ZAP traditional-json 보고서가 아니다(@programName=ZAP, site[] 필요)")
-    findings, sites = [], []
+    findings, sites, all_sites = [], [], []
     for s in d["site"]:
         site = str(s.get("@name") or "")
-        sites.append(site)
+        all_sites.append(site)
+        if s.get("alerts"):
+            sites.append(site)       # 지적이 없는 site(예: ajax spider 가 시험 삼아 열어 본 https 쪽)는 '점검 대상'으로 세지 않는다
         for a in s.get("alerts") or []:
             try:
                 risk, conf = int(a.get("riskcode", 0)), int(a.get("confidence", 0))
@@ -80,15 +82,15 @@ def load_report(src: Any) -> dict:
                 findings.append({"id": ident, "plugin": str(a.get("pluginid") or ""), "name": str(a.get("name") or a.get("alert") or ident),
                                  "risk": risk, "severity": _sev(risk), "confidence": conf, "cwe": cwe, "site": site,
                                  "uri": normalize_uri(i.get("uri") or site), "method": str(i.get("method") or ""), "param": str(i.get("param") or "")})
-    endpoints = None
-    for ins in d.get("insights") or []:
-        if ins.get("key") == "insight.endpoint.total":
+    endpoints, keep_sites = None, set(sites or all_sites)
+    for ins in d.get("insights") or []:        # site 마다 하나씩 있다. 점검 대상 site 것만 더한다(빈 https site 의 1 을 섞지 않는다)
+        if ins.get("key") == "insight.endpoint.total" and (not ins.get("site") or ins.get("site") in keep_sites):
             try:
-                endpoints = int(ins.get("statistic"))
+                endpoints = (endpoints or 0) + int(ins.get("statistic"))
             except (TypeError, ValueError):
                 pass
-    return {"scanner": {"name": "zap", "version": d.get("@version")}, "created_at": d.get("created") or d.get("@generated"), "sites": sorted(set(sites)),
-            "findings": findings, "coverage": {"endpoints": endpoints, "sites": len(set(sites)), "uris": len({f["uri"] for f in findings})}}
+    return {"scanner": {"name": "zap", "version": d.get("@version")}, "created_at": d.get("created") or d.get("@generated"), "sites": sorted(set(sites or all_sites)),
+            "findings": findings, "coverage": {"endpoints": endpoints, "sites": len(set(sites or all_sites)), "uris": len({f["uri"] for f in findings})}}
 
 
 def _key(f: dict) -> tuple:

@@ -69,6 +69,13 @@ def test_target_mismatch_is_not_ready():
     assert cmp(report([CSP]), report([CSP], site="http://other:3000"))["decision"] == "not_ready"
 
 
+def test_site_without_alerts_is_not_counted_as_a_target():
+    b = report([CSP])
+    h = report([CSP])
+    h["site"].append({"@name": "https://app:3000", "alerts": []})      # ajax spider 가 열어 본 빈 site
+    assert cmp(b, h)["decision"] == "pass"
+
+
 def test_coverage_drop_is_not_ready_even_if_no_new_findings():
     r = cmp(report([CSP], endpoints=100), report([CSP], endpoints=40))
     assert r["decision"] == "not_ready" and "점검 범위" in " ".join(r["reasons"])
