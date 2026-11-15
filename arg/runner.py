@@ -13,6 +13,35 @@ EVIDENCE_CRITERIA = (
 )
 
 
+class JudgeRunError(RuntimeError):
+    """판정을 하나도 쓸 수 없었다(모든 판정 호출이 실패). 오류를 무시하고 0점처럼 보고하지 않고 실행을 실패시킨다(#192)."""
+
+
+class JudgeOutputError(ValueError):
+    """판정 응답을 점수로 쓸 수 없다(잘림·형식 위반). DeepEval 이 이 예외를 지표 error 로 남겨 케이스가 status=error 가 된다(#192)."""
+
+
+def judge_output(r: dict, schema, usage: dict, lock: threading.Lock):
+    """판정 호출 한 번의 응답 처리: 사용량·finish_reason 집계 후 schema 로 파싱한다.
+    출력 상한에 잘린 응답(finish_reason=length)은 앞부분이 우연히 JSON 이어도 **파싱하지 않는다** — 잘린 판정이 점수로 섞이지 않게."""
+    truncated = r.get("finish_reason") == "length"
+    with lock:
+        usage["truncated"] = usage.get("truncated", 0) + (1 if truncated else 0)
+    text = r["text"]
+    if schema is None:
+        return text
+    if truncated:
+        raise JudgeOutputError("판정 응답이 출력 상한에 잘렸다(finish_reason=length) — 점수로 쓰지 않는다")
+    import re
+    m = re.search(r"\{.*\}", text, re.S)
+    try:
+        return schema.model_validate_json(m.group(0) if m else text)
+    except Exception as e:
+        with lock:
+            usage["parse_fail"] = usage.get("parse_fail", 0) + 1
+        raise JudgeOutputError(f"판정 응답 형식이 맞지 않는다(JSON 파싱 실패): {type(e).__name__}") from None
+
+
 def load_cases(path, limit=0):
     rows = [json.loads(l) for l in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
     return rows[:limit] if limit else rows
@@ -42,7 +71,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
         cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False):
     from deepeval import evaluate
-    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig
+    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig, ErrorConfig
     from deepeval.metrics import BaseMetric, GEval
     from deepeval.models import DeepEvalBaseLLM
     from deepeval.test_case import LLMTestCase, LLMTestCaseParams
@@ -80,7 +109,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         호출마다 토큰·비용을 여기서 직접 합산한다."""
         def __init__(self, model="solar-pro4"):
             self.model, self._lock = model, threading.Lock()
-            self.usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost": 0.0, "cost_known": True}
+            self.usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost": 0.0, "cost_known": True,
+                          "truncated": 0, "parse_fail": 0}
 
         def load_model(self):
             return None
@@ -95,12 +125,13 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                     u["cost_known"] = False
                 else:
                     u["cost"] += r["cost_header"]
-            text = r["text"]
-            if schema is not None:
-                import re
-                m = re.search(r"\{.*\}", text, re.S)
-                return schema.model_validate_json(m.group(0) if m else text)
-            return text
+                # 판정 모델 식별자·실제 전송 매개변수(#191). 별칭 뒤 스냅샷이 바뀌면 비교 불가로 잡는다
+                if r.get("response_model") and r["response_model"] not in u.setdefault("response_models", []):
+                    u["response_models"].append(r["response_model"])
+                if "sent_params" in r and r["sent_params"] not in u.setdefault("sent_params", []):
+                    u["sent_params"].append(r["sent_params"])
+                u["applied_tweaks"] = sorted(set(u.get("applied_tweaks", [])) | set(r.get("applied_tweaks") or []))
+            return judge_output(r, schema, self.usage, self._lock)
 
         async def a_generate(self, prompt: str, schema=None):
             return await asyncio.to_thread(self.generate, prompt, schema)
@@ -160,7 +191,9 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         res = evaluate(test_cases=[tcs[i] for i in judge_idx], metrics=[ExactLabelMetric()] + ([evidence_metric] if use_judge else []),
                        async_config=AsyncConfig(run_async=True, max_concurrent=6),
                        display_config=DisplayConfig(show_indicator=False, print_results=False),
-                       cache_config=CacheConfig(write_cache=False, use_cache=False))
+                       cache_config=CacheConfig(write_cache=False, use_cache=False),
+                       # 판정 하나가 잘리거나 형식이 틀려도 실행 전체(이미 비용을 낸 에이전트 호출)를 버리지 않는다: 케이스 error 로 남긴다(#192)
+                       error_config=ErrorConfig(ignore_errors=True))
         results = res.test_results
     scores = {}
     for tr in results:
@@ -174,6 +207,10 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     for c in calls:
         c["judge_scores"] = scores.get(f"{c['case_id']}#r{c['rep']}", {})
         c["category"] = by_id[c["case_id"]].get("category")
+    judged = [c["judge_scores"]["evidence"] for c in calls if "evidence" in c["judge_scores"]]
+    if use_judge and judged and all(e.get("error") for e in judged):
+        # ignore_errors 는 401·키 오류도 삼킨다: 판정이 전부 실패했으면 점수 없는 결과를 내지 않고 멈춘다
+        raise JudgeRunError(f"모든 판정 호출이 실패했다({len(judged)}건). 첫 오류: {str(judged[0].get('error'))[:300]}")
 
     # 교차 판정(arg/judges.py): 고위험 라벨 케이스만 다른 모델로 같은 기준(EVIDENCE_CRITERIA)을 한 번 더 채점한다.
     # 교차 모델의 키가 없거나 호출이 실패해도 전체 실행은 실패시키지 않고 건너뛴 사실만 기록한다(오픈소스라 제공사가 사용자마다 다르다).
@@ -194,7 +231,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                 cres = evaluate(test_cases=[tcs[i] for i in idxs], metrics=[cross_metric],
                                 async_config=AsyncConfig(run_async=True, max_concurrent=6),
                                 display_config=DisplayConfig(show_indicator=False, print_results=False),
-                                cache_config=CacheConfig(write_cache=False, use_cache=False))
+                                cache_config=CacheConfig(write_cache=False, use_cache=False),
+                                error_config=ErrorConfig(ignore_errors=True))
                 cscores = {tr.name: {"score": m.score, "success": m.success, "reason": m.reason, "error": m.error}
                            for tr in cres.test_results for m in tr.metrics_data}
                 got = 0

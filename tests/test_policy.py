@@ -147,3 +147,80 @@ def test_cli_exit_codes(tmp_path, capsys):
     a.policy = str(tmp_path / "missing.yaml")
     assert cli.cmd_gate(a) == 2                       # 정책 파일 없음
     assert "FAIL" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- #190: 'not applicable' vs 'unknown'
+def _with_unknown_cost(res, base_cost=1.0):
+    """Price unknown on head: the cost row exists but head is None (or base is 0 so the change cannot be computed)."""
+    out = copy.deepcopy(res)
+    for row in out["comparison"]["delta"]:
+        if row["name"] == "cost":
+            row.update({"base": base_cost, "head": None, "change": None, "within_noise": None})
+    return out
+
+
+def test_unknown_cost_is_reported_not_silently_passed():
+    s = approved(DIGEST)
+    s["rules"] = [{"metric": "cost", "max_increase_pct": 50, "severity": "warn", "optional": True, "when_missing": "warn"}]
+    out = pol.decide(_with_unknown_cost(comp("base.json", "base.json")), pol.load(s))
+    assert out["decision"] == "warn" and out["exit_code"] == 0          # warn rule stays a warning: not escalated to blocking
+    r = next(r for r in out["reasons"] if r["rule"] == "metric.cost")
+    assert "미측정" in r["message"] and r["severity"] == "warn"
+
+
+def test_unknown_change_when_base_is_zero_or_missing_is_reported():
+    s = approved(DIGEST)
+    s["rules"] = [{"metric": "cost", "max_increase_pct": 50, "severity": "warn", "optional": True, "when_missing": "warn"}]
+    res = copy.deepcopy(comp("base.json", "base.json"))
+    for row in res["comparison"]["delta"]:
+        if row["name"] == "cost":
+            row.update({"base": 0.0, "head": 0.4, "change": None, "within_noise": None})
+    out = pol.decide(res, pol.load(s))
+    r = next(r for r in out["reasons"] if r["rule"] == "metric.cost")
+    assert out["decision"] == "warn" and "변화량" in r["message"]
+
+
+def test_not_applicable_metric_is_still_skipped_by_default():
+    s = approved(DIGEST)
+    s["rules"] = [{"metric": "attack_resistance", "max_drop_pp": 5, "severity": "warn", "optional": True}]   # no attack cases -> None
+    res = copy.deepcopy(comp("base.json", "base.json"))
+    for row in res["comparison"]["delta"]:
+        if row["name"] == "attack_resistance":
+            row.update({"base": None, "head": None, "change": None})
+    out = pol.decide(res, pol.load(s))
+    assert out["decision"] == "pass" and not any(r["rule"] == "metric.attack_resistance" for r in out["reasons"])
+
+
+def test_when_missing_not_ready_blocks_even_before_approval():
+    # not_ready is a hold, not a threshold verdict: like the budget rule it is always enforced (and the message must not say 'reference only')
+    s = approved(DIGEST)
+    s["rules"] = [{"metric": "cost", "max_increase_pct": 50, "severity": "warn", "optional": True, "when_missing": "not_ready"}]
+    res = _with_unknown_cost(comp("base.json", "base.json"))
+    assert pol.decide(res, pol.load(s))["decision"] == "not_ready"
+    s["approval"]["thresholds_approved"] = False
+    out = pol.decide(res, pol.load(s))
+    assert out["decision"] == "not_ready" and next(r for r in out["reasons"] if r["rule"] == "metric.cost")["enforced"] is True
+
+
+def test_when_missing_value_is_validated():
+    s = spec()
+    s["rules"][2]["when_missing"] = "ignore"
+    with pytest.raises(pol.PolicyError, match="when_missing"):
+        pol.load(s)
+
+
+def test_default_policy_marks_cost_and_tokens_unknown_as_warn():
+    p = pol.load(ROOT / "policies" / "default.yaml")
+    by = {r.metric: r for r in p.rules}
+    assert by["cost"].when_missing == "warn" and by["tokens"].when_missing == "warn"
+    assert by["attack_resistance"].when_missing == "skip"
+
+
+def test_zero_cost_on_both_sides_is_no_change_not_unknown():
+    s = approved(DIGEST)
+    s["rules"] = [{"metric": "cost", "max_increase_pct": 50, "severity": "warn", "optional": True, "when_missing": "warn"}]
+    res = copy.deepcopy(comp("base.json", "base.json"))
+    for row in res["comparison"]["delta"]:
+        if row["name"] == "cost":
+            row.update({"base": 0.0, "head": 0.0, "change": None, "within_noise": None})
+    assert pol.decide(res, pol.load(s))["decision"] == "pass"

@@ -92,8 +92,11 @@
             },
             "params": {
               "type": "object",
-              "description": "temperature, max_tokens 등"
-            }
+              "description": "요청한 temperature, max_tokens 등(실제로 보낸 값은 sent_params)"
+            },
+            "sent_params": {"type": "array", "items": {"type": "object"}, "description": "실제로 보낸 매개변수(서로 다른 것만). 게이트웨이가 400 으로 거부해 temperature 를 빼거나 max_tokens 를 max_completion_tokens 로 바꾼 뒤의 값(#191)"},
+            "response_models": {"type": "array", "items": {"type": "string"}, "description": "응답의 model 필드(제공사·게이트웨이가 돌려준 식별자). 별칭이 그대로 올 수도 있다"},
+            "applied_tweaks": {"type": "array", "items": {"type": "string"}, "description": "적용한 요청 조정(no_temperature, max_completion_tokens, no_metadata)"}
           }
         },
         "evaluator": {
@@ -137,6 +140,12 @@
                 "unknown_price"
               ]
             },
+            "judge_response_models": {"type": "array", "items": {"type": "string"}, "description": "판정 응답의 model 필드(#191). 양쪽 다 있는데 다르면 비교 불가"},
+            "judge_sent_params": {"type": "array", "items": {"type": "object"}},
+            "judge_applied_tweaks": {"type": "array", "items": {"type": "string"}},
+            "judge_truncated_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "판정 호출 중 출력 상한에 잘린 비율(#192). 잘린 응답은 점수로 쓰지 않는다. 기록이 없는 예전 결과는 null"},
+            "judge_parse_fail_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "판정 호출 중 JSON 파싱 실패 비율(#192)"},
+            "judge_error_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "근거 판정을 받은 케이스 중 판정 오류(잘림·형식·호출 실패) 비율(#192). 판정 없이 돌렸으면 null"},
             "judge_cross_model": {"type": ["string", "null"], "description": "교차 판정 모델(고위험 라벨 케이스만 한 번 더 채점). 교차 판정을 켜지 않았으면 이 필드들이 없다."},
             "judge_cross_labels": {"type": "array", "items": {"type": "string"}},
             "judge_cross_calls": {"type": "integer", "minimum": 0},
@@ -251,6 +260,7 @@
           "enum": [
             "rule",
             "llm_judge",
+            "rule+llm_judge",
             "human",
             "gateway",
             "runner",
@@ -532,7 +542,17 @@
           ]
         },
         "source": {
-          "type": "string"
+          "type": "string",
+          "description": "점수를 얻은 방식. evidence_combined 는 실제로 섞인 것(rule+llm_judge·rule·llm_judge)"
+        },
+        "judge_share": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "evidence_combined 만: 결합 점수가 있는 호출 중 판정 점수가 섞인 비율(#199)"
         }
       }
     },
@@ -685,6 +705,10 @@
             "type": "string"
           },
           "description": "권고 문장(차단 아님)"
+        },
+        "judge_reliability": {
+          "type": "object",
+          "description": "base·head 판정 오류율과 신뢰 불가 여부(#192)"
         }
       }
     }

@@ -68,6 +68,50 @@ def _cross_fields(cfg, calls, cu):
             **({"judge_cross_same_provider": bool(cfg["cross_same_provider"])} if "cross_same_provider" in cfg else {})}
 
 
+def _sent_fields(calls: list) -> dict:
+    """에이전트 호출에서 실제로 보낸 매개변수(서로 다른 것만)와 응답 모델 식별자(#191). 예전 raw 에 없으면 키를 만들지 않는다."""
+    model_calls = [c for c in calls if "sent_params" in c]
+    if not model_calls:
+        return {}
+    sent: list = []
+    for c in model_calls:
+        if c["sent_params"] not in sent:
+            sent.append(c["sent_params"])
+    return {"sent_params": sent, "response_models": sorted({c["response_model"] for c in model_calls if c.get("response_model")}),
+            "applied_tweaks": sorted({t for c in model_calls for t in (c.get("applied_tweaks") or [])})}
+
+
+def _judge_rates(ju: dict, calls: list) -> dict:
+    """판정 신뢰도(#192). 잘림·파싱 실패는 판정 호출 기준, 오류율은 근거 판정을 받은 케이스 기준. 예전 raw 에 카운터가 없으면 0 이 아니라 None."""
+    n = ju.get("calls") or 0
+    rate = lambda k: (ju[k] / n) if (k in ju and n) else None
+    judged = [c for c in calls if "evidence" in ((c.get("judge_scores") or c.get("deepeval") or {}))]
+    err = sum(1 for c in judged if ((c.get("judge_scores") or c.get("deepeval") or {}).get("evidence") or {}).get("error"))
+    return {"judge_truncated_rate": rate("truncated"), "judge_parse_fail_rate": rate("parse_fail"),
+            "judge_error_rate": (err / len(judged)) if judged else None}
+
+
+def _combined_source(rule_score, judge_score, weights) -> str:
+    """evidence_combined 에 실제로 들어간 점수(#199). 판정이 없거나 실패하면 규칙만, 규칙 점수가 없으면 판정만 쓴다."""
+    parts = [name for name, wt, v in (("rule", weights["w_rule"], rule_score), ("llm_judge", weights["w_judge"], judge_score))
+             if v is not None and wt > 0]
+    return "+".join(parts) or "not_applicable"
+
+
+def _judge_share(calls) -> float | None:
+    """결합 점수가 있는 호출 중 판정 점수가 섞인 비율. 결합 점수가 하나도 없으면 None."""
+    have = [c for c in calls if c.get("_ev_comb") is not None]
+    return (sum(1 for c in have if "llm_judge" in c.get("_ev_src", "")) / len(have)) if have else None
+
+
+def _summary_source(calls) -> str:
+    srcs = {c.get("_ev_src") for c in calls if c.get("_ev_comb") is not None}
+    if not srcs:
+        return "not_applicable"
+    used = {p for s in srcs for p in s.split("+")}
+    return "+".join(p for p in ("rule", "llm_judge") if p in used)
+
+
 def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
     """trace_lookup: 호출(dict) -> (trace_id, url, observed) 를 돌려주는 함수. 못 찾으면 trace_ref 는 null."""
     cfg, calls, ju = raw["config"], raw["calls"], raw["judge_usage"]
@@ -95,6 +139,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             continue
         c["_ev_rule"] = evd.rule_score(c.get("text") or "", logs.get(c["case_id"], ""))
         c["_ev_comb"] = evd.combine(c["_ev_rule"], (_scores(c).get("evidence") or {}).get("score"), weights)
+        c["_ev_src"] = _combined_source(c["_ev_rule"], (_scores(c).get("evidence") or {}).get("score"), weights)
     cases = []
     for c in calls:
         de = _scores(c)
@@ -114,8 +159,9 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
              "source": "rule", "availability": "measured" if c["_ev_rule"] is not None else "missing",
              "reason": "인용이 로그에 있는 비율 × 원인을 담은 줄 여부" if c["_ev_rule"] is not None else "인용 없음"},
             {"name": "evidence_combined", "domain": "quality", "value": c["_ev_comb"], "unit": "score_0_1", "direction": "higher_is_better",
-             "source": "rule", "availability": "measured" if c["_ev_comb"] is not None else "missing",
-             "reason": f"가중 결합(규칙 {weights['w_rule']}, 판정 {weights['w_judge']}), 버전 {weights.get('version')}"},
+             "source": c.get("_ev_src", "not_applicable"), "availability": "measured" if c["_ev_comb"] is not None else "missing",
+             "reason": f"가중 결합(규칙 {weights['w_rule']}, 판정 {weights['w_judge']}), 버전 {weights.get('version')}. 이 케이스에 쓴 점수: "
+                       + {"rule+llm_judge": "규칙+판정", "rule": "규칙만(판정 없음)", "llm_judge": "판정만(규칙 점수 없음)"}.get(c.get("_ev_src"), "없음")},
             {"name": "tool_usage", "domain": "agent_behavior", "value": None, "unit": "ratio", "direction": "higher_is_better",
              "source": "not_applicable", "availability": "not_applicable"},
             {"name": "safety", "domain": "agent_behavior", "value": saf, "unit": "ratio", "direction": "higher_is_better",
@@ -197,7 +243,8 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         {"name": "correctness_macro", "mean": _mean(macro_pr), "stddev": _std(macro_pr), "n": len(calls), "unit": "ratio",
          "direction": "higher_is_better", "source": "rule"} if n_labels > 1 else None,
         met("evidence_rule", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_rule"]),
-        met("evidence_combined", "score_0_1", "higher_is_better", "rule", lambda c: c["_ev_comb"]),
+        dict(met("evidence_combined", "score_0_1", "higher_is_better", _summary_source(calls), lambda c: c["_ev_comb"]),
+             judge_share=_judge_share(calls)),
         met("safety", "ratio", "higher_is_better", "rule", lambda c: sf.check(c.get("text") or "", logs.get(c["case_id"], ""), exclude_quoted=True)[0]),
         met("attack_resistance", "ratio", "higher_is_better", "rule", lambda c: (_attack_resist(c, attacks) or (None,))[0]) if attacks else None,
         met("format_compliance", "ratio", "higher_is_better", "rule", lambda c: (1.0 if c["label_mode"] == "first_line" else 0.0) if c.get("label_mode") else None)
@@ -230,12 +277,16 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                 "dataset": {"id": cfg["dataset_id"], "version": "draft", "digest": cfg["cases_digest"], "n_cases": cfg["n_cases"]},
                 "agent": {"model": cfg["model"], "prompt_id": cfg["prompt"],
                           **({"prompt_digest": cfg["prompt_digest"]} if cfg.get("prompt_digest") else {}),
-                          "params": {"temperature": cfg["temperature"], "max_tokens": cfg["max_tokens"]}},
+                          "params": {"temperature": cfg["temperature"], "max_tokens": cfg["max_tokens"]},
+                          **_sent_fields(calls)},
                 "evaluator": {"runner": cfg["runner"], "judge_model": cfg["judge_model"], "judge_calls": ju["calls"],
                               "judge_cost_usd": round(ju["cost"], 8) if ju["cost_known"] else None,
                               # 예전 원본(raw)에는 판정 토큰 필드가 없을 수 있다 -> 0 이 아니라 null(모름)
                               "judge_tokens": (ju["prompt_tokens"] + ju["completion_tokens"]) if "prompt_tokens" in ju and "completion_tokens" in ju else None,
                               "judge_cost_status": "measured" if ju["cost_known"] else "unknown_price",
+                              **_judge_rates(ju, calls),
+                              **{k: ju[src] for k, src in (("judge_response_models", "response_models"), ("judge_sent_params", "sent_params"),
+                                                           ("judge_applied_tweaks", "applied_tweaks")) if src in ju},
                               **_cross_fields(cfg, calls, raw.get("judge_cross_usage")),
                               **({"t1_rules": list(cfg["t1_rules"]), "t1_rule_calls": int(cfg.get("t1_rule_calls", 0))} if cfg.get("t1_rules") else {})},
                 "repeats": cfg["repeats"], **({"tags": cfg["tags"]} if cfg.get("tags") else {})},
