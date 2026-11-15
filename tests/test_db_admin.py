@@ -120,7 +120,7 @@ def test_check_fails_on_empty_db(empty_engine):
     assert res.exit_code == 1      # 연결은 되지만 미마이그레이션
     assert res.reachable is True
     assert res.current is None
-    assert res.pending == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0010", "0010"]
+    assert res.pending == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010"]
 
 
 @pytest.mark.parametrize("empty_engine", PARAMS, indirect=True)
