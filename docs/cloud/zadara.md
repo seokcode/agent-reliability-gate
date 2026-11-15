@@ -232,9 +232,19 @@ helm upgrade arg deploy/helm/arg -n arg-data --reuse-values \
 
 ### ⚠ 함정 4 — 3 GiB 루트 디스크가 자동 업데이트로 가득 참
 
-순정 Ubuntu 이미지 루트(약 2.8 GiB)는 apt 목록·캐시, journal, snap 자동 갱신(lxd 새 리비전 다운로드)만으로 100% 가 된다. 2026-10-31 K3s 노드가 `DiskPressure` taint 로 모든 파드를 쫓아내 약 12일간 서비스가 멈췄다. K3s 데이터가 별도 볼륨(`/var/lib/rancher`)에 있어도 kubelet 은 루트(nodefs) 기준으로 판정한다.
-- 새 VM 은 루트를 10 GiB 이상으로 만든다.
-- 기존 노드: `apt-get clean`, `/var/lib/apt/lists` 정리, journald `SystemMaxUse=50M`, `snap refresh --hold`, `snap set system refresh.retain=2`.
+순정 Ubuntu 이미지 루트(약 2.8 GiB)는 apt 목록·캐시, journal, snap(lxd), 그리고 `unattended-upgrades` 가 새 커널을 받을 때 같이 오는 **커널 헤더**(버전마다 약 140 MiB)만으로 100% 가 된다. K3s 데이터가 별도 볼륨(`/var/lib/rancher`)에 있어도 kubelet 은 루트(nodefs) 기준으로 `DiskPressure` 를 판정해 모든 파드를 쫓아낸다.
+- 2026-10-31: 약 12일 중단(apt·journal·snap).
+- 2026-11-13: 약 47시간 중단. 정리로 84% 까지 내렸지만 다음 날 커널 5.15.0-203 자동 설치가 남은 공간을 다 쓰고 설치 도중 멈췄다.
+
+대책(둘 다 한다):
+1. **루트를 10 GiB 이상으로.** 새 VM 은 처음부터, 기존 VM 은 **무중단으로** 늘린다 — 스냅샷 → `ModifyVolume VolumeId=<루트> Size=10`(zCompute EC2 호환 API, 실행 중 적용됨) → VM 안에서 `growpart /dev/vda 1 && resize2fs /dev/vda1`.
+2. **[host-hygiene.sh](../../deploy/providers/zadara/host-hygiene.sh)** 를 VM 마다(노드·DB VM·bastion) 한 번 돌린다(멱등, `sudo bash host-hygiene.sh`, 결과 `HOST_HYGIENE_OK`). 루트 확장 반영, journald 50M, apt 자동 정리·옛 커널 자동 제거, DKMS 가 없으면 커널 헤더 제거(커널 이미지 갱신은 유지), 루트가 8 GiB 미만이면 커널 자동 갱신 차단, 쓰지 않는 lxd snap 제거. needrestart 는 목록만(k3s·postgres 를 재시작하지 않음). 인터넷 egress 가 없는 bastion 은 내려받는 단계를 건너뛴다.
+- 새 커널은 다음 재부팅 때 적용된다(자동 재부팅 없음).
+- 이 VM 에서 `lxc` 를 실행하지 않는다 — lxd snap 이 없으면 `lxd-installer` 가 그 자리에서 lxd 를 설치한다.
+
+### ⚠ 함정 5 — `crictl rmi --prune` 이 평가 이미지를 지운다
+
+레지스트리 없는 배포에서는 노드의 containerd 가 이미지의 유일한 사본이다. `arg-eval-runner` 는 평가할 때만 Job 으로 뜨므로 평소엔 쓰는 파드가 없고, `crictl rmi --prune` 은 이것을 "안 쓰는 이미지"로 지운다. 그 뒤 평가 Job 은 `ErrImageNeverPull`/pull 실패로 멈춘다(2026-11-15 실제로 지웠다가 다시 넣었다). 옛 태그를 지울 때는 태그를 지정해 `crictl rmi arg-api:<옛 태그>` 로만 지우고, 이미지는 `/var/lib/rancher` 볼륨에 있어 루트 공간과는 무관하다.
 
 ## 7. 검증
 

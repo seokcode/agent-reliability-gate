@@ -962,7 +962,7 @@ def main(argv=None):
     ppk.add_argument("cmp", nargs="+", help="arg compare 가 만든 비교 JSON(퇴행 있는 변경과 없는 변경을 함께)")
     ppk.add_argument("--policy", required=True); ppk.add_argument("--truth", help="실제 퇴행 여부 JSON {비교 이름(head run_id): true/false}. 없으면 기본 정의")
     ppk.add_argument("--groups", help="케이스 묶음 JSON {case_id: 묶음(예: 저장소)}. 묶음 단위로 보정용/검증용을 나눈다")
-    ppk.add_argument("--material-pp", type=float, default=3.0, help="기본 정의의 실질 하락폭(%p)")
+    ppk.add_argument("--material-pp", type=float, default=3.0, help="기본 정의의 실질 하락폭(%%p)")
     ppk.add_argument("--write", help="제안 값을 담은 사본 YAML 경로(입력과 달라야 함, 승인 전 상태)"); ppk.add_argument("--json-out")
     ppk.set_defaults(fn=cmd_policy)
     ppa = pp_sub.add_parser("approve", help="사람이 임계값·데이터셋을 승인했음을 정책 파일의 approval 에 기록(--yes 가 있어야 씀)")
