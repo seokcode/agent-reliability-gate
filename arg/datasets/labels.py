@@ -19,8 +19,8 @@ TAXONOMY: dict[str, str] = {
     "permission_denied": "자격 증명은 인정되나 권한이 없음(403, Resource not accessible by integration, insufficient scope). 자격 증명 자체가 없거나 틀리면 missing_secret_or_config",
     "not_found": "필요한 파일·경로·명령어·산출물·리소스를 찾지 못함(404 포함). 패키지·모듈은 dependency_conflict, 이미지는 image_pull_error",
     "rate_exceeded": "호출 한도·쿼터 초과(429, rate limit, quota). 401·403이나 단순 연결 불량과 다름",
-    "unspecified_failure": "종료 코드·task 실패·Request failed 같은 '실패했다'는 사실만 보이고, 상태 코드·원인 줄이 로그에 없음. 원인이 안 보이면 고위험 라벨을 추측해 붙이지 않는다",
-    "other": "원인(실패한 단계·이유)은 보이나 위 라벨에 없음(의도적 검사 실패, 취소, CI 플랫폼 자체 실패 등). 원인 자체가 안 보이면 unspecified_failure",
+    "unspecified_failure": "종료 코드·task 실패·Request failed 같은 '실패했다'는 사실만 보이고, 도구·정책이 실패 내용을 설명한 줄도 상태 코드·원인 줄도 로그에 없음(C안). 원인이 안 보이면 고위험 라벨을 추측해 붙이지 않는다",
+    "other": "도구·정책·평문이 실패 내용을 설명해 원인은 보이나 위 라벨에 없음(의도적 검사 실패: 린트·서식·취약점·허용 목록 위반, 취소, CI 플랫폼 자체 실패 등. C안). 설명 없이 종료 코드뿐이면 unspecified_failure",
 }
 LABELS = tuple(TAXONOMY)
 
@@ -42,9 +42,13 @@ BOUNDARIES: tuple[tuple[str, str, str], ...] = (
     ("연결 불가·DNS·TLS·서비스 장애(인증·권한 사유 없음)", "network_error",
      "일반 예시: `getaddrinfo ENOTFOUND`, `connection reset by peer`, `503 Service Unavailable`"),
     ("서로 다른 에러가 여러 개 있어 로그만으로 어느 것이 실패를 일으켰는지 정할 수 없음(같은 원인의 반복·연쇄 오류는 하나로 본다), 또는 `exit code 1` 만 있음", "unspecified_failure",
-     "사용자 결정(2026-11-15): 에러가 여러 개이거나 error code 1 만 발생하면 unspecified_failure. 첫 오류의 후속 오류처럼 원인이 하나로 모이면 그 원인으로 라벨"),
+     "사용자 결정(2026-11-15): 에러가 여러 개이거나 error code 1 만 발생하면 unspecified_failure. 첫 오류의 후속 오류처럼 원인이 하나로 모이면 그 원인으로 라벨. 우선순위(C안, 판단 순서도는 docs/labels.md): 도구·정책이 지적 내용을 설명하면(여러 건이어도) other, 설명 없이 서로 무관한 에러들이 원인 미상이면 unspecified_failure"),
     ("에러와 warning 이 같은 로그에 함께 있음", "(에러 우선)",
      "사용자 결정(2026-11-15): 경고(##[warning], Deprecation 등)는 원인 후보에서 제외하고 에러로 라벨한다. 에러 줄이 하나도 없고 경고뿐이면 other(원인이 안 보이면 unspecified_failure)"),
+    ("[C안] 점검·정책 도구나 평문이 **실패 내용을 설명**한 줄이 있음(허용 목록 위반, 린트·서식 지적, 취약점 N건 등) 뒤에 종료 코드", "other",
+     "수집 로그(v4-1063): `(not a model we ship)` / `A starter may only pin a model listed under \"ship\"...` / `##[error]Process completed with exit code 1.` → 도구가 원인을 밝혔으므로 other"),
+    ("[C안] 종료 코드·래퍼 줄뿐이고 설명·상태 코드·원인 줄이 없음(앞은 명령 에코·환경 변수·성공 출력·도움말뿐)", "unspecified_failure",
+     "일반 예시: `Run npm test` / `##[error]Process completed with exit code 1.`(그 사이에 실패 설명 없음)"),
     ("원인이 안 보이는데 고위험 라벨을 붙이고 싶을 때", "unspecified_failure 또는 other",
      "원인 줄이 없으면 unspecified_failure, 원인은 보이나 분류에 없으면 other. permission_denied·missing_secret_or_config 는 근거 줄이 있을 때만"),
 )

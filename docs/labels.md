@@ -49,6 +49,28 @@
 - 위 "래퍼 앞에 원인 줄이 있으면 그 원인으로 라벨"과 충돌하지 않게 정리: 원인 줄이 **하나로 모이면** 그 원인, **여럿으로 갈라지면** unspecified_failure.
 - 이 두 규칙도 `BOUNDARIES` 문서·사람 감사 도구의 정의에만 반영했고 **모델 프롬프트와 결정적 1차 규칙(T1 엄격판)에는 적용하지 않았다**(프롬프트 변경은 기존 벤치마크와 비교 가능성을 깨므로 재측정 후 반영). 사람 감사 30건 중 이 규칙으로 달라질 수 있는 건은 별도로 다시 볼 필요가 있다.
 
+### C안 (사용자 결정, 2026-11-15) — `unspecified_failure` 와 `other` 의 구분 기준
+
+사람 감사 62건에서 사람 정답 `unspecified_failure` 41건 중 40건이 래퍼(`##[error]Process completed with exit code N`) 외에 `##[error]` 줄이 없는 로그였고, 기존 정의("점검·정책 메시지 뒤 종료 코드 = other")와 같은 로그를 두 라벨이 모두 설명하려는 충돌이 있었다(`reports/15`). 그래서 기준을 하나로 정한다.
+
+| 로그 상태 | 라벨 |
+|---|---|
+| 점검·정책 도구나 평문이 **실패 내용을 설명**한 줄이 있음(허용 목록 위반, 린트·서식 지적, 취약점 N건 등) | `other` (분류에 맞는 원인이 따로 있으면 그 라벨) |
+| **종료 코드·래퍼 줄뿐**이고 설명·상태 코드·원인 줄이 없음(앞은 명령 에코·환경 변수·성공 출력·도움말뿐) | `unspecified_failure` |
+
+**판단 순서도** (위에서부터 처음 맞는 칸으로 정한다):
+1. 래퍼 줄(`##[error]Process completed with exit code N`, `Task failed`, `Execution failed for task`, `make: *** Error N`, npm `ELIFECYCLE`)과 경고(`##[warning]`, Deprecation)를 지운다. 이 줄들은 원인이 아니다.
+2. 남은 줄에서 특정 라벨(401→missing_secret_or_config, 403→permission_denied, 테스트 실패 출력→test_failure, `ERESOLVE`→dependency_conflict …)로 모이는 **원인이 하나**면 그 라벨. 첫 오류의 후속 오류·같은 원인의 반복은 하나로 본다. (에러와 warning 이 같이 있으면 에러 우선)
+3. 원인 라벨은 없지만 도구·정책·평문이 **실패 내용을 설명**하고 있으면 `other`. 도구가 지적을 **여러 건** 설명해도 `other`다(하나의 도구가 낸 설명이므로 원인 미상이 아니다).
+4. **서로 무관한 에러들이 설명 없이 여럿** 나열되고 어느 것이 실패를 일으켰는지 정할 수 없으면 `unspecified_failure`.
+5. 남은 줄이 없거나 설명 없는 정보성 출력(명령 에코, 환경 변수 블록, `Passed`, 도움말)뿐이면 `unspecified_failure`. 이때 고위험 라벨(`permission_denied`, `missing_secret_or_config`)을 추측해 붙이지 않는다.
+
+- 위의 "추가 규칙 두 가지"와의 관계: "에러가 여러 개 → unspecified_failure"는 3번(설명 있음 → other)보다 **뒤**다. 도구가 설명한 여러 지적은 other, 설명 없이 갈라진 에러들은 unspecified_failure. "exit code 1 만 → unspecified_failure"는 5번과 같다.
+- 로그 예시(수집 로그, 마스킹): 
+  - `other`: `(not a model we ship)` / `A starter may only pin a model listed under "ship"...` / `##[error]Process completed with exit code 1.` (v4-1063, 점검 도구가 허용 목록 위반을 설명)
+  - `unspecified_failure`: `Run <명령>` 뒤에 설명 줄 없이 `##[error]Process completed with exit code 1.` (사람 감사 사례, `regression_test/c_definition_conflicts.csv` 와 `reports/15` 참고)
+- 이 기준은 **문서·사람 라벨링 도구 정의에만 반영**했다. 모델 프롬프트와 T1 엄격판은 바꾸지 않았다(프롬프트를 바꾸면 기존 벤치마크와 비교 불가, 재측정 필요). 이미 한 사람 감사 라벨 중 이 기준과 충돌할 수 있는 건은 `regression_test/c_definition_conflicts.csv` 에 모았고 **사용자가 재확인해야 한다**(자동으로 바꾸지 않았다).
+
 ### 이 문구가 모델 프롬프트에 영향을 주는가 — 주지 않는다 (확인 근거)
 - `arg/datasets/labels.py` 의 `TAXONOMY`·`BOUNDARIES` 는 `tests/` 외에는 어디서도 import 되지 않는다(`grep -rn "TAXONOMY" arg` 결과는 정의 한 줄뿐).
 - 분류 에이전트 프롬프트는 `data/ci/prompts/*.txt`(ci_terse, ci_full, ci_full2a/2b, ci_full3, ci_fix)이며 이번에 바꾸지 않았다. 검증 벤치(P1X3 등)의 13라벨 프롬프트는 이 저장소 밖(`cloud_bro_4/data/external/gha/bench/`)에 있고 건드리지 않았다.
@@ -61,12 +83,13 @@
 3. 공통: "`Request failed`·`HTTP request failed` 는 원인이 아니라 래퍼다. 뒤의 상태 코드·메시지로 판단하고, 보이지 않으면 unspecified_failure."
 4. 공통: "원인이 로그에 보이지 않으면 permission_denied·missing_secret_or_config 를 추측해서 붙이지 말고 unspecified_failure 또는 other."
 5. 공통: "테스트 이름·debug 로그에 401·unauthorized 가 문자열로만 나오면 실패 원인으로 보지 않는다."
+6. (C안, 2026-11-15 갱신) `unspecified_failure`: "`##[error]Process completed with exit code N` 같은 종료 코드·래퍼 줄만 있고 그 앞에 실패를 설명하는 줄(도구 지적, 상태 코드, 오류 메시지)이 없으면 이 라벨." `other`: "점검·정책 도구나 평문이 실패 내용을 설명했지만 위 라벨에 맞지 않으면 이 라벨(허용 목록 위반, 린트·서식 지적, 취약점 N건 등). 종료 코드 줄이 뒤에 붙어 있어도 설명이 있으면 other."
 
 ## unspecified_failure 와 other, 다른 라벨의 구분
 
 - `##[error]Process completed with exit code 1.`, npm 도움말만 찍고 종료, Gradle `Execution failed for task`, `make: *** Error 1`, `Task failed` 처럼 **실패했다는 사실만** 있고 앞에 설명이 없으면 `unspecified_failure`.
 - 같은 래퍼 앞에 원인 줄이 있으면 **그 원인 라벨**이다(`npm error code ERESOLVE` → dependency_conflict, 테스트 실패 출력 → test_failure, 403 → permission_denied). Gradle task 실패 뒤에 테스트 실패 출력이 있으면 test_failure.
-- 원인은 보이는데 분류에 없으면 `other`(서식·린트처럼 의도적으로 실패하는 검사, 취소, CI 플랫폼 자체 실패).
+- 원인은 보이는데 분류에 없으면 `other`(서식·린트처럼 의도적으로 실패하는 검사, 취소, CI 플랫폼 자체 실패). **C안(2026-11-15)**: 도구·정책이 실패 내용을 설명한 줄이 있으면 뒤에 종료 코드가 붙어 있어도 `other`, 설명 없이 종료 코드뿐이면 `unspecified_failure`(위 "C안" 절의 판단 순서도).
 - 이유: "원인을 모른다"와 "원인은 알지만 분류에 없다"는 대응이 다르다. 앞의 것은 로그를 더 수집해야 하고(원인 줄이 잘렸는지 확인), 뒤의 것은 라벨 체계를 넓힐 후보다.
 
 ## 후보 탐지 규칙 (느슨판)

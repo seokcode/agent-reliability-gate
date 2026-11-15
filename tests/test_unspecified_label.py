@@ -69,6 +69,12 @@ def test_label_set_unchanged_and_boundaries_documented():
     texts = " ".join(t + l for t, l, _ in labels.BOUNDARIES)
     assert "여러 개" in texts and "exit code 1" in texts and "에러 우선" in texts
     assert "에러가 우선" in doc and "에러가 여러 개" in doc
+    # C안(2026-11-15): 도구·정책이 실패 내용을 설명하면 other, 종료 코드뿐이면 unspecified_failure(판단 순서도 포함)
+    c = [(t, l) for t, l, _ in labels.BOUNDARIES if t.startswith("[C안]")]
+    assert {l for _, l in c} == {"other", "unspecified_failure"}
+    assert "판단 순서도" in doc and "C안" in doc
+    assert "설명" in labels.TAXONOMY["other"] and "설명" in labels.TAXONOMY["unspecified_failure"]
+    assert len(labels.LABELS) == 14
 
 
 def test_taxonomy_strings_not_used_by_prompts():
