@@ -42,7 +42,7 @@ arg web-probe https://staging.example.com/ --allowlist allow.json --allow-public
 - 반사: HTML 에서 꺾쇠가 그대로 돌아오는지만 본다. 저장형·DOM XSS·JS 문맥은 못 본다. JSON 응답은 제외.
 - 시도 제한: N번 안에 제한 신호가 없으면 경고. N번 뒤에 걸리는 제한은 미탐, IP별·계정별 제한 구분 불가.
 - 이상 입력 요청 한 번에 오류를 안 내는 앱의 스택 트레이스 노출은 미탐. SRI·혼합 콘텐츠는 HTML 정규식이라 동적 삽입 스크립트는 못 본다.
-- DNS rebinding(점검 도중 주소가 바뀜)은 막지 못한다. 연습 앱은 실제 프레임워크·WAF·인증 흐름을 흉내 내지 못한다.
+- DNS rebinding: 허가 확인(`authorize`)에서 검사한 IP 로만 접속하고 이름을 다시 해석하지 않는다(#182). 점검 도중 DNS 가 바뀌어도 허가받은 주소에서 벗어나지 않는다. 연습 앱은 실제 프레임워크·WAF·인증 흐름을 흉내 내지 못한다.
 
 ## 11/14 확장: 인증 세션·크롤링·알려진 경로 (허가 대상 한정)
 실제 연습 앱(Juice Shop·DVWA)과 실서비스형 앱에서 시험한 결과로 보강했다(`reports/06`, `reports/09`). **허가 규칙은 그대로**(허용 목록 또는 `--i-own-this-target`, 공개 주소는 허용 목록 + `--allow-public`).
