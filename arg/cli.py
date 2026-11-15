@@ -1,6 +1,8 @@
 """arg 명령줄 도구.
   arg run     --ref base --model solar-mini4 --prompt ci_terse --out out/base.json   실행 + 변환(+ trace 확인·사람 검토 큐)
   arg convert --raw out/x.raw.json --out out/x.json                                  원본 -> 공통 JSON
+  arg rescore --raw out/x.raw.json --cases new.jsonl --out out/x2.raw.json            저장된 응답을 새 정답으로 재채점(모델 호출 없음, #209)
+  arg split   --cases c.jsonl --out-dir out/split [--hidden-frac 0.3 --seed 0]        공개/비공개 결정적 분리(#209)
   arg compare out/base.json out/head.json [--out-dir out] [--name cmp]              비교(JSON + 마크다운), 항상 종료 코드 0
   arg report  out/cmp.json --format github|summary                                  PR 코멘트·job summary 마크다운
   arg review  list|apply|report --run out/head.json                                 사람 검토 항목(임시 판단·최종 결정용 리포트)
@@ -146,6 +148,9 @@ def cmd_run(a):
     print(f"wrote {out} (schema valid) | cases={len(doc['cases'])} | " +
           ", ".join(f"{m['name']}={m['mean']:.4g}" for m in doc["summary"]["metrics"] if m["mean"] is not None) +
           f" | trace observed={sum(1 for o in obs if o)}/{len(obs)} | human pending={len(pend)} | {time.time()-t0:.0f}s")
+    vd = (doc["summary"].get("usage") or {}).get("verdicts")
+    if vd:
+        print("판정: " + " | ".join(f"{k} {v}" for k, v in vd.items()))
     tr = (doc["summary"].get("usage") or {}).get("truncated_rate")
     if tr is not None and tr >= 0.05:
         print(f"경고: 응답의 {tr:.0%}가 출력 상한(max_tokens)에 잘렸다. 정답률이 상한 때문에 낮아졌을 수 있다 — --max-tokens 를 키워 다시 돌릴 것", file=sys.stderr)
@@ -269,6 +274,36 @@ def cmd_convert(a):
     adapter.validate(doc)
     _w(a.out, doc)
     print(f"wrote {a.out} (schema valid) | cases={len(doc['cases'])}")
+
+
+def cmd_rescore(a):
+    from . import rescore as rs
+    try:
+        raw, rep = rs.rescore(_r(a.raw), a.cases)
+    except (ValueError, FileNotFoundError, KeyError) as e:
+        print(f"재채점 실패: {e}", file=sys.stderr)
+        return 2
+    _w(a.out, raw)
+    print(f"wrote {a.out} | 유지 {rep['calls_kept']}호출 | 판정이 바뀐 호출 {rep['verdict_changed']} | 버린 케이스 {len(rep['dropped_cases'])} | "
+          f"평가되지 않은 새 케이스 {len(rep['not_evaluated_cases'])}")
+    print(f"데이터셋 지문 {rep['old_digest']} -> {rep['new_digest']} (arg convert --raw {a.out} 로 공통 JSON 을 만든다)")
+    if rep["evidence_changed_calls"]:
+        print(f"경고: 케이스의 evidence 가 바뀐 호출 {rep['evidence_changed_calls']}건 — Evidence(LLM 판정) 점수는 낡았다. 이 점수는 믿지 말고 다시 실행할 것", file=sys.stderr)
+    return 0
+
+
+def cmd_split(a):
+    from . import splitting
+    try:
+        info = splitting.write_split(a.cases, a.out_dir, a.hidden_frac, a.seed)
+    except (ValueError, FileNotFoundError) as e:
+        print(f"분리 실패: {e}", file=sys.stderr)
+        return 2
+    print(f"공개 {info['public']['n']}건 {info['public']['digest']} | 비공개 {info['hidden']['n']}건 {info['hidden']['digest']} | 설명: {a.out_dir}")
+    for w in info["warnings"]:
+        print(f"경고: {w}", file=sys.stderr)
+    print("규칙: 프롬프트·설정 조정은 공개 파일로만, 비공개는 최종 확인과 게이트에만 쓴다")
+    return 0
 
 
 # ---------------------------------------------------------------- compare / report
@@ -990,6 +1025,14 @@ def main(argv=None):
 
     c = sub.add_parser("convert"); c.add_argument("--raw", required=True); c.add_argument("--out", required=True)
     c.add_argument("--ref"); c.add_argument("--run-id"); c.set_defaults(fn=cmd_convert)
+
+    rs_ = sub.add_parser("rescore", help="저장된 응답을 새 정답(accept 포함)으로 모델 호출 없이 재채점")
+    rs_.add_argument("--raw", required=True); rs_.add_argument("--cases", required=True); rs_.add_argument("--out", required=True)
+    rs_.set_defaults(fn=cmd_rescore)
+    sp_ = sub.add_parser("split", help="케이스 파일을 공개/비공개로 결정적 분리(sha256(seed+id))")
+    sp_.add_argument("--cases", required=True); sp_.add_argument("--out-dir", required=True)
+    sp_.add_argument("--hidden-frac", type=float, default=0.3); sp_.add_argument("--seed", type=int, default=0)
+    sp_.set_defaults(fn=cmd_split)
 
     k = sub.add_parser("compare"); k.add_argument("base"); k.add_argument("head")
     k.add_argument("--out-dir"); k.add_argument("--name"); k.set_defaults(fn=cmd_compare)

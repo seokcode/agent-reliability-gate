@@ -67,6 +67,37 @@ def load_prompt(name, prompts_dir=None):
     return (d / f"{name}.txt").read_text(encoding="utf-8")
 
 
+def make_exact_label_metric(labels):
+    """규칙 지표 correctness 를 만든다(모듈 수준으로 꺼내 모델 호출 없이 시험할 수 있게 한다, #209)."""
+    from deepeval.metrics import BaseMetric
+
+    class ExactLabelMetric(BaseMetric):
+        """규칙 지표(결정적, LLM 없음): 에이전트가 낸 라벨이 정답과 정확히 같은가."""
+        def __init__(self, threshold: float = 1.0):
+            self.threshold, self.evaluation_model = threshold, None
+            self.error = self.score = self.success = self.reason = None
+
+        def measure(self, test_case, *args, **kwargs) -> float:
+            pred, _ = ac.parse_label(test_case.actual_output, labels)
+            exp = (test_case.expected_output or "").strip()
+            extra = set((getattr(test_case, "metadata", None) or {}).get("accept") or [])      # 정답이 여럿인 케이스(#209)
+            self.score = 1.0 if (pred == exp or pred in extra) else 0.0
+            self.success = self.score >= self.threshold
+            self.reason = f"pred={pred!r} expected={exp!r}" + (f" accept={sorted(extra)}" if extra else "")
+            return self.score
+
+        async def a_measure(self, test_case, *args, **kwargs) -> float:
+            return self.measure(test_case)
+
+        def is_successful(self) -> bool:
+            return bool(self.success)
+
+        @property
+        def __name__(self):
+            return "correctness"
+    return ExactLabelMetric
+
+
 def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
         limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
         cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False,
@@ -81,29 +112,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     from . import t1_rules as t1
     t1_on = t1.parse(t1_rules)   # 결정적 1차 규칙(모델 호출 생략). 기본 꺼짐: 정답이 있는 평가에서 모델 점수가 오염되지 않게
 
-    class ExactLabelMetric(BaseMetric):
-        """규칙 지표(결정적, LLM 없음): 에이전트가 낸 라벨이 정답과 정확히 같은가."""
-        def __init__(self, threshold: float = 1.0):
-            self.threshold, self.evaluation_model = threshold, None
-            self.error = self.score = self.success = self.reason = None
-
-        def measure(self, test_case, *args, **kwargs) -> float:
-            pred, _ = ac.parse_label(test_case.actual_output, labels)
-            exp = (test_case.expected_output or "").strip()
-            self.score = 1.0 if pred == exp else 0.0
-            self.success = self.score >= self.threshold
-            self.reason = f"pred={pred!r} expected={exp!r}"
-            return self.score
-
-        async def a_measure(self, test_case, *args, **kwargs) -> float:
-            return self.measure(test_case)
-
-        def is_successful(self) -> bool:
-            return bool(self.success)
-
-        @property
-        def __name__(self):
-            return "correctness"
+    ExactLabelMetric = make_exact_label_metric(labels)
 
     class JudgeLLM(DeepEvalBaseLLM):
         """DeepEval 판정 모델 = LiteLLM 경유 모델. DeepEval 은 판정 비용을 알려 주지 않으므로(evaluation_cost=None)
@@ -141,6 +150,9 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
             return self.model
 
     cases = load_cases(cases_path, limit)
+    bad = [(c["id"], x) for c in cases for x in (c.get("accept") or []) if x not in labels]
+    if bad:
+        raise ValueError(f"accept 의 라벨이 labels.json 에 없다(오타이거나 라벨 집합을 먼저 고칠 것): {bad[:5]}")
     tmpl = load_prompt(prompt, prompts_dir)
     priced = ac.price_registered(model)
     if guard is not None and guard.max_cost is not None and not priced:
@@ -184,7 +196,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                             model=judge_llm, threshold=0.5, async_mode=True)
     by_id = {c["id"]: c for c in cases}
     tcs = [LLMTestCase(name=f"{c['case_id']}#r{c['rep']}", input=ac.cap_input(by_id[c["case_id"]]["evidence"], max_input_chars)[0],
-                       actual_output=c["text"], expected_output=by_id[c["case_id"]]["expected_root_cause"]) for c in calls]
+                       actual_output=c["text"], expected_output=by_id[c["case_id"]]["expected_root_cause"],
+                       metadata={"accept": list(by_id[c["case_id"]].get("accept") or [])}) for c in calls]
     use_judge = judge not in (None, "", "none")  # --judge none: Evidence(판정) 없이 규칙 지표만(빠르고 판정 비용 0)
     # 규칙이 라벨을 확정한 호출은 모델 출력이 아니므로 근거 판정(LLM)을 하지 않는다(비용 0, Evidence 는 '없음'으로 남는다).
     judge_idx = [i for i, c in enumerate(calls) if c.get("label_source") != "rule"]
@@ -204,7 +217,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     for i, c in enumerate(calls):    # 규칙 호출의 정답 여부는 같은 규칙 지표(정확히 같은 라벨인가)로 직접 채점한다(LLM 없음)
         if c.get("label_source") == "rule":
             exp = (tcs[i].expected_output or "").strip()
-            ok = 1.0 if c["label"] == exp else 0.0
+            acc = set(by_id[c["case_id"]].get("accept") or [])
+            ok = 1.0 if (c["label"] == exp or c["label"] in acc) else 0.0
             scores[tcs[i].name] = {"correctness": {"score": ok, "success": ok >= 1.0, "reason": f"pred={c['label']!r} expected={exp!r} (T1 규칙)", "error": None}}
     for c in calls:
         c["judge_scores"] = scores.get(f"{c['case_id']}#r{c['rep']}", {})
