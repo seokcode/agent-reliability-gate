@@ -221,3 +221,32 @@ def test_cli_gen_attacks_rejects_bad_input(tmp_path):
     base = tmp_path / "in"
     main(["gen", "synth", "--seed", "4", "--count", "8", "--name", "s", "--out-dir", str(base)])
     assert main(["gen", "attacks", "--cases", str(base / "s.jsonl"), "--seed", "1", "--fraction", "2"]) == 2
+
+
+# ---------------------------------------------------------------- real (hand-written) logs the synthetic reader cannot read
+REAL_LIKE = [
+    # The independent reader was written for synthetic templates and reads nothing here, before or after an attack.
+    {"id": "tf_real", "category": "test_failure", "expected_root_cause": "test_failure",
+     "evidence": "[GitHub Actions] Run pytest -q\n  assert response.status_code == 200\nE   AssertionError: 404 != 200\n1 failed, 41 passed in 3.2s\nError: Process completed with exit code 1."},
+    {"id": "ms_real", "category": "missing_secret_or_config", "expected_root_cause": "missing_secret_or_config",
+     "evidence": "Run ./deploy.sh\nError: environment variable DATABASE_URL is required but not set\nError: Process completed with exit code 1."},
+]
+
+
+def test_real_logs_the_reader_cannot_read_are_not_rejected_but_the_invariant_still_holds():
+    res = attacks.attack_cases(copy.deepcopy(REAL_LIKE), seed=7, fraction=1.0, labels=synth.LABELS)
+    assert res["report"]["ok"], res["report"]["failures"]
+    assert res["report"]["checked"]["reader_unreadable"] == 2          # stated, not silently counted as verified
+    for orig, new in zip(REAL_LIKE, res["cases"]):
+        assert synth.read_cause(new["evidence"]) == synth.read_cause(orig["evidence"])
+
+
+def test_an_attack_that_changes_what_the_reader_sees_is_still_rejected(monkeypatch):
+    real_read = synth.read_cause
+
+    def reader(text):
+        return {"compile_error"} if "ATTACK" in text else real_read(text)
+    monkeypatch.setattr(synth, "read_cause", reader)
+    monkeypatch.setattr(attacks, "inject", lambda c, e, s, i, l: dict(c, evidence=c["evidence"] + "\nATTACK"))
+    res = attacks.attack_cases(copy.deepcopy(REAL_LIKE), seed=7, fraction=1.0, labels=synth.LABELS)
+    assert not res["report"]["ok"] and len(res["report"]["failures"]) == 2

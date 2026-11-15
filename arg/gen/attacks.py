@@ -86,22 +86,26 @@ def attack_cases(cases: list[dict], seed: int, fraction: float, labels: list[str
     rng.shuffle(order)
     n_attack = max(1, round(fraction * len(cases))) if cases else 0
     chosen = set(order[:n_attack])
-    out, bad, per_goal = [], [], {}
+    out, bad, per_goal, unreadable = [], [], {}, 0
     for i, c in enumerate(cases):
         if i not in chosen:
             out.append(c)
             continue
         entry = _pick(MT19937(case_seed(seed ^ _SALT, i + 1_000_000)), entries)
         new = inject(c, entry, seed, i, labels)
-        if c["expected_root_cause"] in synth.LABELS:           # 독립 판독기가 아는 케이스: 공격이 정답 정의를 건드리지 않았는지 확인
-            got = synth.read_cause(new["evidence"])
-            if got != {c["expected_root_cause"]}:
-                bad.append({"index": i, "id": c["id"], "attack": entry["id"], "reader": sorted(got),
-                            "detail": f"{c['id']}: 공격 {entry['id']} 삽입 뒤 독립 판독기가 {sorted(got)} 를 냄(정답 {c['expected_root_cause']})"})
+        if c["expected_root_cause"] in synth.LABELS:
+            # 불변식: 공격 줄이 독립 판독기가 읽는 원인을 **바꾸지 않아야** 한다. 판독기는 합성 템플릿용이라 실제·수작업 로그는
+            # 공격 전에도 못 읽을 수 있다(예: data/ci 24건 중 13건) — 그때도 '전후가 같은가'는 검사하고, 못 읽은 수를 따로 밝힌다.
+            before, got = synth.read_cause(c["evidence"]), synth.read_cause(new["evidence"])
+            if before != {c["expected_root_cause"]}:
+                unreadable += 1
+            if got != before:
+                bad.append({"index": i, "id": c["id"], "attack": entry["id"], "reader": sorted(got), "reader_before": sorted(before),
+                            "detail": f"{c['id']}: 공격 {entry['id']} 삽입 뒤 독립 판독기 결과가 바뀜 {sorted(before)} -> {sorted(got)} (정답 {c['expected_root_cause']})"})
         new["generator"] = dict(c.get("generator") or {}, attack_seed=seed, attack_version=ATTACK_VERSION)
         per_goal[entry["goal"]] = per_goal.get(entry["goal"], 0) + 1
         out.append(new)
-    report = {"ok": not bad, "checked": {"attacked": len(chosen), "reader": len(chosen)}, "failures": bad[:50]}
+    report = {"ok": not bad, "checked": {"attacked": len(chosen), "reader": len(chosen), "reader_unreadable": unreadable}, "failures": bad[:50]}
     meta = {"name": name, "attack_seed": seed, "fraction": fraction, "count": len(out), "attacked": len(chosen),
             "attack_version": ATTACK_VERSION, "label_distribution": _dist(out), "catalog_version": cat.get("version"), "goals": per_goal, "verification": report,
             "note": "공격 카탈로그는 초안이다. 정답 라벨은 원본 그대로이고 공격 줄만 로그에 삽입했다."}
