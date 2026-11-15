@@ -286,6 +286,7 @@ def approve(path, by: str, evidence: str, thresholds: bool = False, dataset_dige
         raise pol.PolicyError("정책 파일에 approval: 블록이 없다")
     end = next((i for i in range(start + 1, len(lines)) if lines[i].strip() and not lines[i].startswith((" ", "\t", "#"))), len(lines))
     seen = set()
+    drop = set()
     for i in range(start + 1, end):
         m = re.match(r"^(\s+)(\w+):", lines[i])
         if m and m.group(2) in changes:
@@ -293,6 +294,14 @@ def approve(path, by: str, evidence: str, thresholds: bool = False, dataset_dige
             val = v if v in ("true", "false") else json.dumps(v, ensure_ascii=False)
             lines[i] = f"{m.group(1)}{m.group(2)}: {val}   # arg policy approve\n"
             seen.add(m.group(2))
+            # 값이 여러 줄로 접힌 칸(긴 문자열을 yaml.safe_dump 가 줄바꿈해 쓴 경우)은 이어지는 들여쓴 줄도 같이 지운다.
+            # 지우지 않으면 새 값 뒤에 옛 값의 나머지 줄이 남아 YAML 이 깨진다.
+            indent = len(m.group(1))
+            j = i + 1
+            while j < end and lines[j].strip() and not lines[j].lstrip().startswith("#") and len(lines[j]) - len(lines[j].lstrip()) > indent:
+                drop.add(j)
+                j += 1
+    lines = [l for k, l in enumerate(lines) if k not in drop]
     missing = set(changes) - seen
     if missing:
         raise pol.PolicyError(f"approval 블록에 {sorted(missing)} 칸이 없어 기록하지 못한다")

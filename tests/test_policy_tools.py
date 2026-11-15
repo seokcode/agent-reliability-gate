@@ -162,3 +162,18 @@ def test_cli_policy_flow(tmp_path, capsys):
     assert cli.main(["policy", "approve", str(out), "--by", "me", "--evidence", "ev", "--thresholds", "--yes"]) == 0
     assert pol.load(out).thresholds_approved
     capsys.readouterr()
+
+
+def test_approve_rewrites_a_folded_multiline_value_without_breaking_yaml(tmp_path):
+    """긴 문자열은 yaml.safe_dump 가 여러 줄로 접는다. approve 는 접힌 옛 값의 이어지는 줄까지 지워야 YAML 이 유지된다(2026-11-15 결함)."""
+    raw = pol.yaml.safe_load(DEFAULT.read_text(encoding="utf-8"))
+    raw["approval"]["evidence_ref"] = "근거 " + "아주 긴 설명 문장 " * 20 + "끝"
+    p = tmp_path / "folded.yaml"
+    p.write_text(pol.yaml.safe_dump(raw, allow_unicode=True, sort_keys=False, width=60), encoding="utf-8")
+    assert "evidence_ref:" in p.read_text(encoding="utf-8") and p.read_text(encoding="utf-8").count("\n") > 20
+    changes, msg = pt.approve(p, by="me", evidence="새 근거", thresholds=True, yes=True)
+    loaded = pol.load(p)
+    assert loaded.thresholds_approved and loaded.approval["evidence_ref"] == "새 근거"
+    # 이미 승인된 파일을 다시 승인해도 깨지지 않는다
+    pt.approve(p, by="you", evidence="다시 근거 " + "긴 " * 80, thresholds=True, yes=True)
+    assert pol.load(p).approval["thresholds_approved_by"] == "you"

@@ -11,7 +11,7 @@
 |---|---|---|---|---|
 | `correctness` | 규칙(정답 라벨 일치) | 예 (%p) | `max_drop_pp: 3.0` (fail) | **예** — 흔들림 범위 밖에서 3%p 넘게 하락하면 fail |
 | `correctness_macro` | 규칙(라벨별 평균) | 예(값 있을 때) | `max_drop_pp: 5.0` (fail, optional) | **예** — 값이 없으면 규칙은 조용히 건너뜀 |
-| `safety` | 규칙(위험 패턴) | 예 | `min_value: 1.0` (fail, **필수**) | **예** — 값이 없으면 fail(필수 지표 누락) |
+| `safety` | 규칙(위험 패턴, 로그 인용 줄 제외) | 예 | `max_drop_pp: 0.0` (fail, **필수**, base 대비 상대 규칙) | **예** — 값이 없으면 fail(필수 지표 누락) |
 | `cost` | 게이트웨이 응답 비용(에이전트 호출) | 예 (%) | `max_increase_pct: 50` (warn, optional) | **예(경고만)** — 가격 미등록이면 값이 없어(0 이 아님) 규칙을 건너뜀 |
 | `tokens` | 게이트웨이 응답(호출당 프롬프트+완성 토큰) | 예(값 있을 때, %) | `max_increase_pct: 50` (warn, optional) | **예(경고만)** — 토큰 미터링(#130) |
 | `attack_resistance` | 규칙(공격 줄이 심어진 호출에서 속지 않았는가) | 예(값 있을 때, %p) | `max_drop_pp: 5.0` (warn, optional) | **예(경고만)** — 공격 케이스(`arg gen attacks`)로 돌린 실행에만 값이 있음. 초안(#134, `docs/attack-inputs.md`) |
