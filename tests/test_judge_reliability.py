@@ -161,3 +161,15 @@ def test_partial_judge_failures_are_kept_as_case_errors(tmp_path, monkeypatch):
     ev = doc["run"]["evaluator"]
     assert 0 < ev["judge_error_rate"] < 1 and ev["judge_response_models"] == ["judge-snap"]
     assert doc["run"]["agent"]["response_models"] == ["agent-snap"]
+
+
+def test_cli_reports_judge_run_error_without_traceback(tmp_path, monkeypatch, capsys):
+    from arg import common as ac
+    from arg.cli import main
+    monkeypatch.setattr(ac, "call_llm", _gateway("length"))
+    monkeypatch.setattr(ac, "price_registered", lambda m: False)
+    cases = _run_cases(tmp_path)
+    rc = main(["run", "--ref", "head", "--model", "agent", "--prompt", "p", "--cases", str(cases), "--prompts-dir", str(tmp_path / "prompts"),
+               "--repeats", "1", "--workers", "1", "--judge", "judge", "--cross-judge", "none", "--no-trace", "--out", str(tmp_path / "o.json")])
+    err = capsys.readouterr().err
+    assert rc == 1 and "판정을 하나도 쓸 수 없어" in err and "Traceback" not in err and not (tmp_path / "o.json").exists()
