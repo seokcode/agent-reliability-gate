@@ -84,3 +84,13 @@ def test_executor_failure_is_not_mistaken_for_an_external_run(api, project, exec
     executor.fail = False
     retry = api.post(f"/v1/projects/p1/runs/{r['id']}/retry", headers=hdr("alice")).json()
     assert retry["external"] is False and len(executor.submitted) == 1
+
+
+def test_comparison_list_says_what_was_compared(api, project):
+    ds = make_dataset(api)
+    b, h = reserve(api, ds), reserve(api, ds)
+    for rid, fx in ((b["id"], "base.json"), (h["id"], "head.json")):
+        api.post(f"/v1/projects/p1/runs/{rid}/result", json={"status": "succeeded", "result": load(fx)}, headers=hdr("alice"))
+    api.post("/v1/projects/p1/comparisons", json={"base_run_id": b["id"], "head_run_id": h["id"]}, headers=hdr("alice"))
+    row = api.get("/v1/projects/p1/comparisons", headers=hdr("bob")).json()[0]
+    assert row["base"]["model"] and row["head"]["prompt_id"] and row["base"]["dataset"]

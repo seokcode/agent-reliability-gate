@@ -85,3 +85,13 @@ describe('AuditScreen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('403')
   })
 })
+
+describe('cmpLabel', () => {
+  it('무엇을 무엇과 비교했는지와 비교 불가를 보여 준다', async () => {
+    const { cmpLabel } = await import('./ApiApp')
+    const c = { id: 'abcdef123', base_run_id: 'a', head_run_id: 'b', created_at: '2026-11-15T09:00:00Z', comparable: false,
+      base: { model: 'solar-pro4', prompt_id: 'ci_full', dataset: 'ci', ref: 'base' }, head: { model: 'solar-mini4', prompt_id: 'ci_full', dataset: 'ci', ref: 'head' } }
+    expect(cmpLabel(c)).toMatch(/^solar-pro4\/ci_full → solar-mini4\/ci_full · ci · 비교 불가 · /)
+    expect(cmpLabel({ ...c, base: undefined, head: undefined })).toMatch(/abcdef12$/)
+  })
+})

@@ -562,8 +562,13 @@ def _comparison(ctx: Ctx, comparison_id: str) -> Comparison:
 @router.get("/projects/{slug}/comparisons", tags=["comparisons"])
 def list_comparisons(limit: int = 50, ctx: Ctx = Depends(project_access(Role.viewer))):
     q = select(Comparison).where(Comparison.project_id == ctx.project.id).order_by(Comparison.created_at.desc()).limit(min(limit, 200))
+    def side(c, k):        # 목록에서 무엇과 무엇을 비교했는지 알아볼 수 있게(모델·프롬프트·데이터셋)
+        b = c.result.get(k) or {}
+        return {"model": (b.get("agent") or {}).get("model"), "prompt_id": (b.get("agent") or {}).get("prompt_id"),
+                "dataset": (b.get("dataset") or {}).get("id"), "ref": b.get("ref")}
     return [{"id": str(c.id), "base_run_id": str(c.base_run_id), "head_run_id": str(c.head_run_id), "created_at": _iso(c.created_at),
-             "summary": c.result.get("summary"), "comparable": c.result.get("comparison", {}).get("comparability", {}).get("comparable")}
+             "summary": c.result.get("summary"), "comparable": c.result.get("comparison", {}).get("comparability", {}).get("comparable"),
+             "base": side(c, "base"), "head": side(c, "head")}
             for c in ctx.db.scalars(q)]
 
 
