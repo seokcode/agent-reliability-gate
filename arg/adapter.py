@@ -136,6 +136,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             "status": "error" if err else ("passed" if corr.get("success") else "failed"),
             "error": err, "trace_ref": tref, "prediction": c.get("label"), "output": (c.get("text") or "")[:300],
             **({"category": c["category"]} if c.get("category") else {}),
+            **({"label_source": c["label_source"]} if c.get("label_source") else {}),
             "metrics": metrics,
             "usage": {"tokens": {"prompt": c["prompt_tokens"], "completion": c["completion_tokens"]},
                       "cost_amount": cost, "cost_status": "measured" if cost is not None else "unknown_price",
@@ -219,7 +220,8 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                               # 예전 원본(raw)에는 판정 토큰 필드가 없을 수 있다 -> 0 이 아니라 null(모름)
                               "judge_tokens": (ju["prompt_tokens"] + ju["completion_tokens"]) if "prompt_tokens" in ju and "completion_tokens" in ju else None,
                               "judge_cost_status": "measured" if ju["cost_known"] else "unknown_price",
-                              **_cross_fields(cfg, calls, raw.get("judge_cross_usage"))},
+                              **_cross_fields(cfg, calls, raw.get("judge_cross_usage")),
+                              **({"t1_rules": list(cfg["t1_rules"]), "t1_rule_calls": int(cfg.get("t1_rule_calls", 0))} if cfg.get("t1_rules") else {})},
                 "repeats": cfg["repeats"], **({"tags": cfg["tags"]} if cfg.get("tags") else {})},
         "cases": cases, "summary": dict(summary, metrics=[m for m in summary["metrics"] if m])}
 

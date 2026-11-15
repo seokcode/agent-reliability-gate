@@ -143,7 +143,9 @@
             "judge_cross_cost_usd": {"type": ["number", "null"]},
             "cross_disagreements": {"type": "integer", "minimum": 0, "description": "메인·교차 판정의 성공 여부가 갈린 호출 수(사람 검토로 보냄)"},
             "judge_cross_same_provider": {"type": "boolean", "description": "메인·교차 판정이 같은 제공사로 추정되는가(true면 독립성이 약함, 기본 구성이 이 경우)"},
-            "cross_status": {"type": "string", "description": "ok | skipped_no_targets | unavailable(교차 모델 호출 실패로 건너뜀)"}
+            "cross_status": {"type": "string", "description": "ok | skipped_no_targets | unavailable(교차 모델 호출 실패로 건너뜀)"},
+            "t1_rules": {"type": "array", "items": {"type": "string"}, "description": "켠 결정적 1차 규칙(T1, 모델 호출 없음). 없으면 켜지 않은 실행(기본)"},
+            "t1_rule_calls": {"type": "integer", "minimum": 0, "description": "규칙이 라벨을 확정해 모델 호출을 생략한 호출 수(토큰·비용·지연 0)"}
           }
         },
         "repeats": {
@@ -418,6 +420,11 @@
         "category": {
           "type": "string",
           "description": "정답 라벨(범주). 라벨별 평균과 소표본 라벨 판단(정책 small_drop)에 쓴다. 없을 수 있다."
+        },
+        "label_source": {
+          "type": "string",
+          "enum": ["rule"],
+          "description": "라벨을 규칙(T1)이 확정했으면 rule. 없으면 모델이 낸 라벨"
         },
         "prediction": {
           "type": [
