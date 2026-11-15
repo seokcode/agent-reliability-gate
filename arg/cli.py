@@ -68,6 +68,8 @@ def cmd_run(a):
     t0 = time.time()
     try:
         from . import judges
+        for n in judges.notes(a.judge, a.cross_judge):
+            print(f"[판정 모델 안내] {n}", file=sys.stderr)
         for w in judges.warnings(a.judge, a.cross_judge):
             print(f"[판정 모델 경고] {w}", file=sys.stderr)
         raw = runner.run(a.model, a.prompt, cases, a.repeats, a.workers, a.judge, a.max_tokens, a.temperature, a.limit,

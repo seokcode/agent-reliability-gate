@@ -1,16 +1,19 @@
 """판정 모델 구성(메인 + 고위험 교차 판정). 순수 함수만 있고 네트워크 호출이 없다.
 
 - 메인 판정: 모든 케이스의 Evidence(근거 인용)를 채점한다. 기본 solar-pro4.
-- 교차 판정: 고위험 라벨(기본 permission_denied, missing_secret_or_config) 케이스만 다른 모델로 한 번 더 채점한다. 기본 gpt-6-luna.
+- 교차 판정: 고위험 라벨(기본 permission_denied, missing_secret_or_config) 케이스만 다른 모델로 한 번 더 채점한다. 기본 solar-mini4.
+  (OpenAI 크레딧 소진으로 gpt-6-luna 대신 저비용 Upstage 모델을 기본으로 둔다. 메인과 같은 제공사라 독립성은 약하다 —
+  제공사가 다른 gpt-6-luna·claude-haiku-5-5 가 대안이다. TODO: 교차 판정 '역할'의 검증은 reports/12_solar-mini4_후보_검증.md 결과로 연결한다.)
   메인과 교차의 성공 여부가 갈리면 사람 검토로 보낸다(router.decide 의 cross_disagree).
 - 오픈소스라 사용자가 쓰는 제공사를 알 수 없다. 같은 제공사로 골라도 막지 않고 경고만 한다.
 - '검증됨' 등급이 아니라 "우리가 이 정도 검증했다"는 요약 문구만 보여 준다(VALIDATION_NOTES)."""
 from __future__ import annotations
 
 DEFAULT_MAIN = "solar-pro4"
-DEFAULT_CROSS = "gpt-6-luna"
+DEFAULT_CROSS = "solar-mini4"
 DEFAULT_CROSS_LABELS = ("permission_denied", "missing_secret_or_config")   # router.HIGH_RISK 와 같은 값
 NONE_VALUES = (None, "", "none")
+CROSS_ROLE_UNVALIDATED = ("solar-mini4",)   # 분류 정확도만 측정했고 '교차 판정 역할'로는 아직 검증하지 않은 모델
 
 _PREFIX_PROVIDER = (("solar-", "upstage"), ("syn-", "upstage"), ("gpt-", "openai"), ("o1", "openai"), ("o3", "openai"),
                     ("claude-", "anthropic"), ("gemini-", "google"), ("gemma", "google"))
@@ -56,6 +59,26 @@ def parse_labels(value) -> tuple[str, ...]:
     return out or DEFAULT_CROSS_LABELS
 
 
+def same_provider(main, cross) -> bool:
+    """메인·교차가 같은 제공사로 추정되는가(둘 다 켜져 있고 제공사를 알 때)."""
+    if is_off(main) or is_off(cross):
+        return False
+    pm, pc = provider_of(main), provider_of(cross)
+    return pm == pc and pm != "unknown"
+
+
+def is_default_pair(main, cross) -> bool:
+    return main == DEFAULT_MAIN and cross == DEFAULT_CROSS
+
+
+def notes(main, cross) -> list[str]:
+    """기본 구성이라 알고 쓰는 것에 대한 안내(경고 아님). 기본 구성이 같은 제공사라는 사실을 한 번만 알려 준다."""
+    if is_default_pair(main, cross) and same_provider(main, cross):
+        return [f"기본 구성의 메인({main})과 교차({cross})는 같은 제공사({provider_of(main)})다: 독립성은 약하다. "
+                "제공사가 다른 모델(gpt-6-luna, claude-haiku-5-5 등)을 --cross-judge 로 고르면 독립성이 올라간다."]
+    return []
+
+
 def warnings(main, cross) -> list[str]:
     """메인·교차 구성에 대한 경고 목록. 예외를 던지지 않고 실행도 막지 않는다."""
     w = []
@@ -67,7 +90,7 @@ def warnings(main, cross) -> list[str]:
         return w
     if main == cross:
         w.append(f"메인과 교차 판정 모델이 같다({main}): 교차 판정의 의미가 없다.")
-    elif provider_of(main) == provider_of(cross) and provider_of(main) != "unknown":
+    elif same_provider(main, cross) and not is_default_pair(main, cross):
         w.append(f"메인과 교차 판정이 같은 제공사({provider_of(main)})다: 같은 회사 모델끼리는 서로 편들 수 있어 교차 판정이 약해진다.")
     for role, m in (("메인", main), ("교차", cross)):
         if m and not validation_note(m):
@@ -82,7 +105,8 @@ def resolve(main=None, cross=None, cross_labels=None) -> dict:
     labels = parse_labels(cross_labels)
     return {"main": m, "cross": c, "cross_labels": list(labels),
             "main_provider": provider_of(m), "cross_provider": provider_of(c),
-            "warnings": warnings(m, c)}
+            "same_provider": same_provider(m, c),
+            "warnings": warnings(m, c), "notes": notes(m, c)}
 
 
 def cross_targets(calls, labels) -> list[int]:
@@ -99,8 +123,11 @@ def render(res: dict) -> str:
         if is_off(m):
             continue
         n = validation_note(m)
-        lines.append(f"  [{role}] {m}: " + (n if n else "검증 이력 없음"))
+        extra = " (교차 판정 역할로는 아직 검증 전)" if role == "교차" and m in CROSS_ROLE_UNVALIDATED else ""
+        lines.append(f"  [{role}] {m}: " + (n if n else "검증 이력 없음") + extra)
     lines += ["", f"  ※ {VALIDATION_CAVEAT}"]
+    if res.get("notes"):
+        lines += ["", "안내:"] + [f"  - {x}" for x in res["notes"]]
     if res["warnings"]:
         lines += ["", "경고:"] + [f"  - {x}" for x in res["warnings"]]
     return "\n".join(lines)

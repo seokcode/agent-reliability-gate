@@ -142,6 +142,7 @@
             "judge_cross_calls": {"type": "integer", "minimum": 0},
             "judge_cross_cost_usd": {"type": ["number", "null"]},
             "cross_disagreements": {"type": "integer", "minimum": 0, "description": "메인·교차 판정의 성공 여부가 갈린 호출 수(사람 검토로 보냄)"},
+            "judge_cross_same_provider": {"type": "boolean", "description": "메인·교차 판정이 같은 제공사로 추정되는가(true면 독립성이 약함, 기본 구성이 이 경우)"},
             "cross_status": {"type": "string", "description": "ok | skipped_no_targets | unavailable(교차 모델 호출 실패로 건너뜀)"}
           }
         },
