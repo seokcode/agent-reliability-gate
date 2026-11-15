@@ -92,8 +92,11 @@
             },
             "params": {
               "type": "object",
-              "description": "temperature, max_tokens 등"
-            }
+              "description": "요청한 temperature, max_tokens 등(실제로 보낸 값은 sent_params)"
+            },
+            "sent_params": {"type": "array", "items": {"type": "object"}, "description": "실제로 보낸 매개변수(서로 다른 것만). 게이트웨이가 400 으로 거부해 temperature 를 빼거나 max_tokens 를 max_completion_tokens 로 바꾼 뒤의 값(#191)"},
+            "response_models": {"type": "array", "items": {"type": "string"}, "description": "응답의 model 필드(제공사·게이트웨이가 돌려준 식별자). 별칭이 그대로 올 수도 있다"},
+            "applied_tweaks": {"type": "array", "items": {"type": "string"}, "description": "적용한 요청 조정(no_temperature, max_completion_tokens, no_metadata)"}
           }
         },
         "evaluator": {
@@ -136,7 +139,27 @@
                 "measured",
                 "unknown_price"
               ]
-            }
+            },
+            "judge_response_models": {"type": "array", "items": {"type": "string"}, "description": "판정 응답의 model 필드(#191). 양쪽 다 있는데 다르면 비교 불가"},
+            "judge_sent_params": {"type": "array", "items": {"type": "object"}},
+            "judge_applied_tweaks": {"type": "array", "items": {"type": "string"}},
+            "judge_truncated_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "판정 호출 중 출력 상한에 잘린 비율(#192). 잘린 응답은 점수로 쓰지 않는다. 기록이 없는 예전 결과는 null"},
+            "judge_parse_fail_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "판정 호출 중 JSON 파싱 실패 비율(#192)"},
+            "judge_error_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "근거 판정을 받은 케이스 중 판정 오류(잘림·형식·호출 실패) 비율(#192). 판정 없이 돌렸으면 null"},
+            "judge_cross_model": {"type": ["string", "null"], "description": "교차 판정 모델(고위험 라벨 케이스만 한 번 더 채점). 교차 판정을 켜지 않았으면 이 필드들이 없다."},
+            "judge_cross_labels": {"type": "array", "items": {"type": "string"}},
+            "judge_cross_calls": {"type": "integer", "minimum": 0},
+            "judge_cross_cost_usd": {"type": ["number", "null"]},
+            "judge_cross_tokens": {"type": ["integer", "null"], "minimum": 0, "description": "교차 판정 토큰(입력+출력). 기록이 없으면 null"},
+            "cross_disagreements": {"type": "integer", "minimum": 0, "description": "메인·교차 판정의 성공 여부가 갈린 호출 수(사람 검토로 보냄)"},
+            "judge_cross_same_provider": {"type": "boolean", "description": "메인·교차 판정이 같은 제공사로 추정되는가(true면 독립성이 약함, 기본 구성이 이 경우)"},
+            "cross_status": {"type": "string", "description": "ok | skipped_no_targets | unavailable(교차 모델 호출 실패로 건너뜀)"},
+            "cross_recheck": {"type": "boolean", "description": "갈림 재검토(서로의 판정·이유를 보여 주는 조정 라운드 1회)를 켰는가. 없으면 예전 실행"},
+            "cross_initial_disagreements": {"type": "integer", "minimum": 0, "description": "재검토 전에 메인·교차 판정이 갈린 호출 수"},
+            "cross_recheck_resolved": {"type": "integer", "minimum": 0, "description": "재검토 후 두 판정이 일치해 사람 검토를 생략한 호출 수"},
+            "cross_recheck_persisted": {"type": "integer", "minimum": 0, "description": "재검토 후에도 갈려 사람 검토로 보낸 호출 수(또는 재검토 호출 실패)"},
+            "t1_rules": {"type": "array", "items": {"type": "string"}, "description": "켠 결정적 1차 규칙(T1, 모델 호출 없음). 없으면 켜지 않은 실행(기본)"},
+            "t1_rule_calls": {"type": "integer", "minimum": 0, "description": "규칙이 라벨을 확정해 모델 호출을 생략한 호출 수(토큰·비용·지연 0)"}
           }
         },
         "repeats": {
@@ -238,6 +261,7 @@
           "enum": [
             "rule",
             "llm_judge",
+            "rule+llm_judge",
             "human",
             "gateway",
             "runner",
@@ -408,6 +432,28 @@
         "usage": {
           "$ref": "#/$defs/usage"
         },
+        "category": {
+          "type": "string",
+          "description": "정답 라벨(범주). 라벨별 평균과 소표본 라벨 판단(정책 small_drop)에 쓴다. 없을 수 있다."
+        },
+        "label_source": {
+          "type": "string",
+          "enum": ["rule"],
+          "description": "라벨을 규칙(T1)이 확정했으면 rule. 없으면 모델이 낸 라벨"
+        },
+        "judge_recheck": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "메인·교차 판정이 갈려 1회 재검토(조정 라운드)한 기록. 재검토하지 않은 호출에는 없다",
+          "properties": {
+            "triggered": {"type": "boolean"},
+            "main_initial": {"type": "boolean"}, "cross_initial": {"type": "boolean"},
+            "main_final": {"type": ["boolean", "null"]}, "cross_final": {"type": ["boolean", "null"]},
+            "resolved": {"type": "boolean", "description": "재검토 후 두 판정이 일치"},
+            "final": {"type": ["boolean", "null"], "description": "일치했을 때의 판정(YES=true). 일치하지 않으면 null"},
+            "error": {"type": ["string", "null"]}
+          }
+        },
         "prediction": {
           "type": [
             "string",
@@ -497,7 +543,17 @@
           ]
         },
         "source": {
-          "type": "string"
+          "type": "string",
+          "description": "점수를 얻은 방식. evidence_combined 는 실제로 섞인 것(rule+llm_judge·rule·llm_judge)"
+        },
+        "judge_share": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "evidence_combined 만: 결합 점수가 있는 호출 중 판정 점수가 섞인 비율(#199)"
         }
       }
     },
@@ -650,6 +706,10 @@
             "type": "string"
           },
           "description": "권고 문장(차단 아님)"
+        },
+        "judge_reliability": {
+          "type": "object",
+          "description": "base·head 판정 오류율과 신뢰 불가 여부(#192)"
         }
       }
     }

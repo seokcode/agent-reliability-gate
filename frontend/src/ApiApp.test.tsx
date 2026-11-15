@@ -274,11 +274,24 @@ describe('대시보드(#15)', () => {
 })
 
 describe('접근성·내비게이션(#31 첫 조각, #123 사이드바)', () => {
+  it('viewer 에게는 감사 기록 탭이 없다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url, 'http://api.test').pathname
+      if (path === '/v1/projects') return { ok: true, status: 200, json: async () => [{ id: 'p', slug: 'p1', name: 'P' }] }
+      return { ok: true, status: 200, json: async () => (path === '/v1/projects/p1' ? { id: 'p', slug: 'p1', name: 'P', my_role: 'viewer' } : []) }
+    }))
+    render(<ApiApp />)
+    const navNode = await navEl()
+    await waitFor(() => expect(document.querySelector('.role-chip')?.textContent).toBe('viewer'))
+    expect(within(navNode).queryByRole('button', { name: '감사 기록' })).toBeNull()
+  })
+
   it('사이드바가 nav 랜드마크 안의 항목 버튼으로 구성되고 현재 화면을 aria-current 로 표시한다', async () => {
     render(<ApiApp />)
     const navNode = await navEl()
+    await waitFor(() => expect(document.querySelector('.role-chip')?.textContent).toBe('approver'))      // 역할을 받은 뒤에
     const items = await within(navNode).findAllByRole('button')
-    expect(items.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토', '관측', '사용량', 'API 키'])
+    expect(items.map((t) => t.textContent)).toEqual(['대시보드', '비교·결정', '실행', '승인', '사람 검토', '관측', '사용량', 'API 키', '감사 기록'])
     const current = items.find((t) => t.getAttribute('aria-current') === 'page')!
     expect(current).toHaveTextContent('비교·결정')                                 // 기본 화면은 기존 동작 그대로
     expect(navNode).toHaveAttribute('aria-label', '화면 구역')
@@ -287,6 +300,7 @@ describe('접근성·내비게이션(#31 첫 조각, #123 사이드바)', () => 
   it('위/아래 화살표·Home·End 로 항목을 옮기고 포커스가 따라간다(끝에서 순환)', async () => {
     render(<ApiApp />)
     const navNode = await navEl()
+    await waitFor(() => expect(document.querySelector('.role-chip')?.textContent).toBe('approver'))
     const first = (await within(navNode).findAllByRole('button'))[0]
     first.focus()
     await userEvent.keyboard('{ArrowDown}')                                          // 대시보드 → 비교·결정
@@ -294,11 +308,11 @@ describe('접근성·내비게이션(#31 첫 조각, #123 사이드바)', () => 
     expect(cur()).toHaveTextContent('비교·결정')
     expect(within(navNode).getByRole('button', { name: '비교·결정' })).toHaveFocus()
     await userEvent.keyboard('{End}')
-    expect(cur()).toHaveTextContent('API 키')
+    expect(cur()).toHaveTextContent('감사 기록')                                     // approver 는 마지막에 감사 기록 탭이 있다
     await userEvent.keyboard('{ArrowDown}')                                          // 마지막 → 처음으로 순환
     expect(cur()).toHaveTextContent('대시보드')
     await userEvent.keyboard('{ArrowUp}')                                            // 처음 → 마지막
-    expect(cur()).toHaveTextContent('API 키')
+    expect(cur()).toHaveTextContent('감사 기록')
     await userEvent.keyboard('{Home}')
     expect(cur()).toHaveTextContent('대시보드')
   })

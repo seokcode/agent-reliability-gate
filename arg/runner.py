@@ -13,6 +13,35 @@ EVIDENCE_CRITERIA = (
 )
 
 
+class JudgeRunError(RuntimeError):
+    """판정을 하나도 쓸 수 없었다(모든 판정 호출이 실패). 오류를 무시하고 0점처럼 보고하지 않고 실행을 실패시킨다(#192)."""
+
+
+class JudgeOutputError(ValueError):
+    """판정 응답을 점수로 쓸 수 없다(잘림·형식 위반). DeepEval 이 이 예외를 지표 error 로 남겨 케이스가 status=error 가 된다(#192)."""
+
+
+def judge_output(r: dict, schema, usage: dict, lock: threading.Lock):
+    """판정 호출 한 번의 응답 처리: 사용량·finish_reason 집계 후 schema 로 파싱한다.
+    출력 상한에 잘린 응답(finish_reason=length)은 앞부분이 우연히 JSON 이어도 **파싱하지 않는다** — 잘린 판정이 점수로 섞이지 않게."""
+    truncated = r.get("finish_reason") == "length"
+    with lock:
+        usage["truncated"] = usage.get("truncated", 0) + (1 if truncated else 0)
+    text = r["text"]
+    if schema is None:
+        return text
+    if truncated:
+        raise JudgeOutputError("판정 응답이 출력 상한에 잘렸다(finish_reason=length) — 점수로 쓰지 않는다")
+    import re
+    m = re.search(r"\{.*\}", text, re.S)
+    try:
+        return schema.model_validate_json(m.group(0) if m else text)
+    except Exception as e:
+        with lock:
+            usage["parse_fail"] = usage.get("parse_fail", 0) + 1
+        raise JudgeOutputError(f"판정 응답 형식이 맞지 않는다(JSON 파싱 실패): {type(e).__name__}") from None
+
+
 def load_cases(path, limit=0):
     rows = [json.loads(l) for l in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
     return rows[:limit] if limit else rows
@@ -39,14 +68,17 @@ def load_prompt(name, prompts_dir=None):
 
 
 def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
-        limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None):
+        limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
+        cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False):
     from deepeval import evaluate
-    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig
+    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig, ErrorConfig
     from deepeval.metrics import BaseMetric, GEval
     from deepeval.models import DeepEvalBaseLLM
     from deepeval.test_case import LLMTestCase, LLMTestCaseParams
 
     labels = load_labels(cases_path)
+    from . import t1_rules as t1
+    t1_on = t1.parse(t1_rules)   # 결정적 1차 규칙(모델 호출 생략). 기본 꺼짐: 정답이 있는 평가에서 모델 점수가 오염되지 않게
 
     class ExactLabelMetric(BaseMetric):
         """규칙 지표(결정적, LLM 없음): 에이전트가 낸 라벨이 정답과 정확히 같은가."""
@@ -77,7 +109,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         호출마다 토큰·비용을 여기서 직접 합산한다."""
         def __init__(self, model="solar-pro4"):
             self.model, self._lock = model, threading.Lock()
-            self.usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost": 0.0, "cost_known": True}
+            self.usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost": 0.0, "cost_known": True,
+                          "truncated": 0, "parse_fail": 0}
 
         def load_model(self):
             return None
@@ -92,12 +125,13 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                     u["cost_known"] = False
                 else:
                     u["cost"] += r["cost_header"]
-            text = r["text"]
-            if schema is not None:
-                import re
-                m = re.search(r"\{.*\}", text, re.S)
-                return schema.model_validate_json(m.group(0) if m else text)
-            return text
+                # 판정 모델 식별자·실제 전송 매개변수(#191). 별칭 뒤 스냅샷이 바뀌면 비교 불가로 잡는다
+                if r.get("response_model") and r["response_model"] not in u.setdefault("response_models", []):
+                    u["response_models"].append(r["response_model"])
+                if "sent_params" in r and r["sent_params"] not in u.setdefault("sent_params", []):
+                    u["sent_params"].append(r["sent_params"])
+                u["applied_tweaks"] = sorted(set(u.get("applied_tweaks", [])) | set(r.get("applied_tweaks") or []))
+            return judge_output(r, schema, self.usage, self._lock)
 
         async def a_generate(self, prompt: str, schema=None):
             return await asyncio.to_thread(self.generate, prompt, schema)
@@ -116,6 +150,12 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         case, rep = job
         # LiteLLM 의 Langfuse(OTEL) 콜백은 metadata.trace_id 를 무시하고 임의 trace id 를 만든다(2026-10-19 실행확인).
         # 대신 호출마다 고유한 generation_name 을 주고, 실행 뒤 Langfuse 에서 이름으로 실제 trace id 를 찾는다.
+        if t1_on:
+            hit = t1.apply(case["evidence"], t1_on)
+            if hit is not None:     # 모델 호출 없음: 토큰·비용·지연 0, label_source=rule
+                rc = t1.rule_call(case["id"], rep, hit)
+                rc["category"] = None
+                return rc
         gen = f"agent-{case['id']}-r{rep}"
         t0 = time.time()
         if guard is not None:
@@ -144,21 +184,100 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     tcs = [LLMTestCase(name=f"{c['case_id']}#r{c['rep']}", input=by_id[c["case_id"]]["evidence"],
                        actual_output=c["text"], expected_output=by_id[c["case_id"]]["expected_root_cause"]) for c in calls]
     use_judge = judge not in (None, "", "none")  # --judge none: Evidence(판정) 없이 규칙 지표만(빠르고 판정 비용 0)
-    res = evaluate(test_cases=tcs, metrics=[ExactLabelMetric()] + ([evidence_metric] if use_judge else []),
-                   async_config=AsyncConfig(run_async=True, max_concurrent=6),
-                   display_config=DisplayConfig(show_indicator=False, print_results=False),
-                   cache_config=CacheConfig(write_cache=False, use_cache=False))
+    # 규칙이 라벨을 확정한 호출은 모델 출력이 아니므로 근거 판정(LLM)을 하지 않는다(비용 0, Evidence 는 '없음'으로 남는다).
+    judge_idx = [i for i, c in enumerate(calls) if c.get("label_source") != "rule"]
+    results = []
+    if judge_idx:
+        res = evaluate(test_cases=[tcs[i] for i in judge_idx], metrics=[ExactLabelMetric()] + ([evidence_metric] if use_judge else []),
+                       async_config=AsyncConfig(run_async=True, max_concurrent=6),
+                       display_config=DisplayConfig(show_indicator=False, print_results=False),
+                       cache_config=CacheConfig(write_cache=False, use_cache=False),
+                       # 판정 하나가 잘리거나 형식이 틀려도 실행 전체(이미 비용을 낸 에이전트 호출)를 버리지 않는다: 케이스 error 로 남긴다(#192)
+                       error_config=ErrorConfig(ignore_errors=True))
+        results = res.test_results
     scores = {}
-    for tr in res.test_results:
+    for tr in results:
         scores[tr.name] = {(m.name or "").split(" ")[0]: {"score": m.score, "success": m.success, "reason": m.reason, "error": m.error}
                            for m in tr.metrics_data}
+    for i, c in enumerate(calls):    # 규칙 호출의 정답 여부는 같은 규칙 지표(정확히 같은 라벨인가)로 직접 채점한다(LLM 없음)
+        if c.get("label_source") == "rule":
+            exp = (tcs[i].expected_output or "").strip()
+            ok = 1.0 if c["label"] == exp else 0.0
+            scores[tcs[i].name] = {"correctness": {"score": ok, "success": ok >= 1.0, "reason": f"pred={c['label']!r} expected={exp!r} (T1 규칙)", "error": None}}
     for c in calls:
         c["judge_scores"] = scores.get(f"{c['case_id']}#r{c['rep']}", {})
         c["category"] = by_id[c["case_id"]].get("category")
+    judged = [c["judge_scores"]["evidence"] for c in calls if "evidence" in c["judge_scores"]]
+    if use_judge and judged and all(e.get("error") for e in judged):
+        # ignore_errors 는 401·키 오류도 삼킨다: 판정이 전부 실패했으면 점수 없는 결과를 내지 않고 멈춘다
+        raise JudgeRunError(f"모든 판정 호출이 실패했다({len(judged)}건). 첫 오류: {str(judged[0].get('error'))[:300]}")
+
+    # 교차 판정(arg/judges.py): 고위험 라벨 케이스만 다른 모델로 같은 기준(EVIDENCE_CRITERIA)을 한 번 더 채점한다.
+    # 교차 모델의 키가 없거나 호출이 실패해도 전체 실행은 실패시키지 않고 건너뛴 사실만 기록한다(오픈소스라 제공사가 사용자마다 다르다).
+    from . import judges
+    cross_on = use_judge and not judges.is_off(cross_judge)
+    cross_labels_t = judges.parse_labels(cross_labels)
+    cross_status, cross_usage = None, None
+    if cross_on:
+        idxs = judges.cross_targets(calls, cross_labels_t)
+        if not idxs:
+            cross_status = "skipped_no_targets"
+        else:
+            cross_llm = JudgeLLM(cross_judge)
+            cross_metric = GEval(name="evidence", criteria=EVIDENCE_CRITERIA,
+                                 evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT],
+                                 model=cross_llm, threshold=0.5, async_mode=True)
+            try:
+                cres = evaluate(test_cases=[tcs[i] for i in idxs], metrics=[cross_metric],
+                                async_config=AsyncConfig(run_async=True, max_concurrent=6),
+                                display_config=DisplayConfig(show_indicator=False, print_results=False),
+                                cache_config=CacheConfig(write_cache=False, use_cache=False),
+                                error_config=ErrorConfig(ignore_errors=True))
+                cscores = {tr.name: {"score": m.score, "success": m.success, "reason": m.reason, "error": m.error}
+                           for tr in cres.test_results for m in tr.metrics_data}
+                got = 0
+                for i in idxs:
+                    c = calls[i]
+                    cs = cscores.get(tcs[i].name) or {}
+                    c["judge_cross_scores"] = {"evidence": cs}
+                    ms = (c["judge_scores"].get("evidence") or {})
+                    if cs.get("score") is not None and ms.get("score") is not None:
+                        got += 1
+                        c["cross_disagree"] = bool(ms.get("success")) != bool(cs.get("success"))
+                cross_status = "ok" if got else "unavailable"
+                if cross_recheck:
+                    # 갈린 호출만 1회 재검토(조정 라운드). 일치하면 사람 검토를 생략하고, 그래도 갈리면 사람 검토로 보낸다.
+                    dis = [i for i in idxs if calls[i].get("cross_disagree")]
+
+                    def _recheck(i):
+                        c = calls[i]
+                        ms = c["judge_scores"].get("evidence") or {}
+                        cs = c["judge_cross_scores"]["evidence"]
+                        return i, judges.recheck_call(judge_llm.generate, cross_llm.generate, EVIDENCE_CRITERIA,
+                                                      by_id[c["case_id"]]["evidence"], c["text"],
+                                                      bool(ms.get("success")), ms.get("reason"), bool(cs.get("success")), cs.get("reason"))
+                    if dis:
+                        with cf.ThreadPoolExecutor(min(workers, 4)) as ex2:
+                            for i, rr in ex2.map(_recheck, dis):
+                                calls[i]["judge_recheck"] = rr
+                                calls[i]["cross_disagree"] = not rr["resolved"]   # 재검토 후에도 갈릴 때만 사람 검토
+                        rs = judges.recheck_summary(calls)
+                        log(f"교차 판정 갈림 {rs['triggered']}건 재검토: 일치 {rs['resolved']}건(사람 검토 생략), 여전히 갈림 {rs['persisted']}건(사람 검토)")
+            except Exception as e:  # 잔액 부족·키 없음·미등록 모델 등: 교차만 건너뛴다
+                cross_status = "unavailable"
+                log(f"교차 판정 {cross_judge!r} 건너뜀(전체 실행은 계속): {type(e).__name__}: {str(e)[:160]}")
+            cross_usage = cross_llm.usage
+            if cross_status == "unavailable":
+                log(f"교차 판정 {cross_judge!r}: 사용할 수 있는 점수가 없어 이번 실행에서는 교차 판정 없이 진행했다")
     return {"config": {"cases_file": str(cases_path), "cases_digest": ac.cases_digest(cases_path),
                        "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt, "prompt_digest": prompt_digest(tmpl),
                        "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,
                        "agent_price_registered": priced, "runner": "deepeval", "run_id": run_id, "ref": ref,
                        **({"tags": tags} if tags else {}),
+                       **({"t1_rules": list(t1_on), "t1_rule_calls": sum(1 for c in calls if c.get("label_source") == "rule")} if t1_on else {}),
+                       **({"cross_judge_model": cross_judge, "cross_labels": list(cross_labels_t), "cross_status": cross_status,
+                                    "cross_same_provider": judges.same_provider(judge, cross_judge),
+                                    "cross_recheck": bool(cross_recheck)} if cross_on else {}),
                        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
-            "calls": calls, "judge_usage": judge_llm.usage}
+            "calls": calls, "judge_usage": judge_llm.usage,
+            **({"judge_cross_usage": cross_usage} if cross_usage else {})}

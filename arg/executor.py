@@ -22,6 +22,7 @@ class RunRequest:
     dataset_version: str
     dataset_digest: str
     dataset_source_uri: str | None
+    dataset_id: str | None = None      # source_uri 가 없으면 Job 이 ARG API 의 export.jsonl 로 아이템을 읽는다
 
 
 class Executor(Protocol):

@@ -11,7 +11,7 @@ NEW = ["unsupported", "build_error", "not_found", "rate_exceeded"]
 
 
 def test_every_label_has_definition_and_no_duplicates():
-    assert len(set(labels.ALL)) == len(labels.ALL) == 13
+    assert len(set(labels.ALL)) == len(labels.ALL) == 14
     assert set(labels.DEFINITIONS) == set(labels.ALL)
     assert all(labels.DEFINITIONS[l].strip() for l in labels.ALL)
 

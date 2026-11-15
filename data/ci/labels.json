@@ -1,1 +1,1 @@
-["dependency_conflict", "compile_error", "test_failure", "image_pull_error", "oom_killed", "missing_secret_or_config", "network_error", "permission_denied", "unsupported", "build_error", "not_found", "rate_exceeded", "other", "network_timeout"]
+["dependency_conflict", "compile_error", "test_failure", "image_pull_error", "oom_killed", "missing_secret_or_config", "network_error", "permission_denied", "unsupported", "build_error", "not_found", "rate_exceeded", "other", "unspecified_failure", "network_timeout"]

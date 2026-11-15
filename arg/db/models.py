@@ -382,6 +382,7 @@ class EvaluationRun(Stamped, Base):
     status: Mapped[RunStatus] = mapped_column(Enum(RunStatus, name="run_status"), default=RunStatus.queued, index=True)
     executor: Mapped[Executor] = mapped_column(Enum(Executor, name="run_executor"), default=Executor.local)
     job_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    external: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))   # CI 가 돌리고 결과만 올리는 실행(실행기 호출 없음)
     requested_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
     started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -6,6 +6,7 @@
   arg review  list|apply|report --run out/head.json                                 사람 검토 항목(임시 판단·최종 결정용 리포트)
   arg publish out/cmp.json --to frontend/public/data                                화면용 정적 JSON 복사
   arg gate    out/cmp.json --policy policies/default.yaml [--allow-not-ready]     release 결정(pass/warn/fail/not_ready), 종료 코드로 CI 를 차단
+  arg policy check|calibrate|approve ...                                            정책 임계값 점검·보정 제안·사람의 승인 기록(arg/policy_tools.py)
   arg push-scores --run out/head.json                                               케이스별 점수를 trace 에 score 로 적재(멱등)
   arg usage PATH... [--group team,agent] [--budgets b.yaml --check]                  토큰·비용 집계·예산 검사(읽기 전용, #130)
   arg gen build|verify|synth|import                                                   생성형 평가 케이스 만들기(#129)
@@ -13,7 +14,7 @@
   arg db upgrade [--to head]                                                        alembic upgrade 를 프로그램적으로 실행
   arg db check                                                                      연결 + 스키마 head 검사(exit 0/1/2, CI·헬스체크용)
 설정은 환경변수(.env.example 참고). 비교는 report-only 라서 결과가 나빠도 실패 종료 코드를 내지 않는다."""
-import argparse, json, pathlib, shutil, sys, time
+import argparse, json, os, pathlib, shutil, sys, time
 
 from . import common as ac
 from .mdutil import md_cell
@@ -35,6 +36,52 @@ def _stdout():
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
+
+
+def cmd_datasets_suggest(a):
+    """사람 감사용 '자동 제안 + 확인만' 목록을 만든다. 결정적 규칙(T1)만 쓰며 모델 호출이 없다. 제안은 정답이 아니다 — 사람이 확인해야 정답이 된다."""
+    import csv
+    from . import t1_rules as t1
+    ids = None
+    if a.ids:
+        with open(a.ids, encoding="utf-8-sig", newline="") as f:
+            ids = [r["id"] for r in csv.DictReader(f)]
+    rows = []
+    for line in open(a.cases, encoding="utf-8"):
+        if not line.strip():
+            continue
+        c = json.loads(line)
+        cid = c.get("id") or c.get("case_id")
+        if ids is not None and cid not in ids:
+            continue
+        log = c.get("evidence") or c.get("log") or ""
+        sg = t1.suggest(log)
+        rows.append({"id": cid, "repo": c.get("repo", ""), "suggested_label": sg["suggested_label"], "tier": sg["tier"], "rule": sg["rule"],
+                     "reason": sg["reason"], "human_label": ""})
+    out = pathlib.Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.suffix.lower() == ".json":
+        out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    else:
+        with open(out, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=["id", "repo", "suggested_label", "tier", "rule", "reason", "human_label"])
+            w.writeheader(); w.writerows(rows)
+    n = sum(1 for r in rows if r["suggested_label"])
+    w = sum(1 for r in rows if r["tier"] == "weak")
+    print(f"{len(rows)}건 중 자동 제안 {n}건(strict: 래퍼 줄만 있고 실패한 단계의 출력이 없음), 약한 힌트 {w}건(weak: 단계 출력이 있어 원인일 수 있음). "
+          f"제안은 정답이 아니며 사람이 확인해야 한다 -> {out}")
+    return 0
+
+
+def cmd_judges(a):
+    from . import judges
+    print(judges.render(judges.resolve(a.main, a.cross, a.cross_labels)))
+    return 0
+
+
+def cmd_setup(a):
+    from . import setup_cmd
+    return setup_cmd.run(a)
 
 
 # ---------------------------------------------------------------- run / convert
@@ -60,11 +107,21 @@ def cmd_run(a):
     cases = a.cases or str(ac.data_dir() / "ci_failure_cases.jsonl")
     t0 = time.time()
     try:
+        from . import judges
+        for n in judges.notes(a.judge, a.cross_judge):
+            print(f"[판정 모델 안내] {n}", file=sys.stderr)
+        for w in judges.warnings(a.judge, a.cross_judge):
+            print(f"[판정 모델 경고] {w}", file=sys.stderr)
         raw = runner.run(a.model, a.prompt, cases, a.repeats, a.workers, a.judge, a.max_tokens, a.temperature, a.limit,
                          run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True),
-                         tags=tags or None, guard=guard if guard.active else None)
+                         tags=tags or None, guard=guard if guard.active else None,
+                         cross_judge=a.cross_judge, cross_labels=a.cross_labels, t1_rules=a.t1_rules,
+                         cross_recheck=a.cross_recheck)
     except BudgetExceeded as e:
         print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
+        return 1
+    except runner.JudgeRunError as e:
+        print(f"arg run: 판정을 하나도 쓸 수 없어 실행을 멈췄다(결과 파일은 쓰지 않음). 판정 모델 이름·키·게이트웨이를 확인할 것: {e}", file=sys.stderr)
         return 1
     _w(out.with_suffix(".raw.json"), raw)
     checker = None
@@ -154,6 +211,53 @@ def cmd_gate(a):
     if out["decision"] == "not_ready" and a.allow_not_ready:
         code = 0
     return code
+
+
+def cmd_policy(a):
+    """정책 임계값 도구(check/calibrate/approve). 승인은 사람이 명시적으로 하며 보정은 제안만 한다(파일 자동 덮어쓰기 없음)."""
+    from . import policy as pol
+    from . import policy_tools as pt
+    _stdout()
+    if a.policy_cmd == "check":
+        ok, msg = pt.check(a.policy)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 2
+    try:
+        if a.policy_cmd == "approve":
+            digest = a.dataset_digest
+            if a.from_cmp:
+                digest = ((_r(a.from_cmp).get("head") or {}).get("dataset") or {}).get("digest")
+                if not digest:
+                    print("--from-cmp 비교 결과에 head.dataset.digest 가 없다", file=sys.stderr)
+                    return 2
+            changes, note = pt.approve(a.policy, a.by, a.evidence, thresholds=a.thresholds, dataset_digest=digest, yes=a.yes)
+            print(f"승인 기록({note}): " + json.dumps(changes, ensure_ascii=False))
+            print("승인은 사람이 검토 후 내리는 결정이다. 이 명령은 --by 로 적은 사람의 결정을 파일에 기록할 뿐이다.")
+            return 0
+        base_raw = pt.yaml.safe_load(pathlib.Path(a.policy).read_text(encoding="utf-8"))
+        pol.load(base_raw)
+        results = {}
+        for p in a.cmp:
+            r = _r(p)
+            results[pt._name(r, pathlib.Path(p).stem)] = r
+        truth = json.loads(pathlib.Path(a.truth).read_text(encoding="utf-8")) if a.truth else None
+        if truth is not None:
+            missing = [n for n in results if n not in truth]
+            if missing:
+                print(f"--truth 에 없는 비교: {missing}", file=sys.stderr)
+                return 2
+        groups = json.loads(pathlib.Path(a.groups).read_text(encoding="utf-8")) if a.groups else None
+        rep = pt.calibrate(results, base_raw, truth=truth, groups=groups, material_pp=a.material_pp)
+        print(pt.render(rep))
+        if a.json_out:
+            _w(a.json_out, rep)
+        if a.write:
+            dst = pt.write_copy(a.policy, a.write, rep["proposed"], "보정 근거: " + rep["split"]["truth"])
+            print(f"제안 값을 사본으로 저장: {dst} (승인 전, 원본은 그대로)")
+    except (pol.PolicyError, OSError, ValueError, KeyError) as e:
+        print(f"오류: {e}", file=sys.stderr)
+        return 2
+    return 0
 
 
 def cmd_convert(a):
@@ -531,8 +635,35 @@ def cmd_matrix(a):
 def cmd_scan(a):
     """취약점 스캐너(Trivy)를 **명시한 경로로** 실행해 보고서를 만든다(#150). 스캐너는 ARG 에 포함되지 않은 선택 도구다. 사용자 CI 러너에서만 쓴다."""
     from . import vulnscan as vs
+    verification = None
+    if a.verify_asset or a.verify_bundle or a.trivy_version:
+        if not (a.verify_asset and a.verify_bundle and a.trivy_version):
+            print("arg scan: --verify-asset, --verify-bundle, --trivy-version 은 함께 준다", file=sys.stderr)
+            return 2
+        import shutil
+        import tempfile
+        workdir = tempfile.mkdtemp(prefix="arg-scan-verify-")        # 0700, 이 실행만 쓴다
+        try:
+            try:
+                verification = vs.verify_scanner_release(a.verify_asset, a.verify_bundle, a.trivy_version, a.trivy, workdir, a.cosign)
+            except vs.ScanError as e:
+                print("arg scan:", e, file=sys.stderr)
+                return 2
+            if not verification["verified"]:
+                # 서명을 확인하지 못한 스캐너는 실행하지 않는다(not_ready). 보고서도 만들지 않는다
+                print(f"arg scan: NOT READY — 스캐너 배포본 서명 미검증: {verification['reason']}", file=sys.stderr)
+                return 1
+            print(f"스캐너 배포본 서명 검증됨: {verification['asset']} ({verification['signer']})")
+            exe = verification.pop("executable")       # 검증한 바이트에서 꺼낸 사본만 실행한다(--trivy 경로를 다시 열지 않는다)
+            return _scan_report(a, vs, exe, verification)
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+    return _scan_report(a, vs, a.trivy, None)
+
+
+def _scan_report(a, vs, trivy: str, verification: dict | None) -> int:
     try:
-        rep = vs.run_scan(a.trivy, a.target, a.out, a.kind, a.cache_dir, a.skip_db_update, a.file_pattern)
+        rep = vs.run_scan(trivy, a.target, a.out, a.kind, a.cache_dir, a.skip_db_update, a.file_pattern, verification=verification)
     except vs.ScanError as e:
         print("arg scan:", e, file=sys.stderr)
         return 2
@@ -549,7 +680,7 @@ def cmd_scan_compare(a):
     from . import vulnscan as vs
     try:
         res = vs.compare(vs.load_report(a.base), vs.load_report(a.head), a.fail_on, a.warn_on, a.only_fixed,
-                         [x for x in (a.expect or "").split(",") if x], a.allow_db_drift)
+                         [x for x in (a.expect or "").split(",") if x], a.allow_db_drift, a.require_verified_scanner)
     except vs.ScanError as e:
         print("arg scan-compare:", e, file=sys.stderr)
         return 2
@@ -564,12 +695,38 @@ def cmd_scan_compare(a):
     return {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}[res["decision"]]
 
 
+def cmd_zap_diff(a):
+    """OWASP ZAP 보고서 두 개(base, head)를 비교해 PR 이 만든 변화로 판정한다(프로토타입). fail/not_ready 는 종료 코드 1."""
+    from . import zapdiff as zd
+    try:
+        ign = zd.load_ignore(a.ignore_file) if a.ignore_file else []
+        ign += [{"id": i, "reason": "명령줄 --ignore"} for i in (a.ignore or [])]
+        res = zd.compare(zd.load_report(a.base), zd.load_report(a.head), a.fail_on.upper(), a.warn_on.upper(), a.min_confidence.upper(), ign, a.allow_drift)
+    except zd.ZapError as e:
+        print("arg zap-diff:", e, file=sys.stderr)
+        return 2
+    md = zd.markdown(res)
+    if a.out:
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.md:
+        pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.md).write_text(md, encoding="utf-8")
+    print(md)
+    return {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}[res["decision"]]
+
+
 def cmd_web_check(a):
     """배포된 URL 의 응답 헤더를 점검한다(#154). 헤더 경고는 차단하지 않고(warn) 종료 코드 0, 요청 실패는 2."""
     from . import webcheck as wc
+    from . import webprobe as wp
     try:
-        res = wc.evaluate(wc.fetch(a.url, allow_private=a.allow_private, timeout=a.timeout))
-    except wc.WebCheckError as e:
+        sess = wp.load_session(a.session_file) if (a.session_file or os.environ.get("ARG_PROBE_COOKIE") or os.environ.get("ARG_PROBE_HEADER")) else None
+        res = wc.evaluate(wc.fetch(a.url, allow_private=a.allow_private, timeout=a.timeout, probe=not a.no_probe,
+                                   session_headers=({**sess.headers_for_request(), **({"Cookie": ";".join(f"{k}={v}" for k, v in sess.cookies().items())} if sess.cookies() else {})} if sess else None)))
+        if sess:
+            res["session"] = sess.summary()
+    except (wc.WebCheckError, wp.ProbeError) as e:
         print("arg web-check:", e, file=sys.stderr)
         return 2
     md = wc.markdown(res)
@@ -580,6 +737,57 @@ def cmd_web_check(a):
         pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
         pathlib.Path(a.md).write_text(md, encoding="utf-8")
     print(md)
+    return 0
+
+
+def cmd_web_probe(a):
+    """허가받은 대상에만 하는 능동 점검(A01·A05·A07). 허가 확인에 실패하면 요청 없이 종료 코드 2."""
+    from . import webprobe as wp
+    try:
+        sess = wp.load_session(a.session_file) if (a.session_file or os.environ.get("ARG_PROBE_COOKIE") or os.environ.get("ARG_PROBE_HEADER")) else None
+        extra = {}
+        for kv in a.login_field or []:
+            if "=" not in kv:
+                raise wp.ProbeError("--login-field 는 이름=값 형식이다")
+            k, v = kv.split("=", 1)
+            extra[k] = v
+        res = wp.probe(a.url, allowlist=a.allowlist, i_own_this_target=a.i_own_this_target, allow_public=a.allow_public, protected_paths=a.protected_path,
+                       reflect_path=a.reflect_path, reflect_param=a.reflect_param, login_path=a.login_path, user_field=a.user_field, pass_field=a.pass_field,
+                       attempts=a.attempts, max_requests=a.max_requests, interval=a.interval, timeout=a.timeout, session=sess,
+                       crawl_depth=a.crawl_depth, crawl_pages=a.crawl_pages, known_paths=a.known_paths, login_method=a.login_method,
+                       login_format=a.login_format, login_extra=extra, login_csrf=a.login_csrf, login_page=a.login_page,
+                       redirect_path=a.redirect_path, redirect_param=a.redirect_param, strict_rate_limit=a.strict_rate_limit, session_id_path=a.session_id_path,
+                       session_id_cookie=a.session_id_cookie, session_id_method=a.session_id_method)
+    except (wp.ProbeRefused, wp.ProbeError) as e:
+        print("arg web-probe:", e, file=sys.stderr)
+        return 2
+    md = wp.markdown(res)
+    if a.out:
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.md:
+        pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.md).write_text(md, encoding="utf-8")
+    print(md)
+    return 0
+
+
+def cmd_web_lab(a):
+    """정답을 아는 취약 연습 앱을 127.0.0.1 에 띄우고 정답표를 출력한다(Ctrl+C 로 종료). 점검 도구의 재현율·오탐을 재는 대상."""
+    from .gen import weblab
+    try:
+        spec = weblab.generate(a.seed, a.variant, a.plant)
+    except weblab.WebLabError as e:
+        print("arg web-lab:", e, file=sys.stderr)
+        return 2
+    with weblab.PracticeApp(spec, port=a.port) as app:
+        print(weblab.dumps(spec))
+        print(f"연습 앱: {app.url}  (127.0.0.1 전용, Ctrl+C 로 종료)", flush=True)
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
     return 0
 
 
@@ -728,10 +936,42 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="arg", description="ARG: 모델·프롬프트 변경 전후(base/head) 비교 (v0.1 report-only)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    ds = sub.add_parser("datasets", help="평가 데이터셋 도구").add_subparsers(dest="ds_cmd", required=True)
+    sg = ds.add_parser("suggest", help="사람 감사용 라벨 자동 제안(결정적 규칙 T1, 모델 호출 없음). 제안일 뿐 정답이 아니다")
+    sg.add_argument("--cases", required=True, help="케이스 jsonl(id + evidence 또는 log)")
+    sg.add_argument("--ids", help="감사 대상 id 목록 CSV(id 열). 없으면 전체")
+    sg.add_argument("--out", required=True, help="출력(.csv 또는 .json)")
+    sg.set_defaults(fn=cmd_datasets_suggest)
+    st = sub.add_parser("setup", help="사용할 제공사·판정 모델을 고르고 키 설정을 안내한다(기본은 계획만 출력, 파일은 --write 를 줄 때만 쓴다)")
+    st.add_argument("--providers", help="쓸 제공사(쉼표): upstage,openai,anthropic,google")
+    st.add_argument("--main", help="메인 판정 모델(없으면 추천)"); st.add_argument("--cross", help="교차 판정 모델(없으면 추천, none 이면 끔)")
+    st.add_argument("--gateway-url", help="모델 게이트웨이 주소(기본 ARG_GATEWAY_URL 또는 http://127.0.0.1:4000)")
+    st.add_argument("--env-file", help="ARG .env 경로(기본: 저장소 루트 .env)")
+    st.add_argument("--print", dest="print_plan", action="store_true", help="계획만 출력(기본 동작, 아무 파일도 쓰지 않는다)")
+    st.add_argument("--write", action="store_true", help="ARG .env 에 ARG_* 값만 기록한다(기존 파일은 .env.bak 로 백업, 다른 줄은 보존)")
+    st.add_argument("--print-gateway-config", action="store_true", help="선택한 모델의 LiteLLM model_list 설정 조각을 출력한다(키 값 없음)")
+    st.add_argument("--check", action="store_true", help="게이트웨이 도달·모델 목록만 점검한다(모델 호출·토큰 소비 없음)")
+    st.add_argument("--interactive", action="store_true", help="질문하며 정한다(터미널에서만)")
+    st.add_argument("--write-keys", action="store_true", help="현재 환경변수의 제공사 키를 --gateway-env 파일에 쓴다(홈 안 경로만, 권한 0600, 값은 출력하지 않는다)")
+    st.add_argument("--gateway-env", help="--write-keys 로 쓸 게이트웨이용 env 파일 경로")
+    st.set_defaults(fn=cmd_setup)
+    jg = sub.add_parser("judges", help="판정 모델 구성(메인 + 고위험 교차)과 우리가 한 검증 요약, 경고를 보여 준다")
+    jg.add_argument("--main"); jg.add_argument("--cross"); jg.add_argument("--cross-labels")
+    jg.set_defaults(fn=cmd_judges)
     r = sub.add_parser("run", help="에이전트 실행 + 채점 + 공통 JSON")
     r.add_argument("--ref", required=True); r.add_argument("--run-id")
     r.add_argument("--model", required=True); r.add_argument("--prompt", required=True)
-    r.add_argument("--cases"); r.add_argument("--prompts-dir"); r.add_argument("--judge", default="solar-pro4")
+    r.add_argument("--cases"); r.add_argument("--prompts-dir")
+    from . import judges as _jd
+    r.add_argument("--judge", default=ac.cfg("ARG_JUDGE") or _jd.DEFAULT_MAIN, help="메인 판정 모델(기본 %(default)s, none 이면 판정 없이 규칙 지표만)")
+    r.add_argument("--cross-judge", default=ac.cfg("ARG_CROSS_JUDGE") or _jd.DEFAULT_CROSS,
+                   help="교차 판정 모델(기본 %(default)s, none 이면 끔). 고위험 라벨 케이스만 한 번 더 채점하고 메인과 갈리면 사람 검토로 보낸다")
+    r.add_argument("--cross-labels", default=",".join(_jd.DEFAULT_CROSS_LABELS), help="교차 판정할 고위험 라벨(쉼표 구분, 기본 %(default)s)")
+    r.add_argument("--cross-recheck", action=argparse.BooleanOptionalAction, default=False,
+                   help="메인·교차 판정이 갈리면 서로의 판정·이유를 보여 주고 1회 재검토한 뒤, 그래도 갈릴 때만 사람 검토로 보낸다(기본 꺼짐: 갈리자마자 사람 검토. 같은 제공사 구성에서는 재검토가 오판 포착률을 떨어뜨려 켜지 않기를 권한다, docs/judges.md)")
+    r.add_argument("--t1-rules", default=None,
+                   help="결정적 1차 규칙(모델 호출 생략, 쉼표 구분). 현재 unspecified: 래퍼 줄(종료 코드 등)만 있고 원인 줄이 없으면 unspecified_failure 로 확정. "
+                        "기본은 꺼짐 — 정답이 있는 평가에서 켜면 모델이 아니라 규칙의 점수가 섞인다(docs/labels.md)")
     r.add_argument("--repeats", type=int, default=3); r.add_argument("--workers", type=int, default=4)
     r.add_argument("--limit", type=int, default=0); r.add_argument("--max-tokens", type=int, default=120)
     r.add_argument("--temperature", type=float, default=0.0); r.add_argument("--out")
@@ -762,6 +1002,22 @@ def main(argv=None):
     g = sub.add_parser("gate"); g.add_argument("cmp"); g.add_argument("--policy", required=True)
     g.add_argument("--out"); g.add_argument("--allow-not-ready", action="store_true")
     g.set_defaults(fn=cmd_gate)
+
+    pp = sub.add_parser("policy", help="정책 임계값 점검·보정 제안·승인 기록(모델 호출 없음). 보정은 제안만, 승인은 사람이 명시적으로")
+    pp_sub = pp.add_subparsers(dest="policy_cmd", required=True)
+    ppc = pp_sub.add_parser("check", help="정책 파일 검증(직접 수정한 뒤 확인)"); ppc.add_argument("policy"); ppc.set_defaults(fn=cmd_policy)
+    ppk = pp_sub.add_parser("calibrate", help="내 비교 결과(케이스별 정오 포함)로 small_drop 임계값 후보를 제안(보정용/검증용 분할)")
+    ppk.add_argument("cmp", nargs="+", help="arg compare 가 만든 비교 JSON(퇴행 있는 변경과 없는 변경을 함께)")
+    ppk.add_argument("--policy", required=True); ppk.add_argument("--truth", help="실제 퇴행 여부 JSON {비교 이름(head run_id): true/false}. 없으면 기본 정의")
+    ppk.add_argument("--groups", help="케이스 묶음 JSON {case_id: 묶음(예: 저장소)}. 묶음 단위로 보정용/검증용을 나눈다")
+    ppk.add_argument("--material-pp", type=float, default=3.0, help="기본 정의의 실질 하락폭(%%p)")
+    ppk.add_argument("--write", help="제안 값을 담은 사본 YAML 경로(입력과 달라야 함, 승인 전 상태)"); ppk.add_argument("--json-out")
+    ppk.set_defaults(fn=cmd_policy)
+    ppa = pp_sub.add_parser("approve", help="사람이 임계값·데이터셋을 승인했음을 정책 파일의 approval 에 기록(--yes 가 있어야 씀)")
+    ppa.add_argument("policy"); ppa.add_argument("--by", required=True, help="승인하는 사람"); ppa.add_argument("--evidence", required=True, help="검토 근거(보고서·PR 링크)")
+    ppa.add_argument("--thresholds", action="store_true", help="임계값을 승인"); ppa.add_argument("--dataset-digest", help="승인할 데이터셋 지문")
+    ppa.add_argument("--from-cmp", help="이 비교 JSON 의 head 데이터셋 지문을 승인 대상으로 사용"); ppa.add_argument("--yes", action="store_true")
+    ppa.set_defaults(fn=cmd_policy)
 
     us_ = sub.add_parser("usage", help="저장된 결과 파일의 토큰·비용 합산(읽기 전용, #130)")
     us_.add_argument("paths", nargs="+", help="결과·비교·결정 JSON 파일 또는 폴더")
@@ -803,6 +1059,10 @@ def main(argv=None):
     sc.add_argument("--kind", choices=["fs", "image"], default="fs"); sc.add_argument("--out", required=True)
     sc.add_argument("--cache-dir", help="취약점 DB 캐시 폴더(DB 시점을 보고서에 기록한다)"); sc.add_argument("--skip-db-update", action="store_true", help="DB 를 갱신하지 않는다(전후 비교는 같은 DB 로 해야 한다)")
     sc.add_argument("--file-pattern", action="append", help="스캐너가 못 알아보는 파일 이름 지정. 예: pip:requirements.*\\.lock (기본: pip:requirements.*\\.lock)")
+    sc.add_argument("--verify-asset", help="스캐너 릴리스 아카이브(예: trivy_0.76.1_macOS-ARM64.tar.gz). 주면 서명을 검증한 뒤에만 스캔한다(#181)")
+    sc.add_argument("--verify-bundle", help="그 아카이브의 sigstore 번들(<아카이브>.sigstore.json)")
+    sc.add_argument("--trivy-version", help="릴리스 태그(예: v0.76.1). 서명 주체를 이 태그의 릴리스 워크플로로 고정한다")
+    sc.add_argument("--cosign", default="cosign", help="cosign 실행 파일 경로(외부 도구)")
     sc.set_defaults(fn=cmd_scan)
     sx = sub.add_parser("scan-compare", help="두 취약점 보고서(base, head)를 비교해 PR 이 만든 변화로 판정(#150)")
     sx.add_argument("base"); sx.add_argument("head")
@@ -810,10 +1070,50 @@ def main(argv=None):
     sx.add_argument("--only-fixed", action="store_true", help="수정 버전이 있는 취약점만 센다")
     sx.add_argument("--expect", help="스캐너가 봐야 하는 생태계(쉼표 구분, 예: pip,npm). 빠지면 not_ready")
     sx.add_argument("--allow-db-drift", action="store_true", help="DB 시점이 다르거나 모르는 것을 not_ready 로 보지 않는다(주의로만 표시)")
+    sx.add_argument("--require-verified-scanner", action="store_true", help="양쪽 보고서의 스캐너 배포본 서명이 검증되지 않았으면 not_ready(#181)")
     sx.add_argument("--out"); sx.add_argument("--md"); sx.set_defaults(fn=cmd_scan_compare)
+    zd_ = sub.add_parser("zap-diff", help="OWASP ZAP 보고서(traditional-json) 두 개를 비교해 PR 이 만든 변화로 판정(프로토타입, ZAP 은 외부 도구)")
+    zd_.add_argument("base"); zd_.add_argument("head")
+    zd_.add_argument("--fail-on", default="HIGH", choices=["high", "medium", "low", "info", "HIGH", "MEDIUM", "LOW", "INFO"], help="이 위험도 이상의 새 지적이 있으면 FAIL(기본 HIGH)")
+    zd_.add_argument("--warn-on", default="MEDIUM", choices=["high", "medium", "low", "info", "HIGH", "MEDIUM", "LOW", "INFO"], help="이 위험도 이상이면 WARN(기본 MEDIUM)")
+    zd_.add_argument("--min-confidence", default="LOW", choices=["low", "medium", "high", "confirmed", "LOW", "MEDIUM", "HIGH", "CONFIRMED"], help="이 신뢰도 미만의 지적은 세지 않는다(기본 LOW)")
+    zd_.add_argument("--ignore", action="append", help="무시할 ZAP 지적 id(alertRef 또는 pluginid, 반복 가능). 사유가 남도록 --ignore-file 을 권장")
+    zd_.add_argument("--ignore-file", help='무시 목록 JSON {"ignore":[{"id","reason","expires"?}]} — 사유 필수, 만료되면 다시 센다')
+    zd_.add_argument("--allow-drift", action="store_true", help="ZAP 버전·대상·점검 범위 불일치를 not_ready 로 보지 않는다(주의로만 표시)")
+    zd_.add_argument("--out"); zd_.add_argument("--md"); zd_.set_defaults(fn=cmd_zap_diff)
     wcp = sub.add_parser("web-check", help="배포된 URL 의 응답 헤더 점검(#154, 모델 호출 없음)")
     wcp.add_argument("url"); wcp.add_argument("--allow-private", action="store_true", help="사설·루프백 주소 허용(로컬 시험용, 기본은 막음)")
+    wcp.add_argument("--no-probe", action="store_true", help="이상 입력 요청(스택 트레이스 점검)을 보내지 않는다(요청 1회만)")
+    wcp.add_argument("--session-file", help="인증 세션 파일(줄마다 `Header: 값` 또는 `a=b; c=d` 쿠키). 값은 출력·기록하지 않고 처음 요청한 출처에만 보낸다. 환경변수 ARG_PROBE_COOKIE·ARG_PROBE_HEADER 도 가능")
     wcp.add_argument("--timeout", type=float, default=10.0); wcp.add_argument("--out"); wcp.add_argument("--md"); wcp.set_defaults(fn=cmd_web_check)
+    wpp = sub.add_parser("web-probe", help="허가받은 대상에만 하는 능동 점검(A01·A05·A07, 모델 호출 없음). 허용 목록 또는 --i-own-this-target 필요")
+    wpp.add_argument("url")
+    wpp.add_argument("--allowlist", help='허용 목록 JSON: {"targets":[{"host","port"?,"owner","confirmation","expires"?}]} (docs/web-probe.md)')
+    wpp.add_argument("--i-own-this-target", action="store_true", help="이 대상은 내가 소유하거나 허가받았다(사설·루프백 주소에만 통한다)")
+    wpp.add_argument("--allow-public", action="store_true", help="공개 주소 허용(허용 목록 항목도 있어야 한다. 기본은 거부)")
+    wpp.add_argument("--protected-path", action="append", help="인증 없이 접근되면 안 되는 경로(A01, 반복 가능)")
+    wpp.add_argument("--reflect-path"); wpp.add_argument("--reflect-param", help="입력이 반사되는지 볼 경로와 쿼리 파라미터 이름(A05)")
+    wpp.add_argument("--login-path", help="로그인 POST 경로(A07: 존재하지 않는 계정에 틀린 비밀번호만 보낸다)")
+    wpp.add_argument("--user-field", default="username"); wpp.add_argument("--pass-field", default="password")
+    wpp.add_argument("--attempts", type=int, default=6, help="로그인 시도 횟수(1~10, 기본 6)")
+    wpp.add_argument("--max-requests", type=int, default=None, help="총 요청 상한(1~100). 생략하면 계획한 요청 수(최소 20)로 자동 설정")
+    wpp.add_argument("--session-file", help="인증 세션 파일(줄마다 `Header: 값` 또는 `a=b; c=d` 쿠키, .gitignore 되는 로컬 파일). 값은 출력·기록하지 않고 접속 대상에만 보낸다. 환경변수 ARG_PROBE_COOKIE·ARG_PROBE_HEADER 도 가능")
+    wpp.add_argument("--crawl-depth", type=int, default=0, help="허가 대상 안 같은 출처 링크 크롤링 깊이(0=안 함, 최대 3). 시작 `/` + robots.txt·sitemap.xml")
+    wpp.add_argument("--crawl-pages", type=int, default=10, help="크롤링 페이지 수 상한(1~40, 기본 10)")
+    wpp.add_argument("--known-paths", help="알려진 노출 경로 프로필(쉼표 구분): common, wordpress, juice-shop. 본문 서명이 맞을 때만 지적")
+    wpp.add_argument("--login-method", default="POST", choices=["POST", "GET"]); wpp.add_argument("--login-format", default="form", choices=["form", "json"])
+    wpp.add_argument("--login-field", action="append", help="로그인 요청에 더 넣을 필드 이름=값(반복 가능, 예: Login=Login)")
+    wpp.add_argument("--login-csrf", help="로그인 페이지의 CSRF 토큰 필드 이름(`auto` 이면 이름에 csrf/token 이 들어간 hidden 입력). 시도마다 페이지를 먼저 받는다")
+    wpp.add_argument("--login-page", help="CSRF 토큰을 받을 페이지 경로(기본: 로그인 경로)")
+    wpp.add_argument("--redirect-path"); wpp.add_argument("--redirect-param", help="열린 리디렉션 점검: 이 경로·파라미터에 외부 주소를 넣어 Location 이 그대로 나오는지(따라가지 않음)")
+    wpp.add_argument("--strict-rate-limit", action="store_true", help="이 앱은 로그인 잠금을 응답(429·잠금 문구)으로 알린다고 보증한다. 켜면 신호가 없고 응답이 시도마다 같을 때 warn 으로 확정 지적한다(기본은 info: 조용한 잠금 앱 오탐 방지)")
+    wpp.add_argument("--session-id-path"); wpp.add_argument("--session-id-cookie", help="세션 ID 예측성 점검: 이 경로를 3번 요청해 이 쿠키의 숫자가 일정 간격으로 늘어나는지")
+    wpp.add_argument("--session-id-method", default="POST", choices=["POST", "GET"])
+    wpp.add_argument("--interval", type=float, default=0.5, help="요청 간격(초, 기본 0.5)")
+    wpp.add_argument("--timeout", type=float, default=10.0); wpp.add_argument("--out"); wpp.add_argument("--md"); wpp.set_defaults(fn=cmd_web_probe)
+    wl = sub.add_parser("web-lab", help="정답을 아는 취약 연습 앱을 127.0.0.1 에 띄우고 정답표 출력(점검 도구 검증용)")
+    wl.add_argument("--seed", type=int, default=1); wl.add_argument("--variant", default="mixed", choices=["vulnerable", "secure", "mixed"])
+    wl.add_argument("--plant", action="append", help="심을 취약점 id(반복 가능, 주면 variant 무시)"); wl.add_argument("--port", type=int, default=0); wl.set_defaults(fn=cmd_web_lab)
     mt = sub.add_parser("matrix", help="같은 데이터셋의 실행 결과 여러 개를 한 표로 비교(모델·프롬프트 교체 후보, #144)")
     mt.add_argument("results", nargs="+", help="arg run 이 만든 결과 JSON 2개 이상"); mt.add_argument("--baseline", type=int, default=0, help="기준 실행의 번호(0부터, 기본 첫 번째)")
     mt.add_argument("--out", help="결과 JSON 경로"); mt.add_argument("--md", help="마크다운 파일 경로"); mt.set_defaults(fn=cmd_matrix)

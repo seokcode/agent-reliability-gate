@@ -9,8 +9,15 @@ export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancell
 export interface Project { id: string; slug: string; name: string; my_role?: string }
 export interface DatasetRow { id: string; name: string; version: string; digest: string; n_cases: number; approved: boolean; approved_by: string | null }
 export interface PolicyRow { id: string; name: string; version: string; thresholds_approved: boolean; thresholds_approved_by: string | null }
-export interface RunRow { id: string; ref: string; model: string; prompt_id: string; status: RunStatus; error: string | null; started_at: string | null; finished_at: string | null }
-export interface ComparisonRow { id: string; base_run_id: string; head_run_id: string; created_at: string; comparable: boolean | null }
+export interface RunRow {
+  id: string; ref: string; model: string; prompt_id: string; status: RunStatus; error: string | null; started_at: string | null; finished_at: string | null
+  executor?: string; external?: boolean; requested_by?: string; repeats?: number; judge?: string | null; dataset_id?: string | null
+}
+export interface RunCreate { dataset_id: string; ref: 'base' | 'head' | 'adhoc'; model: string; prompt_id: string; repeats: number; judge?: string | null; policy_id?: string | null; execute: boolean }
+export interface RunCreated extends RunRow { warnings: string[] }
+export interface AuditRow { id: string; at: string; actor: string; action: string; target_type: string; target_id: string | null; detail: Record<string, unknown> | null }
+export interface RunSide { model: string | null; prompt_id: string | null; dataset: string | null; ref: string | null }
+export interface ComparisonRow { id: string; base_run_id: string; head_run_id: string; created_at: string; comparable: boolean | null; base?: RunSide; head?: RunSide }
 export interface DecisionRow {
   id: string; comparison_id: string; decision: Decision; effective_decision: Decision; reasons: unknown[]
   overridden_by: string | null; override_reason: string | null; created_at: string
@@ -55,6 +62,7 @@ export interface ApiKeyCreated extends ApiKeyRow { token: string; warning: strin
 // 사용량(#130): 저장된 실행 결과 요약의 읽기 전용 집계. 비용은 가격을 모르면 null(0 아님).
 export interface UsageGroup {
   key: Record<string, string>; runs: number; calls: number; tokens: number | null
+  agent_tokens?: number | null; judge_tokens?: number | null      // 묶음은 에이전트 모델 기준. 판정(메인+교차) 토큰은 따로
   cost_usd: number | null; cost_status: 'measured' | 'partial' | 'unknown'; cost_unknown_runs: number
 }
 export interface UsageResponse { group_by: string[]; groups: UsageGroup[]; runs_considered: number; skipped_runs: number; limit: number; note: string }
@@ -124,6 +132,10 @@ export const api = {
   runs: (s: string) => call<RunRow[]>('GET', `${p(s)}/runs`),
   cancelRun: (s: string, id: string) => call<RunRow>('POST', `${p(s)}/runs/${id}/cancel`),
   retryRun: (s: string, id: string) => call<RunRow>('POST', `${p(s)}/runs/${id}/retry`),
+  createRun: (s: string, body: RunCreate) => call<RunCreated>('POST', `${p(s)}/runs`, body),
+  createComparison: (s: string, baseRunId: string, headRunId: string) =>
+    call<ComparisonRow>('POST', `${p(s)}/comparisons`, { base_run_id: baseRunId, head_run_id: headRunId }),
+  audit: (s: string, limit = 100, offset = 0) => call<AuditRow[]>('GET', `${p(s)}/audit?limit=${limit}&offset=${offset}`),
   comparisons: (s: string) => call<ComparisonRow[]>('GET', `${p(s)}/comparisons`),
   comparison: (s: string, id: string) => call<{ id: string; result: Comparison }>('GET', `${p(s)}/comparisons/${id}`),
   decisions: (s: string, cid: string) => call<DecisionRow[]>('GET', `${p(s)}/comparisons/${cid}/decisions`),

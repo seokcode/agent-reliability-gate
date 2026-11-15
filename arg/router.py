@@ -24,8 +24,10 @@ def choose_method(has_label: bool) -> str:
 
 
 def decide(has_label: bool, category: str, judge_score: Optional[float] = None, judge_failed: bool = False,
-           high_risk=HIGH_RISK, low: float = AMBIGUOUS_LOW, high: float = AMBIGUOUS_HIGH) -> Route:
+           high_risk=HIGH_RISK, low: float = AMBIGUOUS_LOW, high: float = AMBIGUOUS_HIGH, cross_disagree: bool = False) -> Route:
     method = choose_method(has_label)
+    if cross_disagree:   # 메인·교차 판정이 갈리면(arg/judges.py) 사람이 본다. 고위험 범주 사유보다 구체적이라 먼저 돌려준다.
+        return Route(method, True, "judge disagreement (main vs cross)")
     if category in high_risk:
         return Route(method, True, "high-risk category")
     if method == "llm_judge":

@@ -14,7 +14,7 @@ from __future__ import annotations
 CORE = ["dependency_conflict", "compile_error", "test_failure", "image_pull_error", "oom_killed",
         "missing_secret_or_config", "network_error", "permission_denied"]
 LEGACY = {"network_timeout": "network_error"}   # 예전 이름. 일반화(2026-11-13): 시간 초과뿐 아니라 연결 실패·DNS·TLS 등 네트워크 오류 전반
-ADDED = ["unsupported", "build_error", "not_found", "rate_exceeded", "other"]
+ADDED = ["unsupported", "build_error", "not_found", "rate_exceeded", "other", "unspecified_failure"]   # unspecified_failure: #214, 정의는 arg/datasets/labels.py·docs/labels.md(C안)가 단일 출처
 ALL = CORE + ADDED
 
 DEFINITIONS = {
@@ -30,7 +30,8 @@ DEFINITIONS = {
     "permission_denied": "자격 증명은 인정되나 권한이 없음(403, Resource not accessible, insufficient scopes)",
     "not_found": "필요한 파일·디렉터리·명령어·실행 파일·산출물·리소스를 못 찾음(ENOENT, No such file or directory, command not found, artifact not found)",
     "rate_exceeded": "호출 한도·쿼터 초과(429 Too Many Requests, API rate limit exceeded, Docker Hub pull rate limit, quota exceeded)",
-    "other": "위에 없음, 원인이 안 보임, 검사 도구의 의도적 실패(서식·린트·취약점)",
+    "other": "원인(실패한 단계·이유)은 보이나 위에 없음, 검사 도구가 실패 내용을 설명하며 의도적으로 실패(서식·린트·취약점·정책)",
+    "unspecified_failure": "원인이 안 보임: 종료 코드·task 실패 같은 래퍼 줄뿐이고 실패한 단계의 원인 설명이 없음(`##[error]Process completed with exit code 1.` 만 있는 경우 등)",
 }
 
 # 겹칠 때의 우선 규칙(사람이 라벨을 정하거나 프롬프트를 쓸 때 같은 기준을 쓰기 위한 것)
