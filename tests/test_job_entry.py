@@ -106,3 +106,94 @@ def test_job_upload_failure_returns_2_and_missing_config(monkeypatch, tmp_path, 
     assert je.main([]) == 2                                                        # API 에 사유조차 못 올렸다
     monkeypatch.delenv("ARG_API_TOKEN")
     assert je.main([]) == 2 and "ARG_API_TOKEN" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- dataset served by the ARG API (no external source)
+class _Resp:
+    def __init__(self, data):
+        self._d = data
+
+    def read(self, n=-1):
+        return self._d
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_fetch_from_api_uses_only_this_runs_export_with_the_token(tmp_path, digest, monkeypatch):
+    seen = []
+
+    class Opener:
+        def __init__(self, *handlers):
+            self.handlers = handlers
+
+        def open(self, req, timeout):
+            seen.append((req.full_url, req.get_header("Authorization"), [type(h).__name__ for h in self.handlers]))
+            return _Resp(CASES.read_bytes())
+    monkeypatch.setattr(je.urllib.request, "build_opener", lambda *h: Opener(*h))
+    api = "http://arg-api.arg-data.svc:8000"
+    got = je.fetch_from_api(api, "tkn", "p1", "d1", tmp_path, digest)
+    url, auth, handlers = seen[-1]
+    assert got.read_bytes() == CASES.read_bytes()
+    assert url == f"{api}/v1/projects/p1/datasets/d1/export.jsonl" and auth == "Bearer tkn"
+    assert "ProxyHandler" in handlers and "_NoRedirect" in handlers           # no proxy, no redirect following
+
+
+def test_source_uri_pointing_at_the_api_never_gets_the_token(tmp_path, digest, monkeypatch):
+    # confused deputy: a dataset whose source_uri is another project's export must not be read with the Job token
+    with pytest.raises(je.JobError, match="허용하지 않는"):
+        je.fetch_dataset("http://arg-api.arg-data.svc:8000/v1/projects/other/datasets/x/export.jsonl", tmp_path, digest)
+    seen = []
+    monkeypatch.setattr(je.urllib.request, "urlopen", lambda req, timeout: seen.append(req.get_header("Authorization")) or _Resp(CASES.read_bytes()))
+    je.fetch_dataset("https://arg.example.test/v1/projects/other/datasets/x/export.jsonl", tmp_path, digest)
+    assert seen == [None]
+
+
+def test_job_env_carries_the_dataset_id_not_a_tokened_uri():
+    from arg.executor import RunRequest
+    from arg.executors import _job_env
+    req = RunRequest(run_id="r", project_slug="p1", ref="head", model="m", prompt_id="p", repeats=1, judge=None, dataset_name="ci",
+                     dataset_version="1", dataset_digest="d", dataset_source_uri=None, dataset_id="d1")
+    env = _job_env(req, "http://arg-api.arg-data.svc:8000", None, {})
+    assert env["ARG_DATASET_URI"] == "" and env["ARG_DATASET_ID"] == "d1"
+
+
+def test_job_runs_the_real_cli_path_end_to_end(monkeypatch, tmp_path, digest):
+    """Regression (found running a web-triggered Job on Zadara): the Job built `arg run` options by hand and missed
+    options added later (max_cost_usd ...), so every cluster run failed with AttributeError. Only the gateway is faked here."""
+    _env(monkeypatch, tmp_path, digest)
+    monkeypatch.setenv("ARG_REPEATS", "1")
+    monkeypatch.setenv("ARG_PROMPTS_DIR", str(ROOT / "data" / "ci" / "prompts"))
+    calls = []
+
+    def fake_llm(model, prompt, temperature, max_tokens, **kw):
+        calls.append(model)
+        return {"text": "test_failure\nEvidence: FAIL", "prompt_tokens": 5, "completion_tokens": 3, "cost_header": None,
+                "finish_reason": "stop", "latency_ms": 1.0, "litellm_call_id": "x", "sent_params": {"max_tokens": max_tokens},
+                "applied_tweaks": [], "response_model": "agent-snap"}
+    monkeypatch.setattr(ac, "call_llm", fake_llm)
+    monkeypatch.setattr(ac, "price_registered", lambda m: False)
+    cap = Capture()
+    monkeypatch.setattr(je, "upload", cap)
+    assert je.main([]) == 0, cap.bodies
+    body = cap.bodies[0][4]
+    assert body["status"] == "succeeded" and len(calls) == 24
+    assert body["result"]["run"]["agent"]["response_models"] == ["agent-snap"]
+
+
+def test_result_dataset_id_is_the_registered_name_not_the_temp_file(monkeypatch, tmp_path, digest):
+    _env(monkeypatch, tmp_path, digest, ARG_DATASET_NAME="ci_failure_cases")
+    from arg import cli
+    seen = {}
+
+    def fake_main(argv):
+        seen["cases"] = argv[argv.index("--cases") + 1]
+        out = pathlib.Path(argv[argv.index("--out") + 1])
+        out.write_text((FX / "base.json").read_text(encoding="utf-8"), encoding="utf-8")
+        return 0
+    monkeypatch.setattr(cli, "main", fake_main)
+    monkeypatch.setattr(je, "upload", Capture())
+    assert je.main([]) == 0 and pathlib.Path(seen["cases"]).name == "ci_failure_cases.jsonl"

@@ -304,3 +304,13 @@ button { cursor: pointer; }
 
 .pager { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
 .pager button { min-height: 36px; padding: 0 14px; }
+
+/* 실행·비교 만들기 폼, 감사 기록 쪽 넘김 */
+.run-form, .cmp-form { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: flex-end; padding: 0.75rem 1rem; margin: 0 0 1rem;
+  border: 1px solid var(--border); border-radius: 8px; }
+.run-form h3 { flex-basis: 100%; margin: 0; font-size: 1rem; }
+.run-form label, .cmp-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9em; }
+.run-form label.check { flex-direction: row; align-items: center; }
+.run-form input[type="number"] { width: 5rem; }
+.run-form [role="status"], .cmp-form [role="alert"] { flex-basis: 100%; margin: 0; }
+.pager { display: flex; gap: 0.5rem; margin-top: 0.5rem; }

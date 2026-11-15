@@ -10,7 +10,7 @@ import uuid
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -86,7 +86,7 @@ def policy_out(p: Policy) -> dict:
 
 def run_out(r: EvaluationRun, with_result: bool = False) -> dict:
     out = {"id": str(r.id), "ref": r.ref.value, "model": r.model, "prompt_id": r.prompt_id, "repeats": r.repeats, "judge": r.judge,
-           "status": r.status.value, "executor": r.executor.value, "job_name": r.job_name, "dataset_id": str(r.dataset_id) if r.dataset_id else None,
+           "status": r.status.value, "executor": r.executor.value, "external": r.external, "job_name": r.job_name, "dataset_id": str(r.dataset_id) if r.dataset_id else None,
            "requested_by": r.requested_by, "started_at": _iso(r.started_at), "finished_at": _iso(r.finished_at),
            "artifact_uri": r.artifact_uri, "error": r.error,
            "summary": (r.result_summary or {}).get("summary") if r.result_summary else None}
@@ -214,6 +214,25 @@ def list_dataset_items(dataset_id: str, ctx: Ctx = Depends(project_access(Role.v
     d = _get(ctx.db, Dataset, _uuid(dataset_id, "dataset_id"), ctx.project, "데이터셋")
     return {"dataset_id": str(d.id), "items_digest": d.items_digest,
             "items": [_dataset_item_out(it) for it in _current_items(ctx.db, d.id)]}
+
+
+_EXPORT_MAX_BYTES = 50 * 1024 * 1024     # Job 의 데이터셋 상한과 같다
+
+
+@router.get("/projects/{slug}/datasets/{dataset_id}/export.jsonl", tags=["datasets"])
+def export_dataset_items(dataset_id: str, ctx: Ctx = Depends(project_access(Role.viewer))):
+    """현재 유효 아이템을 평가 케이스 JSONL 로 내보낸다(외부 source_uri 없이 클러스터 Job 이 데이터셋을 읽는 경로).
+    한 줄 = {"id": item_key, **input, **expected_output}. 순서는 meta.position(없으면 item_key) — 내용 지문이 원본 파일과 같아야 Job 이 받아들인다."""
+    d = _get(ctx.db, Dataset, _uuid(dataset_id, "dataset_id"), ctx.project, "데이터셋")
+    items = _current_items(ctx.db, d.id)
+    if not items:
+        raise HTTPException(404, "내보낼 아이템이 없다(아이템을 올리거나 source_uri 를 쓴다)")
+    pos = lambda it: ((it.meta or {}).get("position") if type((it.meta or {}).get("position")) is int else 10 ** 9, it.item_key)
+    # id 는 항상 item_key(입력에 'id' 가 있어도 덮어쓰지 못한다)
+    lines = [json.dumps({**(it.input or {}), **(it.expected_output or {}), "id": it.item_key}, ensure_ascii=False) for it in sorted(items, key=pos)]
+    if sum(len(l.encode("utf-8")) + 1 for l in lines) > _EXPORT_MAX_BYTES:
+        raise HTTPException(413, "내보낼 데이터셋이 너무 크다(최대 50MB). source_uri 로 둔다")
+    return Response("\n".join(lines) + "\n", media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 
 
 @router.put("/projects/{slug}/datasets/{dataset_id}/items/{item_key}", tags=["datasets"])
@@ -402,8 +421,9 @@ def get_run(run_id: str, request: Request, include_result: bool = False, ctx: Ct
 
 
 def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, model: str, prompt_id: str, repeats: int, judge: str | None,
-               action: str, extra: dict | None = None) -> tuple[EvaluationRun, list[str]]:
-    """실행 레코드를 만들고 실행기에 넘긴다(제출·재시도 공용). 실행기 오류는 요청을 실패시키지 않고 레코드에 남긴다."""
+               action: str, extra: dict | None = None, execute: bool = True) -> tuple[EvaluationRun, list[str]]:
+    """실행 레코드를 만들고 실행기에 넘긴다(제출·재시도 공용). 실행기 오류는 요청을 실패시키지 않고 레코드에 남긴다.
+    execute=False 면 외부(CI) 실행: 실행기를 부르지 않고 running 으로 두며 결과 업로드를 기다린다(시간 초과는 그대로 적용)."""
     warnings = []
     gw = request.app.state.model_gateway
     if gw.configured and not gw.price_registered(model):
@@ -411,13 +431,19 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
     ex = request.app.state.executor
     run = EvaluationRun(project_id=ctx.project.id, dataset_id=ds.id, policy_id=policy_id, ref=RunRef(ref), model=model,
                         prompt_id=prompt_id, repeats=repeats, judge=judge, status=RunStatus.queued,
-                        executor=Executor(ex.name) if ex.name in {e.value for e in Executor} else Executor.ci, requested_by=ctx.principal.subject)
+                        executor=(Executor(ex.name) if ex.name in {e.value for e in Executor} else Executor.ci) if execute else Executor.ci,
+                        external=not execute, requested_by=ctx.principal.subject)
     ctx.db.add(run)
     ctx.db.flush()
+    if not execute:
+        run.status, run.started_at = RunStatus.running, _now()
+        audit.record(ctx.db, ctx.principal.subject, action, "run", run.id, ctx.project.id,
+                     {"model": model, "prompt_id": prompt_id, "repeats": repeats, "dataset": ds.digest, "external": True, **(extra or {})})
+        return run, warnings
     try:
         run.job_name = ex.submit(RunRequest(run_id=str(run.id), project_slug=ctx.project.slug, ref=ref, model=model, prompt_id=prompt_id,
                                             repeats=repeats, judge=judge, dataset_name=ds.name, dataset_version=ds.version,
-                                            dataset_digest=ds.digest, dataset_source_uri=ds.source_uri))
+                                            dataset_digest=ds.digest, dataset_source_uri=ds.source_uri, dataset_id=str(ds.id)))
         if ex.name != "noop":
             run.status, run.started_at = RunStatus.running, _now()
     except Exception as e:   # 내부 오류 문자열은 길이만 제한한다
@@ -432,7 +458,8 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
 def submit_run(body: RunIn, request: Request, ctx: Ctx = Depends(project_access(Role.evaluator))):
     ds = _get(ctx.db, Dataset, _uuid(body.dataset_id, "dataset_id"), ctx.project, "데이터셋")
     pid = _get(ctx.db, Policy, _uuid(body.policy_id, "policy_id"), ctx.project, "정책").id if body.policy_id else None
-    run, warnings = _start_run(ctx, request, ds, pid, body.ref, body.model, body.prompt_id, body.repeats, body.judge, "run.submit")
+    run, warnings = _start_run(ctx, request, ds, pid, body.ref, body.model, body.prompt_id, body.repeats, body.judge, "run.submit",
+                               execute=body.execute)
     ctx.db.commit()
     return {**run_out(run), "warnings": warnings}
 
@@ -447,7 +474,7 @@ def retry_run(run_id: str, request: Request, ctx: Ctx = Depends(project_access(R
     if ds is None:
         raise HTTPException(409, "원래 데이터셋을 찾을 수 없어 재시도할 수 없다")
     run, warnings = _start_run(ctx, request, ds, old.policy_id, old.ref.value, old.model, old.prompt_id, old.repeats, old.judge,
-                               "run.retry", {"retry_of": str(old.id)})
+                               "run.retry", {"retry_of": str(old.id)}, execute=not old.external)
     ctx.db.commit()
     return {**run_out(run), "warnings": warnings, "retry_of": str(old.id)}
 
@@ -476,6 +503,9 @@ def upload_result(run_id: str, body: RunResultIn, request: Request, ctx: Ctx = D
     run = _get(ctx.db, EvaluationRun, _uuid(run_id, "run_id"), ctx.project, "실행")
     if run.status in {RunStatus.cancelled, RunStatus.succeeded, RunStatus.timed_out}:
         raise HTTPException(409, f"이미 {run.status.value} 상태라 결과를 받을 수 없다")
+    # 외부(CI) 실행은 클러스터가 돌린 것이 아니다: 예약한 주체(또는 approver 이상)만 결과를 올린다
+    if run.external and ctx.principal.subject != run.requested_by and not has_role(ctx.role, Role.approver):
+        raise HTTPException(403, "외부 실행 결과는 예약한 주체 또는 approver 이상만 올릴 수 있다")
     if body.status == "failed":
         run.status, run.error, run.finished_at = RunStatus.failed, (body.error or "평가 실행 실패")[:2000], _now()
         audit.record(ctx.db, ctx.principal.subject, "run.result_failed", "run", run.id, ctx.project.id, {"error": (body.error or "")[:200]})
@@ -509,10 +539,18 @@ def create_comparison(body: ComparisonIn, ctx: Ctx = Depends(project_access(Role
         if r.status != RunStatus.succeeded or not r.result_summary:
             raise HTTPException(409, f"{name} 실행이 성공 상태가 아니다({r.status.value})")
     result = cp.compare(base.result_summary, head.result_summary)
+    # 출처: 외부(CI) 업로드 결과가 섞였는지 비교 결과·감사에 남긴다(클러스터가 돌린 것과 구분)
+    ext = [name for r, name in ((base, "base"), (head, "head")) if r.external]
+    result["provenance"] = {"base_executor": base.executor.value, "head_executor": head.executor.value,
+                            "base_external": base.external, "head_external": head.external}
+    if ext:
+        result.setdefault("comparison", {}).setdefault("advisory", []).append(
+            f"{'·'.join(ext)} 결과는 외부(CI)에서 올린 것이다(클러스터에서 재현하지 않음) — 출처: " + ", ".join(f"{n}={r.requested_by}" for r, n in ((base, "base"), (head, "head")) if r.external))
     c = Comparison(project_id=ctx.project.id, base_run_id=base.id, head_run_id=head.id, result=result)
     ctx.db.add(c)
     ctx.db.flush()
-    audit.record(ctx.db, ctx.principal.subject, "comparison.create", "comparison", c.id, ctx.project.id, {"base": str(base.id), "head": str(head.id)})
+    audit.record(ctx.db, ctx.principal.subject, "comparison.create", "comparison", c.id, ctx.project.id,
+                 {"base": str(base.id), "head": str(head.id), **({"external": ext} if ext else {})})
     ctx.db.commit()
     return {"id": str(c.id), "base_run_id": str(base.id), "head_run_id": str(head.id), "result": result}
 
@@ -524,8 +562,13 @@ def _comparison(ctx: Ctx, comparison_id: str) -> Comparison:
 @router.get("/projects/{slug}/comparisons", tags=["comparisons"])
 def list_comparisons(limit: int = 50, ctx: Ctx = Depends(project_access(Role.viewer))):
     q = select(Comparison).where(Comparison.project_id == ctx.project.id).order_by(Comparison.created_at.desc()).limit(min(limit, 200))
+    def side(c, k):        # 목록에서 무엇과 무엇을 비교했는지 알아볼 수 있게(모델·프롬프트·데이터셋)
+        b = c.result.get(k) or {}
+        return {"model": (b.get("agent") or {}).get("model"), "prompt_id": (b.get("agent") or {}).get("prompt_id"),
+                "dataset": (b.get("dataset") or {}).get("id"), "ref": b.get("ref")}
     return [{"id": str(c.id), "base_run_id": str(c.base_run_id), "head_run_id": str(c.head_run_id), "created_at": _iso(c.created_at),
-             "summary": c.result.get("summary"), "comparable": c.result.get("comparison", {}).get("comparability", {}).get("comparable")}
+             "summary": c.result.get("summary"), "comparable": c.result.get("comparison", {}).get("comparability", {}).get("comparable"),
+             "base": side(c, "base"), "head": side(c, "head")}
             for c in ctx.db.scalars(q)]
 
 

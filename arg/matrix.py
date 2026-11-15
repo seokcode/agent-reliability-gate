@@ -72,6 +72,10 @@ def build(docs: list[dict], baseline: int = 0) -> dict:
     for r in rows:
         if r.get("truncated_rate") is not None and r["truncated_rate"] >= cp.TRUNC_WARN:
             notes.append(f"`{r['run_id']}` 는 응답의 {r['truncated_rate']:.0%}가 출력 상한에 잘렸다 — 이 정답률은 모델 실력이 아니라 상한 때문에 낮을 수 있다")
+    for d, r in zip(docs, rows):
+        er = (d["run"].get("evaluator") or {}).get("judge_error_rate")
+        if er is not None and er >= cp.JUDGE_ERR_WARN:
+            notes.append(f"`{r['run_id']}` 는 근거 판정을 받은 케이스의 {er:.0%}에서 판정이 실패했다(잘림·형식·호출 오류) — 이 실행의 LLM 판정 지표(evidence)는 신뢰 불가")
     for r in rows:
         if r.get("input_truncated_rate"):
             notes.append(f"`{r['run_id']}` 는 입력의 {r['input_truncated_rate']:.0%}가 길이 상한에 잘렸다 — 잘린 케이스는 원인이 생략됐을 수 있다")

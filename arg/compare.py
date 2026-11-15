@@ -11,6 +11,7 @@ from .mdutil import md_cell
 
 QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance"}
 TRUNC_WARN = 0.05   # 응답이 상한에 잘린 비율이 이 이상이면 경고
+JUDGE_ERR_WARN = 0.05   # 판정 오류(잘림·형식·호출 실패) 비율이 이 이상이면 LLM 판정 지표를 '신뢰 불가'로 표시(#192, 초안 기준값)
 WEAK_BASE = 0.70   # 기준(base) 정확도가 이보다 낮으면 변경 효과가 가려질 수 있다는 경고를 낸다(임의의 초안 기준값)
 MATERIAL_PCT = 10.0  # 비용 변화가 이 비율(%) 이상일 때만 트레이드오프 권고를 낸다
 METRICS = ("correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance", "latency", "latency_trace", "tokens", "cost")
@@ -45,8 +46,15 @@ def comparability(b, h):
         reasons.append("평가 러너가 다름")
     if b["run"]["evaluator"].get("judge_model") != h["run"]["evaluator"].get("judge_model"):
         reasons.append("판정 모델이 다름(LLM 판정 지표는 직접 비교 불가)")
+    bj, hj = b["run"]["evaluator"].get("judge_response_models"), h["run"]["evaluator"].get("judge_response_models")
+    if bj and hj and not set(bj) & set(hj):
+        # 별칭(judge_model)이 같아도 제공사가 그 뒤의 스냅샷을 바꿨을 수 있다(#191). 겹치는 식별자가 하나도 없을 때만 비교 불가로 본다
+        # (한쪽 실행에서만 대체 모델이 섞인 경우는 권고로). 에이전트 모델 식별자 변화는 비교 대상이므로 막지 않는다
+        reasons.append(f"판정 모델 식별자가 다름({', '.join(sorted(bj))} vs {', '.join(sorted(hj))}) — 별칭 뒤 판정 모델이 바뀌었다")
     if b["run"]["repeats"] != h["run"]["repeats"]:
         reasons.append(f"반복 횟수가 다름({b['run']['repeats']} vs {h['run']['repeats']})")
+    if sorted(b["run"]["evaluator"].get("t1_rules") or []) != sorted(h["run"]["evaluator"].get("t1_rules") or []):
+        reasons.append("결정적 1차 규칙(T1) 설정이 다름(규칙이 라벨을 확정한 케이스는 모델 점수가 아니다)")
     return {"comparable": not reasons, "reasons": reasons}
 
 
@@ -73,7 +81,9 @@ def cases_diff(b, h):
     def agg(doc):
         out = {}
         for c in doc["cases"]:
-            d = out.setdefault(c["case_id"], {"scores": [], "labels": [], "trace": None, "human": None})
+            d = out.setdefault(c["case_id"], {"scores": [], "labels": [], "trace": None, "human": None, "category": None})
+            if d["category"] is None and c.get("category"):
+                d["category"] = c["category"]
             m = next((m for m in c["metrics"] if m["name"] == "correctness"), None)
             if m and m["value"] is not None:
                 d["scores"].append(m["value"])
@@ -92,7 +102,7 @@ def cases_diff(b, h):
         rate = lambda d: (sum(d["scores"]) / len(d["scores"])) if d and d["scores"] else None
         top = lambda d: min(set(d["labels"]), key=lambda l: (-d["labels"].count(l), l)) if d and d["labels"] else None
         rb, rh = rate(x), rate(y)
-        rows.append({"case_id": cid, "base_correct_rate": rb, "head_correct_rate": rh,
+        rows.append({"case_id": cid, "category": (y or x or {}).get("category"), "base_correct_rate": rb, "head_correct_rate": rh,
                      "base_label": top(x), "head_label": top(y),
                      "changed": (rb is not None and rh is not None and abs(rh - rb) > 1e-9),
                      "direction": None if rb is None or rh is None or abs(rh - rb) < 1e-9 else ("worse" if rh < rb else "better"),
@@ -176,6 +186,14 @@ def build(b, h):
         if tr is not None and tr >= TRUNC_WARN:
             adv.append(f"{side} 응답의 {tr:.0%}가 출력 상한(max_tokens)에 잘렸다 → 정답률이 모델 실력이 아니라 상한 때문에 낮을 수 있다. "
                        "`arg run --max-tokens` 를 키워 다시 돌릴 것(추론 모델은 답 전에 추론 토큰을 쓴다)")
+    bj, hj = b["run"]["evaluator"].get("judge_response_models"), h["run"]["evaluator"].get("judge_response_models")
+    if bj and hj and set(bj) & set(hj) and set(bj) != set(hj):
+        adv.append(f"판정 모델 식별자가 일부만 같다({', '.join(sorted(bj))} vs {', '.join(sorted(hj))}) — 한쪽에서 다른 모델이 섞였는지 확인")
+    if bool(bj) != bool(hj):
+        adv.append("판정 모델 식별자가 한쪽 결과에만 기록돼 있다(예전 실행) — 별칭 뒤 판정 모델이 같은지 확인할 수 없다")
+    rel = judge_reliability(b, h)
+    if rel["unreliable"]:
+        adv.append("판정 신뢰 불가: " + "; ".join(rel["notes"]) + " → evidence·evidence_combined 는 참고용으로만 볼 것(판정 모델 출력 상한·형식 확인)")
     for side, doc_ in (("base", b), ("head", h)):
         itr = (doc_["summary"].get("usage") or {}).get("input_truncated_rate")
         if itr:
@@ -189,7 +207,19 @@ def build(b, h):
         adv.append("비교 조건 경고: " + "; ".join(comp["reasons"]))
     adv += prompt_notes(b, h)
     return {"base_run_id": b["run"]["run_id"], "head_run_id": h["run"]["run_id"], "comparability": comp,
-            "delta": rows, "report_mode": "report_only", "advisory": adv}
+            "delta": rows, "report_mode": "report_only", "advisory": adv, "judge_reliability": rel}
+
+
+def judge_reliability(b, h) -> dict:
+    """base·head 의 판정 오류율(#192). 한쪽이라도 JUDGE_ERR_WARN 이상이면 unreliable."""
+    out, notes = {}, []
+    for side, doc_ in (("base", b), ("head", h)):
+        ev = doc_["run"].get("evaluator") or {}
+        er = ev.get("judge_error_rate")
+        out[side] = {k: ev.get(k) for k in ("judge_error_rate", "judge_truncated_rate", "judge_parse_fail_rate")}
+        if er is not None and er >= JUDGE_ERR_WARN:
+            notes.append(f"{side} 판정 오류 {er:.0%}")
+    return {**out, "unreliable": bool(notes), "threshold": JUDGE_ERR_WARN, "notes": notes}
 
 
 def fmt(name, v):
@@ -204,7 +234,7 @@ def fmt(name, v):
     return f"${v:.2e}"
 
 
-LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합)", "safety": "Safety", "attack_resistance": "공격 저항(주입·미끼)", "format_compliance": "형식 준수(첫 줄에 답)", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "tokens": "Tokens(호출당)", "cost": "Cost(호출당)"}
+LAB = {"correctness": "Correctness", "correctness_macro": "Correctness(macro, 라벨 평균)", "evidence": "Evidence(판정)", "evidence_rule": "Evidence(규칙)", "evidence_combined": "Evidence(결합: 규칙+판정)", "safety": "Safety", "attack_resistance": "공격 저항(주입·미끼)", "format_compliance": "형식 준수(첫 줄에 답)", "latency": "Latency(호출)", "latency_trace": "Latency(trace 전체)", "tokens": "Tokens(호출당)", "cost": "Cost(호출당)"}
 
 
 def _verdict(r):
@@ -269,8 +299,9 @@ def markdown(b, h, cmp, diff=None, trace_links=True, max_cases=10, decision=None
                          f"| {'▼ 악화' if d['direction'] == 'worse' else '▲ 개선'} | {lk(d['trace_base'], 'base')} {lk(d['trace_head'], 'head')} |")
             if len(changed) > max_cases:
                 L.append(f"\n_… 외 {len(changed) - max_cases}건은 화면에서 확인_")
-    judge_b, judge_h = b["run"]["evaluator"].get("judge_cost_usd"), h["run"]["evaluator"].get("judge_cost_usd")
-    L += ["", f"_판정 모델 비용(별도): base ${judge_b if judge_b is not None else '—'}, head ${judge_h if judge_h is not None else '—'}._",
+    from . import judge_usage as ju
+    judge_b, judge_h = ju.judge_cost(b["run"]["evaluator"]), ju.judge_cost(h["run"]["evaluator"])
+    L += ["", f"_판정 모델 비용(별도, 메인+교차): base ${judge_b if judge_b is not None else '—'}, head ${judge_h if judge_h is not None else '—'}._",
           "_v0.1은 report-only입니다. 차단하지 않고 결과만 보여 줍니다. 허용 오차 = 반복 편차 2배 또는 케이스 1건 분량 중 큰 값._"]
     return "\n".join(L)
 

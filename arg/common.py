@@ -97,6 +97,24 @@ def _learn_from_400(text, learned):
     return (fresh or hits or [None])[0]
 
 
+# 결과에 값을 남겨도 되는 생성 매개변수(#191). ARG_EXTRA_BODY 에 api_key·extra_headers·user 같은 값이 들어와도 결과·DB 에 새지 않게 허용 목록으로 거른다.
+RECORDABLE_PARAMS = ("temperature", "max_tokens", "max_completion_tokens", "top_p", "top_k", "seed", "stop", "n",
+                     "frequency_penalty", "presence_penalty", "reasoning_effort", "response_format")
+
+
+def _recordable_params(sent: dict) -> dict:
+    out = {}
+    for k, v in sent.items():
+        if k in ("messages", "metadata", "model"):
+            continue
+        if k in RECORDABLE_PARAMS:
+            s = json.dumps(v, ensure_ascii=False, default=str)
+            out[k] = v if len(s) <= 200 else s[:200] + "…"
+        else:
+            out.setdefault("_other_keys", []).append(k)       # 값은 남기지 않고 이름만(비밀값일 수 있다)
+    return out
+
+
 def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
     """LiteLLM 프록시 경유 호출. 반환: text, 토큰, cost_header(없으면 None), latency_ms(벽시계), litellm_call_id.
     metadata 는 LiteLLM 의 Langfuse 콜백에 전달돼 trace 이름·태그·세션에 쓰인다."""
@@ -119,7 +137,9 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
     # Upstage 는 모델별 분당 요청 한도(예: solar-pro4 100 RPM)가 있어 429 가 날 수 있다 -> 대기 후 재시도(최대 20회, 대기 4초씩 늘려 최대 30초).
     for attempt in range(20):
         try:
-            with _req("/v1/chat/completions", _apply_tweaks(body, learned), "POST") as r:
+            sent = _apply_tweaks(body, learned)
+            tweaks_used = sorted(learned)          # 이 요청에 실제로 적용한 조정(다른 스레드가 나중에 배운 것은 섞지 않는다)
+            with _req("/v1/chat/completions", sent, "POST") as r:
                 j = json.load(r)
                 cost = r.headers.get("x-litellm-response-cost")
                 call_id = r.headers.get("x-litellm-call-id")
@@ -144,7 +164,10 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
             "prompt_tokens": j["usage"]["prompt_tokens"], "completion_tokens": j["usage"]["completion_tokens"],
             "cost_header": float(cost) if cost not in (None, "") else None,
             "finish_reason": j["choices"][0].get("finish_reason"),
-            "latency_ms": (time.time() - t0) * 1000.0, "litellm_call_id": call_id}
+            "latency_ms": (time.time() - t0) * 1000.0, "litellm_call_id": call_id,
+            # 실제로 보낸 매개변수(400 학습으로 temperature 를 빼거나 max_tokens 이름을 바꾼 뒤의 값)와 응답한 모델 식별자(#191)
+            "sent_params": _recordable_params(sent),
+            "applied_tweaks": tweaks_used, "response_model": j.get("model")}
 
 
 _price_cache = {}

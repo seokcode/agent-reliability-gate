@@ -1,6 +1,6 @@
 # Zadara zCompute 배포 가이드
 
-> **상태: ✅ 실제 배포·검증 완료.** 단일 노드 K3s에 ARG를 배포하고 `/readyz`(database:true)와 E2E 20/20을 확인했다. 아래는 그 과정에서 실제로 밟은 절차와 부딪힌 함정이다.
+> **상태: ✅ 실제 배포·운영 중.** 단일 노드 K3s + 클러스터 밖 DB VM, Let's Encrypt HTTPS 공개. 공개 URL 경유 E2E 33/33(2026-11-15). 아래는 그 과정에서 실제로 밟은 절차와 부딪힌 함정이다.
 
 공통 절차(이미지 준비 → Secret → helm → 검증)는 [core 런북](../runbook.md)을 따른다. 이 문서는 **Zadara zCompute에서만 다른 점**만 설명한다.
 
@@ -232,9 +232,19 @@ helm upgrade arg deploy/helm/arg -n arg-data --reuse-values \
 
 ### ⚠ 함정 4 — 3 GiB 루트 디스크가 자동 업데이트로 가득 참
 
-순정 Ubuntu 이미지 루트(약 2.8 GiB)는 apt 목록·캐시, journal, snap 자동 갱신(lxd 새 리비전 다운로드)만으로 100% 가 된다. 2026-10-31 K3s 노드가 `DiskPressure` taint 로 모든 파드를 쫓아내 약 12일간 서비스가 멈췄다. K3s 데이터가 별도 볼륨(`/var/lib/rancher`)에 있어도 kubelet 은 루트(nodefs) 기준으로 판정한다.
-- 새 VM 은 루트를 10 GiB 이상으로 만든다.
-- 기존 노드: `apt-get clean`, `/var/lib/apt/lists` 정리, journald `SystemMaxUse=50M`, `snap refresh --hold`, `snap set system refresh.retain=2`.
+순정 Ubuntu 이미지 루트(약 2.8 GiB)는 apt 목록·캐시, journal, snap(lxd), 그리고 `unattended-upgrades` 가 새 커널을 받을 때 같이 오는 **커널 헤더**(버전마다 약 140 MiB)만으로 100% 가 된다. K3s 데이터가 별도 볼륨(`/var/lib/rancher`)에 있어도 kubelet 은 루트(nodefs) 기준으로 `DiskPressure` 를 판정해 모든 파드를 쫓아낸다.
+- 2026-10-31: 약 12일 중단(apt·journal·snap).
+- 2026-11-13: 약 47시간 중단. 정리로 84% 까지 내렸지만 다음 날 커널 5.15.0-203 자동 설치가 남은 공간을 다 쓰고 설치 도중 멈췄다.
+
+대책(둘 다 한다):
+1. **루트를 10 GiB 이상으로.** 새 VM 은 처음부터, 기존 VM 은 **무중단으로** 늘린다 — 스냅샷 → `ModifyVolume VolumeId=<루트> Size=10`(zCompute EC2 호환 API, 실행 중 적용됨) → VM 안에서 `growpart /dev/vda 1 && resize2fs /dev/vda1`.
+2. **[host-hygiene.sh](../../deploy/providers/zadara/host-hygiene.sh)** 를 VM 마다(노드·DB VM·bastion) 한 번 돌린다(멱등, `sudo bash host-hygiene.sh`, 결과 `HOST_HYGIENE_OK`). 루트 확장 반영, journald 50M, apt 자동 정리·옛 커널 자동 제거, DKMS 가 없으면 커널 헤더 제거(커널 이미지 갱신은 유지), 루트가 8 GiB 미만이면 커널 자동 갱신 차단, 쓰지 않는 lxd snap 제거. needrestart 는 목록만(k3s·postgres 를 재시작하지 않음). 인터넷 egress 가 없는 bastion 은 내려받는 단계를 건너뛴다.
+- 새 커널은 다음 재부팅 때 적용된다(자동 재부팅 없음).
+- 이 VM 에서 `lxc` 를 실행하지 않는다 — lxd snap 이 없으면 `lxd-installer` 가 그 자리에서 lxd 를 설치한다.
+
+### ⚠ 함정 5 — `crictl rmi --prune` 이 평가 이미지를 지운다
+
+레지스트리 없는 배포에서는 노드의 containerd 가 이미지의 유일한 사본이다. `arg-eval-runner` 는 평가할 때만 Job 으로 뜨므로 평소엔 쓰는 파드가 없고, `crictl rmi --prune` 은 이것을 "안 쓰는 이미지"로 지운다. 그 뒤 평가 Job 은 `ErrImageNeverPull`/pull 실패로 멈춘다(2026-11-15 실제로 지웠다가 다시 넣었다). `crictl rmi <이름:태그>` 도 위험하다 — 같은 이미지 ID 를 가진 다른 태그까지 지운다(web 은 코드가 안 바뀌면 태그마다 ID 가 같아, 옛 태그를 지우다 현재 web 이미지가 사라졌다). 옛 태그는 **이름 기록만 지우는** `sudo k3s ctr -n k8s.io images rm docker.io/library/arg-web:<옛 태그>` 로 지운다(내용은 다른 태그가 참조하면 남는다). 이미지는 `/var/lib/rancher` 볼륨에 있어 루트 공간과는 무관하다. 지운 뒤 `kubectl rollout restart` 로 api·web 이미지를, `sudo k3s crictl images | grep arg-eval-runner` 로 평소 파드가 없는 평가 이미지를 확인한다.
 
 ## 7. 검증
 
@@ -244,6 +254,21 @@ kubectl -n arg-data port-forward svc/arg-api 18000:8000
 set -a; . scripts/secrets/tokens.env; set +a
 python3 scripts/e2e.py --api http://127.0.0.1:18000   # 33/33 통과 기대(결정 흐름 + 검토 큐·점수 척도)
 ```
+
+**외부(공개 URL)에서 확인할 때**: `/healthz`·`/readyz` 는 Ingress 가 API 로 보내지 않는다 — `https://<host>/readyz` 는 웹 SPA 의 `index.html` 이 200 으로 답하므로 **API·DB 상태가 아니다**. `/readyz` 는 요청마다 모델 게이트웨이를 호출해(3초 시간 제한) 공개하지 않는다. 외부에서는 `/v1`·`/auth` 를 쓴다:
+- 로그인 `POST /auth/login` 200, 또는 API 키로 `GET /v1/projects` 200(Ingress → API → DB 까지 지난다). 감시용으로는 프로젝트 멤버십이 없는 전용 키를 쓴다(아무 프로젝트도 보이지 않는다).
+- `scripts/e2e.py --api https://<host>` 도 공개 URL 로 돈다. evaluator·viewer 토큰이 없으면 관리자가 `POST /v1/keys`(`subject` 지정, `expires_in_days: 1`)로 임시 키를 만들고 끝나면 `POST /v1/keys/<id>/revoke`. 시험 프로젝트는 지울 API 가 없어 DB 에서 `delete from projects where slug=...`(FK CASCADE, 감사 로그는 남음).
+
+### 7.1 웹에서 클러스터 평가 돌리기 (2026-11-15 실측)
+
+1. 모델 키 Secret(값은 표준 입력으로만, 셸 기록·인자에 남기지 않는다): `kubectl -n arg-eval apply -f -` 로 `arg-eval-model-key`(키 `key`).
+2. 게이트웨이 주소: `helm upgrade … --set api.upstream.litellmBaseUrl=<OpenAI 호환 주소>`(예: `https://api.upstage.ai`). 평가 Job 의 공인 443 egress 는 NetworkPolicy 가 이미 허용한다.
+3. Job 토큰 주체(`arg-eval-job-token`, 운영에서는 `alice`)를 프로젝트의 evaluator 로 넣는다.
+4. 데이터셋은 외부 `source_uri` 없이 아이템으로 올려도 된다(`PUT …/datasets/{id}/items/{key}`, `meta.position` 으로 순서). Job 이 `export.jsonl` 을 읽고 지문을 확인한다.
+5. 웹 '실행' 탭 → '새 실행'. 기본 판정은 없음이라 판정이 있는 결과와 비교하려면 판정 모델을 같은 값으로 준다.
+
+- `/readyz` 의 `model_gateway.healthy` 는 LiteLLM 이 아닌 게이트웨이(Upstage 등)에서 `false` 일 수 있다(`/health/liveliness` 없음). 준비 상태는 DB 로만 판단한다.
+- 검증 기록: [validation-real-data-2026-11-15.md](../validation-real-data-2026-11-15.md).
 
 ## 8. 웹 UI 공개 — HTTPS (Traefik Ingress + nip.io + Let's Encrypt)
 

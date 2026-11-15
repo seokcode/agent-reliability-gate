@@ -21,7 +21,7 @@ def rep(name):
 # ---------------------------------------------------------------- 보고서 읽기
 def test_load_report_normalizes_real_trivy_output():
     r = rep("base")
-    assert r["scanner"] == {"name": "trivy", "version": "0.76.1"}
+    assert r["scanner"] == {"name": "trivy", "version": "0.76.1", "verification": None}     # 서명 검증 기록이 없는 보고서(#181)
     assert r["coverage"]["ecosystems"] == ["npm", "pip"] and r["coverage"]["packages"] == 7
     assert r["db"]["updated_at"].startswith("2026-11-03")
     s = vs.summarize(r)
