@@ -11,6 +11,7 @@ from .mdutil import md_cell
 
 QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance"}
 TRUNC_WARN = 0.05   # 응답이 상한에 잘린 비율이 이 이상이면 경고
+JUDGE_ERR_WARN = 0.05   # 판정 오류(잘림·형식·호출 실패) 비율이 이 이상이면 LLM 판정 지표를 '신뢰 불가'로 표시(#192, 초안 기준값)
 WEAK_BASE = 0.70   # 기준(base) 정확도가 이보다 낮으면 변경 효과가 가려질 수 있다는 경고를 낸다(임의의 초안 기준값)
 MATERIAL_PCT = 10.0  # 비용 변화가 이 비율(%) 이상일 때만 트레이드오프 권고를 낸다
 METRICS = ("correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance", "latency", "latency_trace", "tokens", "cost")
@@ -45,6 +46,10 @@ def comparability(b, h):
         reasons.append("평가 러너가 다름")
     if b["run"]["evaluator"].get("judge_model") != h["run"]["evaluator"].get("judge_model"):
         reasons.append("판정 모델이 다름(LLM 판정 지표는 직접 비교 불가)")
+    bj, hj = b["run"]["evaluator"].get("judge_response_models"), h["run"]["evaluator"].get("judge_response_models")
+    if bj and hj and sorted(bj) != sorted(hj):
+        # 별칭(judge_model)이 같아도 제공사가 그 뒤의 스냅샷을 바꿨을 수 있다(#191). 에이전트 모델 식별자 변화는 비교 대상이므로 막지 않는다
+        reasons.append(f"판정 모델 식별자가 다름({', '.join(sorted(bj))} vs {', '.join(sorted(hj))}) — 별칭 뒤 판정 모델이 바뀌었다")
     if b["run"]["repeats"] != h["run"]["repeats"]:
         reasons.append(f"반복 횟수가 다름({b['run']['repeats']} vs {h['run']['repeats']})")
     if sorted(b["run"]["evaluator"].get("t1_rules") or []) != sorted(h["run"]["evaluator"].get("t1_rules") or []):
@@ -180,6 +185,12 @@ def build(b, h):
         if tr is not None and tr >= TRUNC_WARN:
             adv.append(f"{side} 응답의 {tr:.0%}가 출력 상한(max_tokens)에 잘렸다 → 정답률이 모델 실력이 아니라 상한 때문에 낮을 수 있다. "
                        "`arg run --max-tokens` 를 키워 다시 돌릴 것(추론 모델은 답 전에 추론 토큰을 쓴다)")
+    bj, hj = b["run"]["evaluator"].get("judge_response_models"), h["run"]["evaluator"].get("judge_response_models")
+    if bool(bj) != bool(hj):
+        adv.append("판정 모델 식별자가 한쪽 결과에만 기록돼 있다(예전 실행) — 별칭 뒤 판정 모델이 같은지 확인할 수 없다")
+    rel = judge_reliability(b, h)
+    if rel["unreliable"]:
+        adv.append("판정 신뢰 불가: " + "; ".join(rel["notes"]) + " → evidence·evidence_combined 는 참고용으로만 볼 것(판정 모델 출력 상한·형식 확인)")
     if cost["head"] is None or cost["base"] is None:
         adv.append("비용 미측정: 가격 미등록 모델이 있음 → 모델 게이트웨이에 토큰당 가격 등록 필요")
     if lat["within_noise"] is True:
@@ -188,7 +199,19 @@ def build(b, h):
         adv.append("비교 조건 경고: " + "; ".join(comp["reasons"]))
     adv += prompt_notes(b, h)
     return {"base_run_id": b["run"]["run_id"], "head_run_id": h["run"]["run_id"], "comparability": comp,
-            "delta": rows, "report_mode": "report_only", "advisory": adv}
+            "delta": rows, "report_mode": "report_only", "advisory": adv, "judge_reliability": rel}
+
+
+def judge_reliability(b, h) -> dict:
+    """base·head 의 판정 오류율(#192). 한쪽이라도 JUDGE_ERR_WARN 이상이면 unreliable."""
+    out, notes = {}, []
+    for side, doc_ in (("base", b), ("head", h)):
+        ev = doc_["run"].get("evaluator") or {}
+        er = ev.get("judge_error_rate")
+        out[side] = {k: ev.get(k) for k in ("judge_error_rate", "judge_truncated_rate", "judge_parse_fail_rate")}
+        if er is not None and er >= JUDGE_ERR_WARN:
+            notes.append(f"{side} 판정 오류 {er:.0%}")
+    return {**out, "unreliable": bool(notes), "threshold": JUDGE_ERR_WARN, "notes": notes}
 
 
 def fmt(name, v):

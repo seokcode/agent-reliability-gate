@@ -72,3 +72,18 @@ arg judges --main solar-pro4 --cross solar-mini4   # 구성·검증 요약·경�
 - 2026-10-20 실행 128호출의 근거 인용을 **사람 대신 Claude 가 '유효/무효'로 표시**했고(무효 15건), 그 표시에 맞춰 규칙·판정 가중치(0.7/0.3)와 '근거 약함' 기준(0.20)을 골랐다. 사람 라벨이 아니고 무효 표본이 15건뿐이라 **잠정값**이다.
 - 보정 스크립트(`scripts/calibrate_evidence.py`)는 저장소에 없다 — 지금은 재현할 수 없다.
 - **순환 주의**: 지금 판정 모델은 solar 계열(Upstage)이라 보정자(Claude)와 다르다. Claude 를 판정 모델로 쓰면 '자기가 맞다고 한 기준으로 자기를 채점'하는 셈이 되어 결합 점수가 실제보다 좋아 보일 수 있다. 그 경우 보정을 사람 라벨로 다시 하거나, 결합 지표를 참고용으로만 본다.
+
+
+## 실제로 보낸 값과 응답한 모델을 기록한다 (#191)
+
+- 게이트웨이가 400 으로 매개변수를 거부하면 ARG 는 그 매개변수를 빼거나 이름을 바꿔 다시 보낸다(`temperature` 제거, `max_tokens`→`max_completion_tokens`, `metadata` 제거). 그래서 **요청한 값과 실제로 보낸 값이 다를 수 있다.** 결과 JSON 에 둘을 함께 남긴다:
+  - `run.agent.params`: 요청한 값. `run.agent.sent_params`: 실제로 보낸 값(서로 다른 것만), `applied_tweaks`: 적용한 조정. `ARG_EXTRA_BODY`(예: `reasoning_effort`)도 여기 보인다.
+  - `run.agent.response_models`, `run.evaluator.judge_response_models`: 응답의 `model` 필드.
+- **판정 모델 식별자가 base·head 에서 다르면 비교 불가**(`comparable: false`)다. 별칭(`--judge solar-pro4`)이 같아도 그 뒤 모델이 바뀌었으면 판정 점수를 직접 비교할 수 없다. 에이전트 모델 식별자 변화는 비교하려는 대상이므로 막지 않는다. 한쪽 결과에만 식별자가 있으면(예전 실행) 막지 않고 주의로 표시한다.
+
+### 판정 모델을 스냅샷으로 고정하기
+
+별칭은 제공사가 언제든 새 모델로 바꿀 수 있다. 판정 모델은 **날짜·버전이 붙은 스냅샷 ID** 로 고정한다.
+- 제공사가 스냅샷 ID 를 주면(예: OpenAI `gpt-4o-2024-08-06`, Anthropic `claude-3-5-sonnet-20241022` 처럼 날짜가 붙은 ID) LiteLLM `model_list` 의 실제 `model` 로 그 ID 를 쓰고, ARG 에는 별칭(`model_name`)을 넘긴다.
+- 스냅샷 ID 를 주지 않는 제공사는 별칭 뒤 변경을 막을 수 없다. 이 경우 `judge_response_models` 와 판정 대조 세트(교차 판정, 사람 감사) 결과를 주기적으로 비교해 변화를 잡는다.
+- **[미확인]** LiteLLM 이 응답 `model` 에 별칭이 아니라 제공사가 돌려준 실제 ID 를 담는지는 제공사·LiteLLM 버전에 따라 다를 수 있다. 별칭이 그대로 오면 이 기록만으로는 스냅샷 변경을 알 수 없다 — 위처럼 게이트웨이 설정에서 스냅샷 ID 로 고정하는 것이 우선이다.

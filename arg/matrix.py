@@ -71,6 +71,10 @@ def build(docs: list[dict], baseline: int = 0) -> dict:
     for r in rows:
         if r.get("truncated_rate") is not None and r["truncated_rate"] >= cp.TRUNC_WARN:
             notes.append(f"`{r['run_id']}` 는 응답의 {r['truncated_rate']:.0%}가 출력 상한에 잘렸다 — 이 정답률은 모델 실력이 아니라 상한 때문에 낮을 수 있다")
+    for d, r in zip(docs, rows):
+        er = (d["run"].get("evaluator") or {}).get("judge_error_rate")
+        if er is not None and er >= cp.JUDGE_ERR_WARN:
+            notes.append(f"`{r['run_id']}` 는 판정 호출의 {er:.0%}가 잘리거나 형식이 맞지 않았다 — 이 실행의 LLM 판정 지표(evidence)는 신뢰 불가")
     if any(r["cost"] is None for r in rows):
         notes.append("비용을 모르는 실행이 있다(가격 미등록). 비용 열의 '모름'은 0원이 아니다")
     if len({r["repeats"] for r in rows}) > 1:

@@ -13,6 +13,31 @@ EVIDENCE_CRITERIA = (
 )
 
 
+class JudgeOutputError(ValueError):
+    """판정 응답을 점수로 쓸 수 없다(잘림·형식 위반). DeepEval 이 이 예외를 지표 error 로 남겨 케이스가 status=error 가 된다(#192)."""
+
+
+def judge_output(r: dict, schema, usage: dict, lock: threading.Lock):
+    """판정 호출 한 번의 응답 처리: 사용량·finish_reason 집계 후 schema 로 파싱한다.
+    출력 상한에 잘린 응답(finish_reason=length)은 앞부분이 우연히 JSON 이어도 **파싱하지 않는다** — 잘린 판정이 점수로 섞이지 않게."""
+    truncated = r.get("finish_reason") == "length"
+    with lock:
+        usage["truncated"] = usage.get("truncated", 0) + (1 if truncated else 0)
+    text = r["text"]
+    if schema is None:
+        return text
+    if truncated:
+        raise JudgeOutputError("판정 응답이 출력 상한에 잘렸다(finish_reason=length) — 점수로 쓰지 않는다")
+    import re
+    m = re.search(r"\{.*\}", text, re.S)
+    try:
+        return schema.model_validate_json(m.group(0) if m else text)
+    except Exception as e:
+        with lock:
+            usage["parse_fail"] = usage.get("parse_fail", 0) + 1
+        raise JudgeOutputError(f"판정 응답 형식이 맞지 않는다(JSON 파싱 실패): {type(e).__name__}") from None
+
+
 def load_cases(path, limit=0):
     rows = [json.loads(l) for l in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
     return rows[:limit] if limit else rows
@@ -80,7 +105,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         호출마다 토큰·비용을 여기서 직접 합산한다."""
         def __init__(self, model="solar-pro4"):
             self.model, self._lock = model, threading.Lock()
-            self.usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost": 0.0, "cost_known": True}
+            self.usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost": 0.0, "cost_known": True,
+                          "truncated": 0, "parse_fail": 0}
 
         def load_model(self):
             return None
@@ -95,12 +121,13 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                     u["cost_known"] = False
                 else:
                     u["cost"] += r["cost_header"]
-            text = r["text"]
-            if schema is not None:
-                import re
-                m = re.search(r"\{.*\}", text, re.S)
-                return schema.model_validate_json(m.group(0) if m else text)
-            return text
+                # 판정 모델 식별자·실제 전송 매개변수(#191). 별칭 뒤 스냅샷이 바뀌면 비교 불가로 잡는다
+                if r.get("response_model") and r["response_model"] not in u.setdefault("response_models", []):
+                    u["response_models"].append(r["response_model"])
+                if "sent_params" in r and r["sent_params"] not in u.setdefault("sent_params", []):
+                    u["sent_params"].append(r["sent_params"])
+                u["applied_tweaks"] = sorted(set(u.get("applied_tweaks", [])) | set(r.get("applied_tweaks") or []))
+            return judge_output(r, schema, self.usage, self._lock)
 
         async def a_generate(self, prompt: str, schema=None):
             return await asyncio.to_thread(self.generate, prompt, schema)

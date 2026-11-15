@@ -119,7 +119,8 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
     # Upstage 는 모델별 분당 요청 한도(예: solar-pro4 100 RPM)가 있어 429 가 날 수 있다 -> 대기 후 재시도(최대 20회, 대기 4초씩 늘려 최대 30초).
     for attempt in range(20):
         try:
-            with _req("/v1/chat/completions", _apply_tweaks(body, learned), "POST") as r:
+            sent = _apply_tweaks(body, learned)
+            with _req("/v1/chat/completions", sent, "POST") as r:
                 j = json.load(r)
                 cost = r.headers.get("x-litellm-response-cost")
                 call_id = r.headers.get("x-litellm-call-id")
@@ -144,7 +145,10 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
             "prompt_tokens": j["usage"]["prompt_tokens"], "completion_tokens": j["usage"]["completion_tokens"],
             "cost_header": float(cost) if cost not in (None, "") else None,
             "finish_reason": j["choices"][0].get("finish_reason"),
-            "latency_ms": (time.time() - t0) * 1000.0, "litellm_call_id": call_id}
+            "latency_ms": (time.time() - t0) * 1000.0, "litellm_call_id": call_id,
+            # 실제로 보낸 매개변수(400 학습으로 temperature 를 빼거나 max_tokens 이름을 바꾼 뒤의 값)와 응답한 모델 식별자(#191)
+            "sent_params": {k: v for k, v in sent.items() if k not in ("messages", "metadata", "model")},
+            "applied_tweaks": sorted(learned), "response_model": j.get("model")}
 
 
 _price_cache = {}

@@ -68,6 +68,29 @@ def _cross_fields(cfg, calls, cu):
             **({"judge_cross_same_provider": bool(cfg["cross_same_provider"])} if "cross_same_provider" in cfg else {})}
 
 
+def _sent_fields(calls: list) -> dict:
+    """에이전트 호출에서 실제로 보낸 매개변수(서로 다른 것만)와 응답 모델 식별자(#191). 예전 raw 에 없으면 키를 만들지 않는다."""
+    model_calls = [c for c in calls if "sent_params" in c]
+    if not model_calls:
+        return {}
+    sent: list = []
+    for c in model_calls:
+        if c["sent_params"] not in sent:
+            sent.append(c["sent_params"])
+    return {"sent_params": sent, "response_models": sorted({c["response_model"] for c in model_calls if c.get("response_model")}),
+            "applied_tweaks": sorted({t for c in model_calls for t in (c.get("applied_tweaks") or [])})}
+
+
+def _judge_rates(ju: dict, calls: list) -> dict:
+    """판정 신뢰도(#192). 잘림·파싱 실패는 판정 호출 기준, 오류율은 근거 판정을 받은 케이스 기준. 예전 raw 에 카운터가 없으면 0 이 아니라 None."""
+    n = ju.get("calls") or 0
+    rate = lambda k: (ju[k] / n) if (k in ju and n) else None
+    judged = [c for c in calls if "evidence" in ((c.get("judge_scores") or c.get("deepeval") or {}))]
+    err = sum(1 for c in judged if ((c.get("judge_scores") or c.get("deepeval") or {}).get("evidence") or {}).get("error"))
+    return {"judge_truncated_rate": rate("truncated"), "judge_parse_fail_rate": rate("parse_fail"),
+            "judge_error_rate": (err / len(judged)) if judged else None}
+
+
 def _combined_source(rule_score, judge_score, weights) -> str:
     """evidence_combined 에 실제로 들어간 점수(#199). 판정이 없거나 실패하면 규칙만, 규칙 점수가 없으면 판정만 쓴다."""
     parts = [name for name, wt, v in (("rule", weights["w_rule"], rule_score), ("llm_judge", weights["w_judge"], judge_score))
@@ -254,12 +277,16 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                 "dataset": {"id": cfg["dataset_id"], "version": "draft", "digest": cfg["cases_digest"], "n_cases": cfg["n_cases"]},
                 "agent": {"model": cfg["model"], "prompt_id": cfg["prompt"],
                           **({"prompt_digest": cfg["prompt_digest"]} if cfg.get("prompt_digest") else {}),
-                          "params": {"temperature": cfg["temperature"], "max_tokens": cfg["max_tokens"]}},
+                          "params": {"temperature": cfg["temperature"], "max_tokens": cfg["max_tokens"]},
+                          **_sent_fields(calls)},
                 "evaluator": {"runner": cfg["runner"], "judge_model": cfg["judge_model"], "judge_calls": ju["calls"],
                               "judge_cost_usd": round(ju["cost"], 8) if ju["cost_known"] else None,
                               # 예전 원본(raw)에는 판정 토큰 필드가 없을 수 있다 -> 0 이 아니라 null(모름)
                               "judge_tokens": (ju["prompt_tokens"] + ju["completion_tokens"]) if "prompt_tokens" in ju and "completion_tokens" in ju else None,
                               "judge_cost_status": "measured" if ju["cost_known"] else "unknown_price",
+                              **_judge_rates(ju, calls),
+                              **{k: ju[src] for k, src in (("judge_response_models", "response_models"), ("judge_sent_params", "sent_params"),
+                                                           ("judge_applied_tweaks", "applied_tweaks")) if src in ju},
                               **_cross_fields(cfg, calls, raw.get("judge_cross_usage")),
                               **({"t1_rules": list(cfg["t1_rules"]), "t1_rule_calls": int(cfg.get("t1_rule_calls", 0))} if cfg.get("t1_rules") else {})},
                 "repeats": cfg["repeats"], **({"tags": cfg["tags"]} if cfg.get("tags") else {})},
