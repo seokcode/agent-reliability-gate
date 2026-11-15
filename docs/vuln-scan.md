@@ -36,6 +36,20 @@ arg pr-check --diff pr.diff --scan-result out/scan.json
 - 시나리오: base→head_add(urllib3 1.24.1 추가)는 새 취약점 13건(HIGH 7) → **WARN**, base→head_fix(certifi 수정)는 CRITICAL 1건 해소 → **PASS**. 모든 스캔이 같은 DB(UpdatedAt 2026-11-03T01:30:30Z)를 썼고 pip·npm 이 인식됐다.
 - 우리 `requirements.lock` 자체에서 Trivy DB 기준 certifi CRITICAL 1건이 나왔다(개발 담당이 판단할 사안).
 
+## 이미지 전후 비교 실사례 (2026-11-15, #152)
+
+같은 DB(시점 2026-11-15T07:02:44Z, `--skip-db-update`)로 배포 중이던 이미지(`3663c6c42e5b`)와 수정 빌드를 `arg scan` → `arg scan-compare` 로 비교했다.
+
+| 대상 | 원인 | 수정 | CRITICAL | HIGH | 합계 |
+|---|---|---|---|---|---|
+| `requirements.lock` | certifi 2026.7.22 (GHSA-6q48-6c7w-9gw2) | 2026.10.23 | 1 → 0 | 0 → 0 | 3 → 2 |
+| `arg-api` (debian·python-pkg) | 같은 certifi + 베이스 이후 Debian 보안 갱신 | lock 갱신 + 빌드 때 `apt-get upgrade` | 1 → 0 | 49 → 47 | 218 → 214 |
+| `arg-web` (alpine) | brotli-libs 1.2.0-r0 (CVE-2026-111497) 등. 상위 `nginx-unprivileged:1.29-alpine` 태그가 Alpine 3.23.4 에 머물러 있었다 | 빌드 때 `apk upgrade` 후 다시 비루트(UID 101) | 1 → 0 | 56 → 0 | 238 → 0 |
+
+- 판정은 세 건 모두 PASS(새로 생긴 취약점 0).
+- `arg-api` 에 남은 HIGH 47건은 모두 Debian 에 **수정 버전이 없다**(`FixedVersion` 없음). 베이스 이미지 교체(더 작은 배포판 등)는 별도 판단이다.
+- 상위 베이스 태그를 다시 받아도(`docker pull`) 갱신되지 않았다 — 태그가 보안 갱신을 따라오지 않으면 빌드 때 갱신해야 한다.
+
 ## PR 점검과의 연결
 영역 `supply_chain` 의 `supply_chain_vuln_delta`(`settings.dependency_globs` 의 파일이 바뀐 PR):
 - `--scan-result` 가 없으면 **fail(경고 수준)** — "비교 결과가 없다". 의존성 파일이 바뀌지 않았으면 `na`.
@@ -45,7 +59,7 @@ arg pr-check --diff pr.diff --scan-result out/scan.json
 패키지 목록 추출 → PURL(패키지 식별자) 생성 → 공개 자문 데이터(GHSA 등)와 버전 범위 대조 → 수정 버전·심각도. 지금은 Trivy 가 이 일을 하고, 어댑터 경계(`load_report`)가 정규화한 형식(`id, package, installed, fixed, severity, ecosystem`)만 ARG 가 안다. 나중에 자체 구현으로 바꿔도 비교·정책 층은 그대로다. (이 스케치는 실행 관찰과 일반 지식이며 Trivy 코드를 가져오지 않았다.)
 
 ## 한계 / 확인하지 못한 것
-- 이미지 스캔: 로컬 이미지 `arg-api:dev`(패키지 198, debian·python-pkg), `arg-web:dev`(71, alpine)를 `--kind image` 로 스캔해 보고서 생성과 읽기를 확인했다(같은 이미지끼리 비교는 pass). 서로 다른 두 빌드의 전후 비교 실사례는 아직 없다. 결과는 이슈 #152.
+- 이미지 스캔: 로컬 이미지 `arg-api:dev`(패키지 198, debian·python-pkg), `arg-web:dev`(71, alpine)를 `--kind image` 로 스캔해 보고서 생성과 읽기를 확인했다(같은 이미지끼리 비교는 pass). 서로 다른 두 빌드의 전후 비교 실사례는 위 '이미지 전후 비교 실사례'(#152).
 - 내려받은 Trivy zip 의 sigstore 서명은 검증하지 않았다(체크섬만 확인).
 - Trivy 의 스캔 논리 문서 페이지는 404 였다.
 - 취약점 **존재 여부**이지 악용 가능성이 아니다. 도달 가능성, 라이선스, 악성 패키지(typosquatting)는 다루지 않는다.

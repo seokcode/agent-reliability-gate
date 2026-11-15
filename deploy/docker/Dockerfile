@@ -4,6 +4,8 @@
 # 파이썬 의존성은 requirements.lock(고정 버전)으로만 설치한다. 기본 이미지는 태그로 고정했으며, 운영에서는 다이제스트(@sha256:...)로 바꿔 고정한다.
 FROM python:3.12-slim AS base
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 DEEPEVAL_TELEMETRY_OPT_OUT=YES
+# Debian security updates released after the base tag was built (#152). No new packages are installed.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.lock ./
 RUN pip install -r requirements.lock
