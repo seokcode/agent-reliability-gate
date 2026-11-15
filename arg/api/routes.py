@@ -10,7 +10,7 @@ import uuid
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -214,6 +214,25 @@ def list_dataset_items(dataset_id: str, ctx: Ctx = Depends(project_access(Role.v
     d = _get(ctx.db, Dataset, _uuid(dataset_id, "dataset_id"), ctx.project, "데이터셋")
     return {"dataset_id": str(d.id), "items_digest": d.items_digest,
             "items": [_dataset_item_out(it) for it in _current_items(ctx.db, d.id)]}
+
+
+_EXPORT_MAX_BYTES = 50 * 1024 * 1024     # Job 의 데이터셋 상한과 같다
+
+
+@router.get("/projects/{slug}/datasets/{dataset_id}/export.jsonl", tags=["datasets"])
+def export_dataset_items(dataset_id: str, ctx: Ctx = Depends(project_access(Role.viewer))):
+    """현재 유효 아이템을 평가 케이스 JSONL 로 내보낸다(외부 source_uri 없이 클러스터 Job 이 데이터셋을 읽는 경로).
+    한 줄 = {"id": item_key, **input, **expected_output}. 순서는 meta.position(없으면 item_key) — 내용 지문이 원본 파일과 같아야 Job 이 받아들인다."""
+    d = _get(ctx.db, Dataset, _uuid(dataset_id, "dataset_id"), ctx.project, "데이터셋")
+    items = _current_items(ctx.db, d.id)
+    if not items:
+        raise HTTPException(404, "내보낼 아이템이 없다(아이템을 올리거나 source_uri 를 쓴다)")
+    pos = lambda it: ((it.meta or {}).get("position") if type((it.meta or {}).get("position")) is int else 10 ** 9, it.item_key)
+    # id 는 항상 item_key(입력에 'id' 가 있어도 덮어쓰지 못한다)
+    lines = [json.dumps({**(it.input or {}), **(it.expected_output or {}), "id": it.item_key}, ensure_ascii=False) for it in sorted(items, key=pos)]
+    if sum(len(l.encode("utf-8")) + 1 for l in lines) > _EXPORT_MAX_BYTES:
+        raise HTTPException(413, "내보낼 데이터셋이 너무 크다(최대 50MB). source_uri 로 둔다")
+    return Response("\n".join(lines) + "\n", media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 
 
 @router.put("/projects/{slug}/datasets/{dataset_id}/items/{item_key}", tags=["datasets"])
@@ -424,7 +443,7 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
     try:
         run.job_name = ex.submit(RunRequest(run_id=str(run.id), project_slug=ctx.project.slug, ref=ref, model=model, prompt_id=prompt_id,
                                             repeats=repeats, judge=judge, dataset_name=ds.name, dataset_version=ds.version,
-                                            dataset_digest=ds.digest, dataset_source_uri=ds.source_uri))
+                                            dataset_digest=ds.digest, dataset_source_uri=ds.source_uri, dataset_id=str(ds.id)))
         if ex.name != "noop":
             run.status, run.started_at = RunStatus.running, _now()
     except Exception as e:   # 내부 오류 문자열은 길이만 제한한다

@@ -106,3 +106,56 @@ def test_job_upload_failure_returns_2_and_missing_config(monkeypatch, tmp_path, 
     assert je.main([]) == 2                                                        # API 에 사유조차 못 올렸다
     monkeypatch.delenv("ARG_API_TOKEN")
     assert je.main([]) == 2 and "ARG_API_TOKEN" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- dataset served by the ARG API (no external source)
+class _Resp:
+    def __init__(self, data):
+        self._d = data
+
+    def read(self, n=-1):
+        return self._d
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_fetch_from_api_uses_only_this_runs_export_with_the_token(tmp_path, digest, monkeypatch):
+    seen = []
+
+    class Opener:
+        def __init__(self, *handlers):
+            self.handlers = handlers
+
+        def open(self, req, timeout):
+            seen.append((req.full_url, req.get_header("Authorization"), [type(h).__name__ for h in self.handlers]))
+            return _Resp(CASES.read_bytes())
+    monkeypatch.setattr(je.urllib.request, "build_opener", lambda *h: Opener(*h))
+    api = "http://arg-api.arg-data.svc:8000"
+    got = je.fetch_from_api(api, "tkn", "p1", "d1", tmp_path, digest)
+    url, auth, handlers = seen[-1]
+    assert got.read_bytes() == CASES.read_bytes()
+    assert url == f"{api}/v1/projects/p1/datasets/d1/export.jsonl" and auth == "Bearer tkn"
+    assert "ProxyHandler" in handlers and "_NoRedirect" in handlers           # no proxy, no redirect following
+
+
+def test_source_uri_pointing_at_the_api_never_gets_the_token(tmp_path, digest, monkeypatch):
+    # confused deputy: a dataset whose source_uri is another project's export must not be read with the Job token
+    with pytest.raises(je.JobError, match="허용하지 않는"):
+        je.fetch_dataset("http://arg-api.arg-data.svc:8000/v1/projects/other/datasets/x/export.jsonl", tmp_path, digest)
+    seen = []
+    monkeypatch.setattr(je.urllib.request, "urlopen", lambda req, timeout: seen.append(req.get_header("Authorization")) or _Resp(CASES.read_bytes()))
+    je.fetch_dataset("https://arg.example.test/v1/projects/other/datasets/x/export.jsonl", tmp_path, digest)
+    assert seen == [None]
+
+
+def test_job_env_carries_the_dataset_id_not_a_tokened_uri():
+    from arg.executor import RunRequest
+    from arg.executors import _job_env
+    req = RunRequest(run_id="r", project_slug="p1", ref="head", model="m", prompt_id="p", repeats=1, judge=None, dataset_name="ci",
+                     dataset_version="1", dataset_digest="d", dataset_source_uri=None, dataset_id="d1")
+    env = _job_env(req, "http://arg-api.arg-data.svc:8000", None, {})
+    assert env["ARG_DATASET_URI"] == "" and env["ARG_DATASET_ID"] == "d1"
