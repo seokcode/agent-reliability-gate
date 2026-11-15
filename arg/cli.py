@@ -627,8 +627,23 @@ def cmd_matrix(a):
 def cmd_scan(a):
     """취약점 스캐너(Trivy)를 **명시한 경로로** 실행해 보고서를 만든다(#150). 스캐너는 ARG 에 포함되지 않은 선택 도구다. 사용자 CI 러너에서만 쓴다."""
     from . import vulnscan as vs
+    verification = None
+    if a.verify_asset or a.verify_bundle or a.trivy_version:
+        if not (a.verify_asset and a.verify_bundle and a.trivy_version):
+            print("arg scan: --verify-asset, --verify-bundle, --trivy-version 은 함께 준다", file=sys.stderr)
+            return 2
+        try:
+            verification = vs.verify_scanner_release(a.verify_asset, a.verify_bundle, a.trivy_version, a.trivy, a.cosign)
+        except vs.ScanError as e:
+            print("arg scan:", e, file=sys.stderr)
+            return 2
+        if not verification["verified"]:
+            # 서명을 확인하지 못한 스캐너는 실행하지 않는다(not_ready). 보고서도 만들지 않는다
+            print(f"arg scan: NOT READY — 스캐너 배포본 서명 미검증: {verification['reason']}", file=sys.stderr)
+            return 1
+        print(f"스캐너 배포본 서명 검증됨: {verification['asset']} ({verification['signer']})")
     try:
-        rep = vs.run_scan(a.trivy, a.target, a.out, a.kind, a.cache_dir, a.skip_db_update, a.file_pattern)
+        rep = vs.run_scan(a.trivy, a.target, a.out, a.kind, a.cache_dir, a.skip_db_update, a.file_pattern, verification=verification)
     except vs.ScanError as e:
         print("arg scan:", e, file=sys.stderr)
         return 2
@@ -645,7 +660,7 @@ def cmd_scan_compare(a):
     from . import vulnscan as vs
     try:
         res = vs.compare(vs.load_report(a.base), vs.load_report(a.head), a.fail_on, a.warn_on, a.only_fixed,
-                         [x for x in (a.expect or "").split(",") if x], a.allow_db_drift)
+                         [x for x in (a.expect or "").split(",") if x], a.allow_db_drift, a.require_verified_scanner)
     except vs.ScanError as e:
         print("arg scan-compare:", e, file=sys.stderr)
         return 2
@@ -1011,6 +1026,10 @@ def main(argv=None):
     sc.add_argument("--kind", choices=["fs", "image"], default="fs"); sc.add_argument("--out", required=True)
     sc.add_argument("--cache-dir", help="취약점 DB 캐시 폴더(DB 시점을 보고서에 기록한다)"); sc.add_argument("--skip-db-update", action="store_true", help="DB 를 갱신하지 않는다(전후 비교는 같은 DB 로 해야 한다)")
     sc.add_argument("--file-pattern", action="append", help="스캐너가 못 알아보는 파일 이름 지정. 예: pip:requirements.*\\.lock (기본: pip:requirements.*\\.lock)")
+    sc.add_argument("--verify-asset", help="스캐너 릴리스 아카이브(예: trivy_0.76.1_macOS-ARM64.tar.gz). 주면 서명을 검증한 뒤에만 스캔한다(#181)")
+    sc.add_argument("--verify-bundle", help="그 아카이브의 sigstore 번들(<아카이브>.sigstore.json)")
+    sc.add_argument("--trivy-version", help="릴리스 태그(예: v0.76.1). 서명 주체를 이 태그의 릴리스 워크플로로 고정한다")
+    sc.add_argument("--cosign", default="cosign", help="cosign 실행 파일 경로(외부 도구)")
     sc.set_defaults(fn=cmd_scan)
     sx = sub.add_parser("scan-compare", help="두 취약점 보고서(base, head)를 비교해 PR 이 만든 변화로 판정(#150)")
     sx.add_argument("base"); sx.add_argument("head")
@@ -1018,6 +1037,7 @@ def main(argv=None):
     sx.add_argument("--only-fixed", action="store_true", help="수정 버전이 있는 취약점만 센다")
     sx.add_argument("--expect", help="스캐너가 봐야 하는 생태계(쉼표 구분, 예: pip,npm). 빠지면 not_ready")
     sx.add_argument("--allow-db-drift", action="store_true", help="DB 시점이 다르거나 모르는 것을 not_ready 로 보지 않는다(주의로만 표시)")
+    sx.add_argument("--require-verified-scanner", action="store_true", help="양쪽 보고서의 스캐너 배포본 서명이 검증되지 않았으면 not_ready(#181)")
     sx.add_argument("--out"); sx.add_argument("--md"); sx.set_defaults(fn=cmd_scan_compare)
     zd_ = sub.add_parser("zap-diff", help="OWASP ZAP 보고서(traditional-json) 두 개를 비교해 PR 이 만든 변화로 판정(프로토타입, ZAP 은 외부 도구)")
     zd_.add_argument("base"); zd_.add_argument("head")

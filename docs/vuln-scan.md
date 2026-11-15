@@ -36,6 +36,37 @@ arg pr-check --diff pr.diff --scan-result out/scan.json
 - 시나리오: base→head_add(urllib3 1.24.1 추가)는 새 취약점 13건(HIGH 7) → **WARN**, base→head_fix(certifi 수정)는 CRITICAL 1건 해소 → **PASS**. 모든 스캔이 같은 DB(UpdatedAt 2026-11-03T01:30:30Z)를 썼고 pip·npm 이 인식됐다.
 - 우리 `requirements.lock` 자체에서 Trivy DB 기준 certifi CRITICAL 1건이 나왔다(개발 담당이 판단할 사안).
 
+## 스캐너 배포본 서명 검증 (#181)
+
+공급망을 점검하는 도구 자신이 바꿔치기되면 결과도 믿을 수 없다. `arg scan` 에 릴리스 아카이브와 sigstore 번들을 주면 **서명을 검증한 뒤에만** 스캔한다.
+
+```sh
+# Trivy 릴리스 파일과 번들(v0.68.1 부터 모든 릴리스 파일에 <파일>.sigstore.json 이 붙는다)
+curl -LO https://github.com/aquasecurity/trivy/releases/download/v0.76.1/trivy_0.76.1_macOS-ARM64.tar.gz
+curl -LO https://github.com/aquasecurity/trivy/releases/download/v0.76.1/trivy_0.76.1_macOS-ARM64.tar.gz.sigstore.json
+tar xzf trivy_0.76.1_macOS-ARM64.tar.gz trivy
+arg scan --trivy ./trivy --target . --out head.json \
+  --verify-asset trivy_0.76.1_macOS-ARM64.tar.gz --verify-bundle trivy_0.76.1_macOS-ARM64.tar.gz.sigstore.json --trivy-version v0.76.1
+arg scan-compare base.json head.json --require-verified-scanner     # 한쪽이라도 미검증이면 not_ready
+```
+
+- 검증: `cosign verify-blob --bundle … --certificate-identity https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/<태그> --certificate-oidc-issuer https://token.actions.githubusercontent.com`. 서명 주체는 패턴이 아니라 **그 태그의 릴리스 워크플로 하나로 정확히** 고정한다([Trivy 공식 문서](https://trivy.dev/docs/latest/getting-started/signature-verification/), 2026-11-15 확인).
+- 그다음 `--trivy` 로 실행할 파일이 **서명된 아카이브 안의 실행 파일과 같은지**(sha256) 대조한다. 서명은 아카이브를 보증할 뿐이라, 다른 경로의 실행 파일을 돌리면 의미가 없다.
+- 어느 단계든 실패하면 스캔하지 않고 보고서도 만들지 않는다(종료 코드 1, NOT READY). cosign 이 없어도 실패다(모르면 통과시키지 않는다). 검증 결과는 보고서 `_arg.scanner_verification` 에 남고, `scan-compare --require-verified-scanner` 는 검증한 버전과 보고서의 스캐너 버전이 다르면 not_ready.
+- cosign 은 ARG 에 포함되지 않은 외부 도구다(`--cosign` 으로 경로 지정).
+
+실제로 돌린 결과(2026-11-15, cosign v3.1.4, Trivy v0.76.1 macOS-ARM64):
+
+| 경우 | 결과 |
+|---|---|
+| 공식 릴리스 아카이브 + 그 안의 실행 파일 | 서명 검증됨 → 스캔 실행(종료 코드 0) |
+| 같은 아카이브 + Homebrew 로 설치한 trivy | NOT READY: 실행 파일 sha256 불일치(Homebrew 는 직접 빌드한 바이너리라 서명된 배포본과 다르다) |
+| 아카이브 끝에 1바이트 덧붙임 | NOT READY: `invalid signature when validating ASN.1 encoded signature` |
+| `--trivy-version v0.76.0` (태그 불일치) | NOT READY: `expected SAN value …@refs/tags/v0.76.0, got …v0.76.1` |
+| 미검증 보고서와 검증된 보고서를 `--require-verified-scanner` 로 비교 | NOT READY(`스캐너 서명 미검증`), 둘 다 검증되면 PASS |
+
+시험은 cosign 을 가짜로 바꿔 같은 경우를 확인한다(`tests/test_vulnscan_verify.py`).
+
 ## 이미지 전후 비교 실사례 (2026-11-15, #152)
 
 같은 DB(시점 2026-11-15T07:02:44Z, `--skip-db-update`)로 배포 중이던 이미지(`3663c6c42e5b`)와 수정 빌드를 `arg scan` → `arg scan-compare` 로 비교했다.
@@ -60,7 +91,6 @@ arg pr-check --diff pr.diff --scan-result out/scan.json
 
 ## 한계 / 확인하지 못한 것
 - 이미지 스캔: 로컬 이미지 `arg-api:dev`(패키지 198, debian·python-pkg), `arg-web:dev`(71, alpine)를 `--kind image` 로 스캔해 보고서 생성과 읽기를 확인했다(같은 이미지끼리 비교는 pass). 서로 다른 두 빌드의 전후 비교 실사례는 위 '이미지 전후 비교 실사례'(#152).
-- 내려받은 Trivy zip 의 sigstore 서명은 검증하지 않았다(체크섬만 확인).
 - Trivy 의 스캔 논리 문서 페이지는 404 였다.
 - 취약점 **존재 여부**이지 악용 가능성이 아니다. 도달 가능성, 라이선스, 악성 패키지(typosquatting)는 다루지 않는다.
 - 시험은 11/3 실제 출력에서 줄인 고정 데이터와 가짜 실행기를 쓴다(`tests/test_vulnscan.py`). CI 에서 스캐너를 실제로 호출하지 않는다.

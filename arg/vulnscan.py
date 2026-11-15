@@ -12,10 +12,13 @@
 한계: 알려진 취약점 DB 에 있는 것만 본다. 도달 가능성(실제로 악용되는가)은 판단하지 않는다. 같은 보고서도 DB 시점이 다르면 건수가 달라진다."""
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import re
 import subprocess
+import tarfile
+import zipfile
 from typing import Any
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")
@@ -28,6 +31,73 @@ _SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "b
 
 class ScanError(ValueError):
     pass
+
+
+# ------------------------------------------------------------------ 스캐너 배포본 검증 (#181)
+# Trivy 는 v0.68.1 부터 릴리스 파일마다 sigstore 번들(<파일>.sigstore.json)을 붙인다. 서명 주체는 릴리스 워크플로 하나로 정확히 고정한다
+# (https://trivy.dev/docs/latest/getting-started/signature-verification/, 2026-11-15 확인).
+TRIVY_SIGNER = "https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/{tag}"
+SIGSTORE_ISSUER = "https://token.actions.githubusercontent.com"
+_TAG = re.compile(r"^v?(\d+\.\d+\.\d+)$")
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _binary_in_archive(asset: pathlib.Path) -> bytes:
+    """릴리스 아카이브 안의 trivy 실행 파일(trivy 또는 trivy.exe) 내용."""
+    names = ("trivy", "trivy.exe")
+    if zipfile.is_zipfile(asset):
+        with zipfile.ZipFile(asset) as zf:
+            for n in zf.namelist():
+                if pathlib.PurePosixPath(n).name in names:
+                    return zf.read(n)
+    elif tarfile.is_tarfile(asset):
+        with tarfile.open(asset) as tf:
+            for m in tf.getmembers():
+                if m.isfile() and pathlib.PurePosixPath(m.name).name in names:
+                    return tf.extractfile(m).read()
+    raise ScanError(f"아카이브에서 trivy 실행 파일을 찾지 못했다: {asset.name}")
+
+
+def verify_scanner_release(asset: str, bundle: str, version: str, scanner: str, cosign: str = "cosign", timeout: int = 120) -> dict:
+    """릴리스 아카이브의 sigstore 서명을 cosign 으로 검증하고, 실행할 스캐너가 그 아카이브 안의 실행 파일과 같은지(sha256) 확인한다.
+    반환: {verified, version, signer, asset_sha256, reason}. 어느 단계든 실패하면 verified=False(모르면 통과시키지 않는다)."""
+    m = _TAG.match(version or "")
+    if not m:
+        raise ScanError(f"스캐너 버전은 릴리스 태그(v0.76.1 형식)여야 한다: {version!r}")
+    ver = m.group(1)
+    signer = TRIVY_SIGNER.format(tag=f"v{ver}")
+    out = {"verified": False, "version": ver, "signer": signer, "method": "cosign verify-blob (sigstore bundle)",
+           "asset": pathlib.Path(asset).name, "asset_sha256": None, "reason": None}
+    try:
+        out["asset_sha256"] = _sha256(pathlib.Path(asset).read_bytes())
+        pathlib.Path(bundle).stat()
+    except OSError as e:
+        out["reason"] = f"배포본·서명 번들을 읽지 못했다: {e}"
+        return out
+    argv = [cosign, "verify-blob", str(asset), "--bundle", str(bundle),
+            "--certificate-identity", signer, "--certificate-oidc-issuer", SIGSTORE_ISSUER]
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        out["reason"] = f"cosign 을 실행하지 못했다(설치 필요): {e}"
+        return out
+    if p.returncode != 0:
+        out["reason"] = f"서명 검증 실패(cosign 종료 코드 {p.returncode}): {((p.stderr or '') + (p.stdout or '')).strip()[-300:]}"
+        return out
+    try:
+        inner = _sha256(_binary_in_archive(pathlib.Path(asset)))
+        actual = _sha256(pathlib.Path(scanner).read_bytes())
+    except (OSError, ScanError, tarfile.TarError, zipfile.BadZipFile) as e:
+        out["reason"] = f"실행할 스캐너와 서명된 배포본을 대조하지 못했다: {e}"
+        return out
+    if inner != actual:
+        out["reason"] = "실행할 스캐너가 서명된 배포본 안의 실행 파일과 다르다(sha256 불일치)"
+        return out
+    out["verified"] = True
+    return out
 
 
 # ------------------------------------------------------------------ 보고서 읽기
@@ -53,7 +123,8 @@ def load_report(src: Any) -> dict:
         pkgs = [{"name": p.get("Name"), "version": p.get("Version"), "purl": (p.get("Identifier") or {}).get("PURL")} for p in r.get("Packages") or []]
         targets.append({"target": r.get("Target"), "class": r.get("Class"), "type": r.get("Type"), "packages": pkgs, "vulnerabilities": vulns})
     arg_meta = d.get("_arg") or {}
-    rep = {"scanner": {"name": "trivy", "version": (d.get("Trivy") or {}).get("Version")}, "created_at": d.get("CreatedAt"),
+    rep = {"scanner": {"name": "trivy", "version": (d.get("Trivy") or {}).get("Version"), "verification": arg_meta.get("scanner_verification")},
+           "created_at": d.get("CreatedAt"),
            "artifact": {"name": d.get("ArtifactName"), "type": d.get("ArtifactType")}, "db": arg_meta.get("db"),
            "unscanned_files": arg_meta.get("unscanned_files") or [], "targets": targets}
     rep["coverage"] = {"ecosystems": sorted({t["type"] for t in targets if t["type"]}), "targets": len(targets),
@@ -84,7 +155,7 @@ def _key(v):
 
 # ------------------------------------------------------------------ 비교·판정
 def compare(base: dict, head: dict, fail_on: str = "CRITICAL", warn_on: str = "HIGH", only_fixed: bool = False,
-            expect: list[str] | None = None, allow_db_drift: bool = False) -> dict:
+            expect: list[str] | None = None, allow_db_drift: bool = False, require_verified_scanner: bool = False) -> dict:
     for name, val in (("fail_on", fail_on), ("warn_on", warn_on)):
         if val not in RANK:
             raise ScanError(f"{name} 은 {SEVERITIES} 중 하나")
@@ -108,6 +179,17 @@ def compare(base: dict, head: dict, fail_on: str = "CRITICAL", warn_on: str = "H
         notes.append(f"취약점 DB 시점이 다르다({bd} vs {hd}) — 코드가 같아도 건수가 달라지므로 새 취약점이 PR 때문인지 알 수 없다")
         if not allow_db_drift:
             blockers.append("DB 시점 불일치")
+
+    # 스캐너 배포본 서명(#181): 요구하면, 양쪽 모두 검증됐고 검증한 버전이 보고서의 스캐너 버전과 같아야 한다
+    if require_verified_scanner:
+        for side, rep in (("base", base), ("head", head)):
+            v = rep["scanner"].get("verification") or {}
+            if not v.get("verified"):
+                notes.append(f"{side}: 스캐너 배포본 서명을 검증하지 않았다 — {v.get('reason') or '검증 기록 없음'}")
+                blockers.append("스캐너 서명 미검증")
+            elif v.get("version") != rep["scanner"].get("version"):
+                notes.append(f"{side}: 서명을 검증한 버전({v.get('version')})과 보고서의 스캐너 버전({rep['scanner'].get('version')})이 다르다")
+                blockers.append("스캐너 서명 버전 불일치")
 
     # 커버리지: 스캐너가 보지 못한 것
     be, he = set(base["coverage"]["ecosystems"]), set(head["coverage"]["ecosystems"])
@@ -197,7 +279,7 @@ def find_unscanned(root: pathlib.Path, scanned_targets: set[str], max_depth: int
 
 
 def run_scan(trivy: str, target: str, out: str, kind: str = "fs", cache_dir: str | None = None, skip_db_update: bool = False,
-             file_patterns: list[str] | None = None, timeout: int = 900) -> dict:
+             file_patterns: list[str] | None = None, timeout: int = 900, verification: dict | None = None) -> dict:
     """Trivy 를 실행해 JSON 보고서를 만들고 `_arg`(DB 시점, 인식하지 못한 의존성 파일)를 덧붙여 저장한다. 반환: 정규화한 보고서."""
     if kind not in ("fs", "image"):
         raise ScanError("kind 는 fs 또는 image")
@@ -219,7 +301,7 @@ def run_scan(trivy: str, target: str, out: str, kind: str = "fs", cache_dir: str
     d = json.loads(tmp.read_text(encoding="utf-8"))
     tmp.unlink(missing_ok=True)
     scanned = {r.get("Target") for r in d.get("Results") or []}
-    d["_arg"] = {"db": _db_meta(cache_dir) if cache_dir else None,
+    d["_arg"] = {"db": _db_meta(cache_dir) if cache_dir else None, "scanner_verification": verification,
                  "unscanned_files": find_unscanned(pathlib.Path(target), scanned) if kind == "fs" and pathlib.Path(target).is_dir() else []}
     pathlib.Path(out).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(out).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
