@@ -100,3 +100,9 @@ imagePullSecrets:
       protocol: TCP
 {{- end -}}
 {{- end -}}
+
+{{/* Non-public IPv4 ranges excluded from the "public internet" egress rules (API upstream, eval Job).
+     Private RFC1918 plus cloud metadata (169.254.169.254 issues instance credentials), CGNAT, loopback, "this network". */}}
+{{- define "arg.publicEgressExcept" -}}
+["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"]
+{{- end -}}

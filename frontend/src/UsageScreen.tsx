@@ -68,7 +68,8 @@ export default function UsageScreen({ slug }: { slug: string }) {
                     {cols.map((c) => <td key={c}>{x.key[c]}</td>)}
                     <td>{num(x.runs)}</td>
                     <td>{num(x.calls)}</td>
-                    <td>{x.tokens === null ? <span className="muted">모름</span> : num(x.tokens)}</td>
+                    <td>{x.tokens === null ? <span className="muted">모름</span> : num(x.tokens)}
+                      {x.agent_tokens != null && <div className="muted">에이전트 {num(x.agent_tokens)} · 판정 {x.judge_tokens != null ? num(x.judge_tokens) : '모름'}</div>}</td>
                     <td>{costCell(x)}</td>
                   </tr>
                 ))}

@@ -47,9 +47,9 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 | ARG Web (React + Vite PWA, API 모드) | Preview | vitest 15개, 실제 API에 연결해 브라우저에서 수동 확인. 설치 가능성은 재측정하지 않음 |
 | Monitoring (`/metrics`, JSON 로그, OTLP trace) | Preview | 라벨과 비밀값·본문 부재 시험. 실제 OTLP collector는 쓰지 않음 |
 | OCI 이미지(api/eval/web) | Preview | 빌드와 비루트 실행 확인. 취약점 스캔·서명·GHCR 게시는 하지 않음 |
-| Helm 차트 `deploy/helm/arg` (Web/API/마이그레이션 hook/Job RBAC/NetworkPolicy/백업 CronJob/로컬 opt-in PostgreSQL) | Validated(단일 노드) | **로컬 k3d + Zadara 단일 노드 K3s 양쪽**에서 `helm install` → migrate-job(alembic) → API/Web Running → `/readyz` database:true → `scripts/e2e.py` 20/20 확인. Zadara 는 공개 URL(Ingress) 경유로도 20/20. **단일 노드 한정**(멀티 노드·HA·관리형 K8s 미검증). 한계: [docs/infra-design.md](docs/infra-design.md) |
+| Helm 차트 `deploy/helm/arg` (Web/API/마이그레이션 hook/Job RBAC/NetworkPolicy/백업 CronJob/로컬 opt-in PostgreSQL) | Validated(단일 노드) | **로컬 k3d + Zadara 단일 노드 K3s 양쪽**에서 `helm install` → migrate-job(alembic) → API/Web Running → `/readyz` database:true → `scripts/e2e.py` 20/20 확인. Zadara 는 공개 HTTPS URL(Ingress) 경유로 33/33(2026-11-15, 클러스터 밖 DB VM). **단일 노드 한정**(멀티 노드·HA·관리형 K8s 미검증). 한계: [docs/infra-design.md](docs/infra-design.md) |
 | 이미지 게시 워크플로 `publish-images.yml` | **Planned** | 태그·수동 실행에서만 동작, GitHub에서 실행해 본 적 없음 |
-| Zadara 배포, OIDC 로그인, Job 안의 LiteLLM·Langfuse 실제 호출 | **Planned** | 구현·검증 없음 |
+| OIDC 로그인, Job 안의 LiteLLM·Langfuse 실제 호출 | **Planned** | 구현·검증 없음 |
 
 자세한 변경 이유는 [docs/log/dev-log.md](docs/log/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), **설치 후 첫 사용은 [docs/getting-started.md](docs/getting-started.md)**, **배포(로컬·클라우드·기존 DB/모니터링 연결)는 [docs/deployment.md](docs/deployment.md)**, provider별 절차는 [provider 가이드](docs/cloud/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [인프라 설계](docs/infra-design.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 High CVE 재검사가 필요합니다(#5).
 

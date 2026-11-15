@@ -17,10 +17,15 @@ from dataclasses import dataclass, field
 
 import yaml
 
+from . import smalldrop
+
 QUALITY_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance"}
 ALL_METRICS = QUALITY_METRICS | {"latency", "latency_trace", "tokens", "cost"}
 THRESHOLD_KEYS = ("max_drop_pp", "max_increase_pct", "min_value", "max_value")
 SEVERITIES = ("warn", "fail")
+# optional 지표의 값이 없을 때(#190): skip = 해당 없음(조용히 건너뜀), warn/not_ready = 모름(사유와 함께 표시). optional 하나가 두 뜻을 섞던 것을 나눈다
+WHEN_MISSING = ("skip", "warn", "not_ready")
+_MISSING_HINT = {"cost": "(가격이 등록되지 않은 모델은 비용을 0원으로 보지 않는다)", "tokens": "(게이트웨이가 토큰 사용량을 돌려주지 않았다)"}
 PRECEDENCE = {"pass": 0, "warn": 1, "not_ready": 2, "fail": 3}
 EXIT_CODE = {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}
 
@@ -36,6 +41,7 @@ class Rule:
     threshold: float
     severity: str = "fail"
     optional: bool = False
+    when_missing: str = "skip"
 
 
 @dataclass
@@ -47,6 +53,7 @@ class Policy:
     approval: dict
     raw: dict = field(default_factory=dict)
     budget: dict = field(default_factory=dict)       # 선택: head 실행 총 사용량 상한(max_run_tokens, max_run_cost_usd, severity)
+    small_drop: dict = field(default_factory=lambda: dict(smalldrop.DEFAULTS))   # 선택: 작은 하락을 warn 으로 낮추는 설정(arg/smalldrop.py). 없으면 꺼짐
 
     @property
     def thresholds_approved(self) -> bool:
@@ -90,7 +97,12 @@ def load(path_or_dict) -> Policy:
         sev = r.get("severity", "fail")
         if sev not in SEVERITIES:
             raise PolicyError(f"rules[{i}].severity 는 {SEVERITIES} 중 하나")
-        rules.append(Rule(metric, k, float(r[k]), sev, bool(r.get("optional", False))))
+        wm = r.get("when_missing", "skip")
+        if wm not in WHEN_MISSING:
+            raise PolicyError(f"rules[{i}].when_missing 는 {WHEN_MISSING} 중 하나")
+        if "when_missing" in r and not r.get("optional", False):
+            raise PolicyError(f"rules[{i}]: when_missing 은 optional: true 인 규칙에만 쓴다(필수 지표는 값이 없으면 항상 fail)")
+        rules.append(Rule(metric, k, float(r[k]), sev, bool(r.get("optional", False)), wm))
     budget = data.get("budget") or {}
     if not isinstance(budget, dict) or set(budget) - {"max_run_tokens", "max_run_cost_usd", "severity"}:
         raise PolicyError("budget 은 max_run_tokens, max_run_cost_usd, severity 만 가진 매핑이어야 한다")
@@ -99,7 +111,8 @@ def load(path_or_dict) -> Policy:
             raise PolicyError(f"budget.{k} 는 0 보다 큰 숫자여야 한다")
     if budget.get("severity", "fail") not in SEVERITIES:
         raise PolicyError(f"budget.severity 는 {SEVERITIES} 중 하나")
-    return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data, dict(budget))
+    return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data, dict(budget),
+                  smalldrop.normalize(data.get("small_drop")))
 
 
 def _row(res: dict, name: str):
@@ -156,10 +169,27 @@ def decide(res: dict, policy: Policy) -> dict:
         if row is None or row.get("head") is None:
             if not rule.optional:
                 add(f"metric.{rule.metric}", "fail", f"필수 지표 {rule.metric} 의 값이 없다(누락·미측정)")
+            elif rule.when_missing != "skip" and row is not None:
+                # 행이 아예 없으면(양쪽 모두 측정 안 함) 해당 없음으로 본다. 행은 있는데 head 값만 없으면 '모름'
+                sev = "warn" if rule.when_missing == "warn" else "not_ready"
+                add(f"metric.{rule.metric}", sev, f"{rule.metric} 미측정: head 값이 없어 규칙을 판정하지 못했다{_MISSING_HINT.get(rule.metric, '')}. 통과로 보지 않는다",
+                    enforced=approved or sev == "not_ready")
+            continue
+        both_zero = row.get("base") == 0 and row.get("head") == 0        # 예: 규칙만 쓴 실행·무료 모델 — 변화 없음
+        if rule.threshold_key in ("max_drop_pp", "max_increase_pct") and row.get("change") is None and rule.when_missing != "skip" and not both_zero:
+            sev = "warn" if rule.when_missing == "warn" else "not_ready"
+            add(f"metric.{rule.metric}", sev, f"{rule.metric} 변화량을 계산할 수 없다(base 값이 없거나 0). 통과로 보지 않는다",
+                enforced=approved or sev == "not_ready")
             continue
         msg = _violation(rule, row)
         if msg:
-            add(f"metric.{rule.metric}", rule.severity, msg, enforced=approved)
+            sev = rule.severity
+            if sev == "fail" and rule.threshold_key == "max_drop_pp":
+                adj = smalldrop.adjust(rule.metric, row, rule.threshold, res.get("cases_diff"), policy.small_drop)
+                if adj:
+                    sev, why = adj
+                    msg = f"{msg} -> {why}"
+            add(f"metric.{rule.metric}", sev, msg, enforced=approved)
     _budget_check(res, policy, reasons, approved)
     return _finish(policy, reasons, approved)
 
@@ -173,21 +203,20 @@ def _budget_check(res: dict, policy: Policy, reasons: list, approved: bool) -> N
     head = res.get("head") or {}
     usage, ev = head.get("usage") or {}, head.get("evaluator") or {}
     if "max_run_tokens" in b:
-        agent_t = usage.get("total_tokens")
-        if agent_t is None:
+        from . import judge_usage as ju
+        agent_t, judge_t = usage.get("total_tokens"), ju.judge_tokens(ev)        # 판정 = 메인 + 교차
+        if agent_t is None or judge_t is None:
             reasons.append({"rule": "budget.run_tokens", "severity": "not_ready", "enforced": True,
-                            "message": "토큰 상한이 있는데 head 실행의 토큰 합계가 없다(미측정)"})
+                            "message": "토큰 상한이 있는데 head 실행의 토큰 합계(에이전트·판정)를 모른다(미측정)"})
         else:
-            judge_t = ev.get("judge_tokens") or 0
             total = agent_t + judge_t
             if total > b["max_run_tokens"]:
                 reasons.append({"rule": "budget.run_tokens", "severity": sev, "enforced": approved,
                                 "message": f"head 실행 토큰 {total:,} > 상한 {b['max_run_tokens']:,} (에이전트 {agent_t:,} + 판정 {judge_t:,})"})
     if "max_run_cost_usd" in b:
-        agent_c = usage.get("total_cost")
-        judge_c = ev.get("judge_cost_usd")
-        judge_known = judge_c is not None or not ev.get("judge_calls")
-        if agent_c is None or not judge_known:
+        from . import judge_usage as ju
+        agent_c, judge_c = usage.get("total_cost"), ju.judge_cost(ev)            # 판정 = 메인 + 교차
+        if agent_c is None or judge_c is None:
             reasons.append({"rule": "budget.run_cost", "severity": "not_ready", "enforced": True,
                             "message": "비용 상한이 있는데 head 실행 비용을 알 수 없다(가격 미등록 모델). 0원이 아니라 '모름'이므로 통과시키지 않는다"})
         else:

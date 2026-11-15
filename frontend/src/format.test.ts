@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { caseLabel, filterCases, fmtValue, paginate, verdict } from './format'
+import { METRIC_LABEL, caseLabel, filterCases, fmtValue, paginate, verdict } from './format'
 import type { CaseDiff, DeltaRow } from './types'
 
 const row = (o: Partial<DeltaRow>): DeltaRow => ({ name: 'correctness', base: 0.9, head: 0.8, change: -10, change_kind: 'pp', within_noise: false, ...o })
@@ -64,5 +64,21 @@ describe('paginate', () => {
     expect(paginate(rows, Number.NaN).page).toBe(0)
     expect(paginate([], 4)).toMatchObject({ page: 0, pages: 1, from: 0, to: 0, total: 0, items: [] })
     expect(paginate(rows.slice(0, 20), 1)).toMatchObject({ pages: 2, from: 11, to: 20 })
+  })
+})
+
+
+describe('토큰 지표(운영 실데이터 화면에서 발견)', () => {
+  it('토큰은 라벨이 있고 정수로 보인다', () => {
+    expect(METRIC_LABEL.tokens).toBe('Tokens (호출당 토큰)')
+    expect(fmtValue('tokens', 426.4166666666667)).toBe('426')
+    expect(fmtValue('tokens', 1234.6)).toBe('1,235')
+  })
+
+  it('토큰이 늘면 개선이 아니라 악화다(낮을수록 좋음)', () => {
+    const up = verdict({ name: 'tokens', base: 426, head: 442, change: 3.6, change_kind: 'pct', within_noise: false } as never)
+    expect(up.note).toBe('악화')
+    const down = verdict({ name: 'tokens', base: 442, head: 426, change: -3.6, change_kind: 'pct', within_noise: false } as never)
+    expect(down.note).toBe('개선')
   })
 })

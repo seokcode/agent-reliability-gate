@@ -97,6 +97,24 @@ def _learn_from_400(text, learned):
     return (fresh or hits or [None])[0]
 
 
+# 결과에 값을 남겨도 되는 생성 매개변수(#191). ARG_EXTRA_BODY 에 api_key·extra_headers·user 같은 값이 들어와도 결과·DB 에 새지 않게 허용 목록으로 거른다.
+RECORDABLE_PARAMS = ("temperature", "max_tokens", "max_completion_tokens", "top_p", "top_k", "seed", "stop", "n",
+                     "frequency_penalty", "presence_penalty", "reasoning_effort", "response_format")
+
+
+def _recordable_params(sent: dict) -> dict:
+    out = {}
+    for k, v in sent.items():
+        if k in ("messages", "metadata", "model"):
+            continue
+        if k in RECORDABLE_PARAMS:
+            s = json.dumps(v, ensure_ascii=False, default=str)
+            out[k] = v if len(s) <= 200 else s[:200] + "…"
+        else:
+            out.setdefault("_other_keys", []).append(k)       # 값은 남기지 않고 이름만(비밀값일 수 있다)
+    return out
+
+
 def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
     """LiteLLM 프록시 경유 호출. 반환: text, 토큰, cost_header(없으면 None), latency_ms(벽시계), litellm_call_id.
     metadata 는 LiteLLM 의 Langfuse 콜백에 전달돼 trace 이름·태그·세션에 쓰인다."""
@@ -119,7 +137,9 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
     # Upstage 는 모델별 분당 요청 한도(예: solar-pro4 100 RPM)가 있어 429 가 날 수 있다 -> 대기 후 재시도(최대 20회, 대기 4초씩 늘려 최대 30초).
     for attempt in range(20):
         try:
-            with _req("/v1/chat/completions", _apply_tweaks(body, learned), "POST") as r:
+            sent = _apply_tweaks(body, learned)
+            tweaks_used = sorted(learned)          # 이 요청에 실제로 적용한 조정(다른 스레드가 나중에 배운 것은 섞지 않는다)
+            with _req("/v1/chat/completions", sent, "POST") as r:
                 j = json.load(r)
                 cost = r.headers.get("x-litellm-response-cost")
                 call_id = r.headers.get("x-litellm-call-id")
@@ -144,7 +164,10 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
             "prompt_tokens": j["usage"]["prompt_tokens"], "completion_tokens": j["usage"]["completion_tokens"],
             "cost_header": float(cost) if cost not in (None, "") else None,
             "finish_reason": j["choices"][0].get("finish_reason"),
-            "latency_ms": (time.time() - t0) * 1000.0, "litellm_call_id": call_id}
+            "latency_ms": (time.time() - t0) * 1000.0, "litellm_call_id": call_id,
+            # 실제로 보낸 매개변수(400 학습으로 temperature 를 빼거나 max_tokens 이름을 바꾼 뒤의 값)와 응답한 모델 식별자(#191)
+            "sent_params": _recordable_params(sent),
+            "applied_tweaks": tweaks_used, "response_model": j.get("model")}
 
 
 _price_cache = {}
@@ -201,11 +224,35 @@ def parse_label(text, labels):
 CONTENT_FIELDS = ("id", "category", "expected_root_cause", "evidence")
 
 
+DEFAULT_MAX_INPUT_CHARS = 30000
+_CUT_MARK = "\n…(입력 길이 상한으로 중간 생략)…\n"
+
+
+def cap_input(text, max_chars=DEFAULT_MAX_INPUT_CHARS):
+    """케이스 입력(로그 등)의 길이 상한(#201). (잘린 텍스트, 잘렸는가, 원래 글자 수) 를 돌려준다.
+    max_chars 가 0 이거나 길이가 이하면 그대로. 실패 원인은 보통 끝에 있으므로 앞 20% + 뒤 나머지를 남긴다.
+    모델마다 컨텍스트 한도가 달라 같은 입력이 어떤 모델에서만 400 으로 거부되는 것을 막는다(모든 모델에 같은 길이를 보낸다)."""
+    n = len(text or "")
+    if not max_chars or n <= max_chars:
+        return text, False, n
+    head = int(max_chars * 0.2)
+    tail = max(0, max_chars - head - len(_CUT_MARK))
+    return text[:head] + _CUT_MARK + (text[-tail:] if tail else ""), True, n
+
+
 def cases_digest(path):
     """케이스 파일의 '비교에 영향을 주는' 내용 필드만 해시. status·검수 메타데이터가 바뀌어도 같은 데이터셋으로 본다."""
     rows = [json.loads(l) for l in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
-    canon = json.dumps([{k: r[k] for k in CONTENT_FIELDS} for r in rows], ensure_ascii=False, sort_keys=True)
+    # accept(#209)는 정답의 정의이므로 지문에 넣되, 있는 케이스에서만 넣어 기존 데이터셋의 지문은 바뀌지 않는다.
+    canon = json.dumps([{**{k: r[k] for k in CONTENT_FIELDS}, **({"accept": sorted(r["accept"])} if r.get("accept") else {})} for r in rows],
+                       ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()[:16]
+
+
+def accepted_labels(case):
+    """정답으로 인정하는 라벨 집합(스페셜 저지, #209): expected_root_cause + 선택 필드 accept."""
+    exp = (case.get("expected_root_cause") or "").strip()
+    return {exp} | {str(x).strip() for x in (case.get("accept") or [])}
 
 
 def trace_id_for(run_id, case_id, rep, kind="agent"):
