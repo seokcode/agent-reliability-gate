@@ -40,7 +40,7 @@ def load_prompt(name, prompts_dir=None):
 
 def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
         limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
-        cross_judge=None, cross_labels=None, t1_rules=None):
+        cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=True):
     from deepeval import evaluate
     from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig
     from deepeval.metrics import BaseMetric, GEval
@@ -207,6 +207,24 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                         got += 1
                         c["cross_disagree"] = bool(ms.get("success")) != bool(cs.get("success"))
                 cross_status = "ok" if got else "unavailable"
+                if cross_recheck:
+                    # 갈린 호출만 1회 재검토(조정 라운드). 일치하면 사람 검토를 생략하고, 그래도 갈리면 사람 검토로 보낸다.
+                    dis = [i for i in idxs if calls[i].get("cross_disagree")]
+
+                    def _recheck(i):
+                        c = calls[i]
+                        ms = c["judge_scores"].get("evidence") or {}
+                        cs = c["judge_cross_scores"]["evidence"]
+                        return i, judges.recheck_call(judge_llm.generate, cross_llm.generate, EVIDENCE_CRITERIA,
+                                                      by_id[c["case_id"]]["evidence"], c["text"],
+                                                      bool(ms.get("success")), ms.get("reason"), bool(cs.get("success")), cs.get("reason"))
+                    if dis:
+                        with cf.ThreadPoolExecutor(min(workers, 4)) as ex2:
+                            for i, rr in ex2.map(_recheck, dis):
+                                calls[i]["judge_recheck"] = rr
+                                calls[i]["cross_disagree"] = not rr["resolved"]   # 재검토 후에도 갈릴 때만 사람 검토
+                        rs = judges.recheck_summary(calls)
+                        log(f"교차 판정 갈림 {rs['triggered']}건 재검토: 일치 {rs['resolved']}건(사람 검토 생략), 여전히 갈림 {rs['persisted']}건(사람 검토)")
             except Exception as e:  # 잔액 부족·키 없음·미등록 모델 등: 교차만 건너뛴다
                 cross_status = "unavailable"
                 log(f"교차 판정 {cross_judge!r} 건너뜀(전체 실행은 계속): {type(e).__name__}: {str(e)[:160]}")
@@ -220,7 +238,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                        **({"tags": tags} if tags else {}),
                        **({"t1_rules": list(t1_on), "t1_rule_calls": sum(1 for c in calls if c.get("label_source") == "rule")} if t1_on else {}),
                        **({"cross_judge_model": cross_judge, "cross_labels": list(cross_labels_t), "cross_status": cross_status,
-                                    "cross_same_provider": judges.same_provider(judge, cross_judge)} if cross_on else {}),
+                                    "cross_same_provider": judges.same_provider(judge, cross_judge),
+                                    "cross_recheck": bool(cross_recheck)} if cross_on else {}),
                        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
             "calls": calls, "judge_usage": judge_llm.usage,
             **({"judge_cross_usage": cross_usage} if cross_usage else {})}
