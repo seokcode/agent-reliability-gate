@@ -39,7 +39,7 @@ export default function AuditScreen({ slug }: { slug: string }) {
               <td className="muted">{r.detail ? Object.entries(r.detail).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join(' · ') : ''}</td>
             </tr>
           ))}
-          {rows && shown.length === 0 && <tr><td colSpan={5} className="muted">기록이 없습니다.</td></tr>}
+          {rows && shown.length === 0 && <tr><td colSpan={5} className="muted">{filter ? '이 쪽에서 맞는 기록이 없습니다(거르기는 지금 쪽에만 적용).' : '기록이 없습니다.'}</td></tr>}
         </tbody>
       </table>
       <div className="pager">

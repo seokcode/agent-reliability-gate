@@ -11,7 +11,7 @@ export interface DatasetRow { id: string; name: string; version: string; digest:
 export interface PolicyRow { id: string; name: string; version: string; thresholds_approved: boolean; thresholds_approved_by: string | null }
 export interface RunRow {
   id: string; ref: string; model: string; prompt_id: string; status: RunStatus; error: string | null; started_at: string | null; finished_at: string | null
-  executor?: string; requested_by?: string; repeats?: number; judge?: string | null; dataset_id?: string | null
+  executor?: string; external?: boolean; requested_by?: string; repeats?: number; judge?: string | null; dataset_id?: string | null
 }
 export interface RunCreate { dataset_id: string; ref: 'base' | 'head' | 'adhoc'; model: string; prompt_id: string; repeats: number; judge?: string | null; policy_id?: string | null; execute: boolean }
 export interface RunCreated extends RunRow { warnings: string[] }

@@ -30,7 +30,8 @@ export function NewRunForm({ slug, onDone }: { slug: string; onDone: () => void 
     setBusy(true)
     try {
       const r = await api.createRun(slug, { dataset_id: datasetId, ref, model: model.trim(), prompt_id: promptId.trim(), repeats, judge: judge.trim() || null, execute })
-      setMsg(r.warnings?.length ? `요청함 · ${r.warnings.join(' · ')}` : execute ? '요청함 — 상태는 아래 목록에서 확인합니다' : `예약함 — CI 가 POST /v1/projects/${slug}/runs/${r.id}/result 로 결과를 올립니다`)
+      const head = execute ? '요청함 — 상태는 아래 목록에서 확인합니다' : `예약함 — CI 가 POST /v1/projects/${slug}/runs/${r.id}/result 로 결과를 올립니다(예약한 사람 또는 approver 만)`
+      setMsg(r.warnings?.length ? `${head} · 주의: ${r.warnings.join(' · ')}` : head)
       onDone()
     } catch (err) { setMsg(errText(err)) } finally { setBusy(false) }
   }

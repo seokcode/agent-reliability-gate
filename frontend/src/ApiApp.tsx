@@ -240,7 +240,14 @@ function Runs({ slug, role, onChange }: { slug: string; role: string; onChange: 
   const runs = useAsync<RunRow[]>(() => api.runs(slug), [slug])
   const [msg, setMsg] = useState('')
   const canRun = role !== 'viewer'
-  const act = async (fn: () => Promise<unknown>) => { try { await fn(); setMsg(''); runs.reload(); onChange() } catch (e) { setMsg(errText(e)) } }
+  const act = async (fn: () => Promise<unknown>) => {
+    try {
+      const r = (await fn()) as RunRow | undefined
+      // 외부(CI) 실행을 다시 예약하면 새 실행 id 로 결과를 올려야 한다
+      setMsg(r?.external && r.status === 'running' ? `다시 예약함 — CI 는 새 실행 ${r.id} 에 결과를 올려야 합니다(/runs/${r.id}/result)` : '')
+      runs.reload(); onChange()
+    } catch (e) { setMsg(errText(e)) }
+  }
   return (
     <section aria-labelledby="runs-h">
       <h2 id="runs-h">평가 실행</h2>
@@ -254,7 +261,7 @@ function Runs({ slug, role, onChange }: { slug: string; role: string; onChange: 
             <tr key={r.id}>
               <td>{r.ref}</td>
               <td>{r.model} / {r.prompt_id}{r.requested_by && <div className="muted">요청: {r.requested_by}</div>}</td>
-              <td>{r.executor === 'ci' ? 'CI 업로드' : r.executor === 'k8s' ? '클러스터 Job' : r.executor ?? '—'}</td>
+              <td>{r.external ? 'CI 업로드' : r.executor === 'k8s' ? '클러스터 Job' : r.executor ?? '—'}</td>
               <td><span className={`pill tone-${r.status === 'succeeded' ? 'good' : r.status === 'running' || r.status === 'queued' ? 'warn' : 'bad'}`}>{r.status}</span>{r.error && <div className="muted">{r.error}</div>}</td>
               <td>
                 {canRun && (r.status === 'running' || r.status === 'queued') && <button onClick={() => act(() => api.cancelRun(slug, r.id))}>취소</button>}
@@ -643,6 +650,8 @@ export default function ApiApp() {
   const role = proj.data?.my_role ?? 'viewer'
 
   useEffect(() => { if (!slug && projects.data?.[0]) setSlug(projects.data[0].slug) }, [projects.data, slug])
+  // 감사 탭을 연 채로 권한이 낮은 프로젝트로 바꾸면 빈 화면이 되지 않게 기본 화면으로
+  useEffect(() => { if (tab === 'audit' && proj.data && !(role === 'approver' || role === 'admin')) setTab('comparisons') }, [tab, role, proj.data])
 
   if (auth === 'checking') return <p role="status" className="muted">세션 확인 중…</p>
   if (auth === 'out') return <LoginScreen onAuthed={() => setAuth('in')} />
