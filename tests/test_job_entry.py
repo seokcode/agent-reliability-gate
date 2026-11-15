@@ -106,3 +106,50 @@ def test_job_upload_failure_returns_2_and_missing_config(monkeypatch, tmp_path, 
     assert je.main([]) == 2                                                        # API 에 사유조차 못 올렸다
     monkeypatch.delenv("ARG_API_TOKEN")
     assert je.main([]) == 2 and "ARG_API_TOKEN" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- dataset served by the ARG API (no external source)
+class _Resp:
+    def __init__(self, data):
+        self._d = data
+
+    def read(self, n=-1):
+        return self._d
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_fetch_from_the_arg_api_sends_the_job_token_only_there(tmp_path, digest, monkeypatch):
+    seen = []
+
+    def fake(req, timeout):
+        seen.append((req.full_url, req.get_header("Authorization")))
+        return _Resp(CASES.read_bytes())
+    monkeypatch.setattr(je.urllib.request, "urlopen", fake)
+    api = "http://arg-api.arg-data.svc:8000"
+    got = je.fetch_dataset(f"{api}/v1/projects/p1/datasets/d1/export.jsonl", tmp_path, digest, api_url=api, token="tkn")
+    assert got.read_bytes() == CASES.read_bytes() and seen[-1] == (f"{api}/v1/projects/p1/datasets/d1/export.jsonl", "Bearer tkn")
+    je.fetch_dataset("https://example.test/cases.jsonl", tmp_path, digest, api_url=api, token="tkn")
+    assert seen[-1] == ("https://example.test/cases.jsonl", None)             # never leak the token to another host
+
+
+def test_plain_http_is_only_allowed_for_the_configured_arg_api(tmp_path, digest):
+    with pytest.raises(je.JobError, match="허용하지 않는"):
+        je.fetch_dataset("http://evil.test:8000/v1/projects/p1/datasets/d1/export.jsonl", tmp_path, digest,
+                         api_url="http://arg-api.arg-data.svc:8000", token="tkn")
+    with pytest.raises(je.JobError, match="허용하지 않는"):                    # prefix trick: same text, different host
+        je.fetch_dataset("http://arg-api.arg-data.svc:8000.evil.test/v1/x", tmp_path, digest,
+                         api_url="http://arg-api.arg-data.svc:8000", token="tkn")
+
+
+def test_job_env_points_at_the_export_when_there_is_no_source():
+    from arg.executor import RunRequest
+    from arg.executors import _job_env
+    req = RunRequest(run_id="r", project_slug="p1", ref="head", model="m", prompt_id="p", repeats=1, judge=None, dataset_name="ci",
+                     dataset_version="1", dataset_digest="d", dataset_source_uri=None, dataset_id="d1")
+    env = _job_env(req, "http://arg-api.arg-data.svc:8000", None, {})
+    assert env["ARG_DATASET_URI"] == "http://arg-api.arg-data.svc:8000/v1/projects/p1/datasets/d1/export.jsonl"

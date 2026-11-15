@@ -42,8 +42,19 @@ def redact(msg: str, secrets: list[str]) -> str:
     return msg
 
 
-def fetch_dataset(uri: str, dest_dir: pathlib.Path, expected_digest: str) -> pathlib.Path:
-    """데이터셋(JSONL)을 dest_dir 로 가져와 지문을 확인한다. 승인된 데이터셋과 다르면 JobError."""
+def _same_origin(uri: str, base: str | None) -> bool:
+    if not base:
+        return False
+    try:
+        a, b = urllib.parse.urlsplit(uri), urllib.parse.urlsplit(base)
+        return (a.scheme, a.hostname, a.port) == (b.scheme, b.hostname, b.port) and a.path.startswith("/v1/")
+    except ValueError:            # 잘못된 포트 등: 같은 출처로 보지 않는다
+        return False
+
+
+def fetch_dataset(uri: str, dest_dir: pathlib.Path, expected_digest: str, api_url: str | None = None, token: str | None = None) -> pathlib.Path:
+    """데이터셋(JSONL)을 dest_dir 로 가져와 지문을 확인한다. 승인된 데이터셋과 다르면 JobError.
+    ARG API 자체(api_url 과 같은 출처의 /v1/...)에서 읽을 때만 Job 토큰을 붙이고, 그때는 클러스터 안 http 도 허용한다."""
     from . import common as ac
     if not uri:
         raise JobError("데이터셋 위치(ARG_DATASET_URI)가 비어 있다")
@@ -56,8 +67,11 @@ def fetch_dataset(uri: str, dest_dir: pathlib.Path, expected_digest: str) -> pat
         if src.stat().st_size > MAX_DATASET_BYTES:
             raise JobError("데이터셋이 너무 크다(최대 50MB)")
         dest.write_bytes(src.read_bytes())
-    elif parsed.scheme == "https":
-        req = urllib.request.Request(uri, headers={"User-Agent": "arg-job"})
+    elif parsed.scheme == "https" or (parsed.scheme == "http" and _same_origin(uri, api_url)):
+        headers = {"User-Agent": "arg-job"}
+        if token and _same_origin(uri, api_url):
+            headers["Authorization"] = f"Bearer {token}"          # 다른 호스트로는 절대 보내지 않는다
+        req = urllib.request.Request(uri, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 data = r.read(MAX_DATASET_BYTES + 1)
@@ -105,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
         from . import cli, common as ac
         from .adapters import trace_store
         work = pathlib.Path(tempfile.mkdtemp(prefix="arg-job-"))
-        cases = fetch_dataset(_env("ARG_DATASET_URI"), work, _env("ARG_DATASET_DIGEST"))
+        cases = fetch_dataset(_env("ARG_DATASET_URI"), work, _env("ARG_DATASET_DIGEST"), api_url=api_url, token=token)
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"{run_id}.json"
         judge = _env("ARG_JUDGE", "none")
