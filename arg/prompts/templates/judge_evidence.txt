@@ -1,0 +1,6 @@
+#@@ template judge-evidence
+#@@ version 1
+#@@ trim_end
+#@@ description Evidence(근거 인용) 판정 기준. DeepEval GEval 의 criteria 로 쓰인다(GEval 이 이 기준을 감싸는 DeepEval 내부 문구는 DeepEval 코드에 있고 여기서 바꿀 수 없다).
+#@@ section criteria
+The actual output states a root cause and then gives Evidence. Judge whether the Evidence quotes or cites specific lines that actually appear in the input log and that genuinely support the stated root cause. Penalize evidence that is vague, fabricated, not present in the log, or unrelated to the stated cause.

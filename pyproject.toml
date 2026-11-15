@@ -25,10 +25,10 @@ dependencies = [
 arg = "arg.cli:main"
 
 [tool.setuptools]
-packages = ["arg", "arg.datasets", "arg.api", "arg.db", "arg.adapters", "arg.gen"]
+packages = ["arg", "arg.datasets", "arg.api", "arg.db", "arg.adapters", "arg.gen", "arg.prompts"]
 
 [tool.setuptools.package-data]
-arg = ["schema/*.json", "*.json", "*.yaml"]
+arg = ["schema/*.json", "*.json", "*.yaml", "prompts/templates/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

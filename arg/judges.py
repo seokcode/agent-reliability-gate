@@ -125,22 +125,12 @@ def verdict_word(ok) -> str:
     return "YES" if ok else "NO"
 
 
-def recheck_prompt(criteria: str, log: str, output: str, own_ok, own_reason, other_ok, other_reason) -> str:
-    """조정 라운드 질문(순수 함수). 상대 의견에 동조하지 말고 로그에 실제로 있는 줄만 근거로 삼으라고 명시한다."""
-    own_r = (own_reason or "(no reason recorded)")[:RECHECK_REASON_MAX]
-    oth_r = (other_reason or "(no reason recorded)")[:RECHECK_REASON_MAX]
-    return (
-        "You are re-checking one judgment. Two judges rated the same agent output and DISAGREED.\n"
-        f"Criterion: {criteria}\n\n"
-        f"=== LOG (the only ground truth) ===\n{log}\n\n"
-        f"=== AGENT OUTPUT ===\n{output}\n\n"
-        f"=== YOUR EARLIER VERDICT ===\n{verdict_word(own_ok)}: {own_r}\n\n"
-        f"=== THE OTHER JUDGE'S VERDICT ===\n{verdict_word(other_ok)}: {oth_r}\n\n"
-        "Decide again using ONLY lines that actually appear in the log. Do not agree with the other judge, or keep your earlier "
-        "verdict, just to reach agreement: change your verdict only if the log lines justify it. "
-        "On the first line answer exactly 'VERDICT: YES' (the Evidence quotes or cites log lines that really support the stated "
-        "root cause) or 'VERDICT: NO'. Then give one short sentence of reason."
-    )
+def recheck_prompt(criteria: str, log: str, output: str, own_ok, own_reason, other_ok, other_reason, res=None) -> str:
+    """조정 라운드 질문(순수 함수). 상대 의견에 동조하지 말고 로그에 실제로 있는 줄만 근거로 삼으라고 명시한다.
+    문구는 공개 템플릿 `arg/prompts/templates/judge_recheck.txt` 에 있다(docs/prompts.md). `res` 는 사용자가 구획을 덮어쓴 `prompts.Resolved` 이고,
+    없으면 권장본이다(기본 렌더 결과는 예전 하드코딩 문자열과 바이트 단위로 같다 — tests/test_prompts.py)."""
+    from . import prompts as _p
+    return _p.recheck_text(res or _p.resolve("judge-recheck"), criteria, log, output, own_ok, own_reason, other_ok, other_reason, RECHECK_REASON_MAX)
 
 
 def parse_verdict(text):
@@ -156,13 +146,13 @@ def parse_verdict(text):
     return None
 
 
-def recheck_call(gen_main, gen_cross, criteria, log, output, main_ok, main_reason, cross_ok, cross_reason) -> dict:
+def recheck_call(gen_main, gen_cross, criteria, log, output, main_ok, main_reason, cross_ok, cross_reason, prompt_res=None) -> dict:
     """갈린 호출 하나를 1회 재검토한다. gen_main/gen_cross: 프롬프트(str) -> 응답 텍스트. 둘 중 하나라도 실패하면 resolved=False."""
     res = {"triggered": True, "main_initial": bool(main_ok), "cross_initial": bool(cross_ok),
            "main_final": None, "cross_final": None, "resolved": False, "final": None, "error": None}
     try:
-        res["main_final"] = parse_verdict(gen_main(recheck_prompt(criteria, log, output, main_ok, main_reason, cross_ok, cross_reason)))
-        res["cross_final"] = parse_verdict(gen_cross(recheck_prompt(criteria, log, output, cross_ok, cross_reason, main_ok, main_reason)))
+        res["main_final"] = parse_verdict(gen_main(recheck_prompt(criteria, log, output, main_ok, main_reason, cross_ok, cross_reason, prompt_res)))
+        res["cross_final"] = parse_verdict(gen_cross(recheck_prompt(criteria, log, output, cross_ok, cross_reason, main_ok, main_reason, prompt_res)))
     except Exception as e:     # 잔액 부족·시간 초과 등: 재검토만 포기하고 사람 검토로 보낸다
         res["error"] = f"{type(e).__name__}: {str(e)[:120]}"
     if res["main_final"] is None or res["cross_final"] is None:
