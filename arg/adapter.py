@@ -43,6 +43,17 @@ def _truncated(c: dict, cfg: dict) -> bool:
     return c.get("finish_reason") is None and bool(cap) and c.get("completion_tokens", 0) >= cap
 
 
+def _recheck_fields(cfg, calls):
+    """갈림 재검토 요약(optional). 재검토를 켜지 않은 예전 raw 에는 필드를 넣지 않는다."""
+    if "cross_recheck" not in cfg:
+        return {}
+    rc = [c["judge_recheck"] for c in calls if c.get("judge_recheck")]
+    return {"cross_recheck": bool(cfg["cross_recheck"]),
+            "cross_initial_disagreements": len(rc) if cfg["cross_recheck"] else sum(1 for c in calls if c.get("cross_disagree")),
+            "cross_recheck_resolved": sum(1 for r in rc if r.get("resolved")),
+            "cross_recheck_persisted": sum(1 for r in rc if not r.get("resolved"))}
+
+
 def _cross_fields(cfg, calls, cu):
     """교차 판정 요약(optional). 교차 판정을 안 했거나 켜지 않은 예전 raw 에는 필드를 넣지 않는다."""
     if not cfg.get("cross_judge_model"):
@@ -53,6 +64,7 @@ def _cross_fields(cfg, calls, cu):
             "judge_cross_cost_usd": round(cu["cost"], 8) if cu.get("cost_known") and "cost" in cu else None,
             "cross_disagreements": sum(1 for c in calls if c.get("cross_disagree")),
             "cross_status": cfg.get("cross_status", "unknown"),
+            **_recheck_fields(cfg, calls),
             **({"judge_cross_same_provider": bool(cfg["cross_same_provider"])} if "cross_same_provider" in cfg else {})}
 
 
@@ -137,6 +149,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             "error": err, "trace_ref": tref, "prediction": c.get("label"), "output": (c.get("text") or "")[:300],
             **({"category": c["category"]} if c.get("category") else {}),
             **({"label_source": c["label_source"]} if c.get("label_source") else {}),
+            **({"judge_recheck": c["judge_recheck"]} if c.get("judge_recheck") else {}),
             "metrics": metrics,
             "usage": {"tokens": {"prompt": c["prompt_tokens"], "completion": c["completion_tokens"]},
                       "cost_amount": cost, "cost_status": "measured" if cost is not None else "unknown_price",
@@ -148,7 +161,10 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             # 라벨이 있는 케이스는 규칙으로 채점한다. 사람 검토는 고위험 범주 때문에만 발동한다(Evidence 점수는 보조 신호).
             # 같은 케이스를 반복 횟수만큼 사람에게 보내지 않도록 첫 반복만 큐에 올린다(사람이 케이스당 1번 본다).
             if d.escalate_to_human and c["rep"] == 1:
-                case["human_review"] = {"status": "pending", "reason": d.reason, "route_reason": d.reason}
+                reason = d.reason
+                if c.get("judge_recheck") and bool(c.get("cross_disagree")):
+                    reason = "judge disagreement persisted after recheck (main vs cross)"
+                case["human_review"] = {"status": "pending", "reason": reason, "route_reason": reason}
         cases.append(case)
 
     reps = sorted({c["rep"] for c in calls})

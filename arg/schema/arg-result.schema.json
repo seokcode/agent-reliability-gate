@@ -144,6 +144,10 @@
             "cross_disagreements": {"type": "integer", "minimum": 0, "description": "메인·교차 판정의 성공 여부가 갈린 호출 수(사람 검토로 보냄)"},
             "judge_cross_same_provider": {"type": "boolean", "description": "메인·교차 판정이 같은 제공사로 추정되는가(true면 독립성이 약함, 기본 구성이 이 경우)"},
             "cross_status": {"type": "string", "description": "ok | skipped_no_targets | unavailable(교차 모델 호출 실패로 건너뜀)"},
+            "cross_recheck": {"type": "boolean", "description": "갈림 재검토(서로의 판정·이유를 보여 주는 조정 라운드 1회)를 켰는가. 없으면 예전 실행"},
+            "cross_initial_disagreements": {"type": "integer", "minimum": 0, "description": "재검토 전에 메인·교차 판정이 갈린 호출 수"},
+            "cross_recheck_resolved": {"type": "integer", "minimum": 0, "description": "재검토 후 두 판정이 일치해 사람 검토를 생략한 호출 수"},
+            "cross_recheck_persisted": {"type": "integer", "minimum": 0, "description": "재검토 후에도 갈려 사람 검토로 보낸 호출 수(또는 재검토 호출 실패)"},
             "t1_rules": {"type": "array", "items": {"type": "string"}, "description": "켠 결정적 1차 규칙(T1, 모델 호출 없음). 없으면 켜지 않은 실행(기본)"},
             "t1_rule_calls": {"type": "integer", "minimum": 0, "description": "규칙이 라벨을 확정해 모델 호출을 생략한 호출 수(토큰·비용·지연 0)"}
           }
@@ -425,6 +429,19 @@
           "type": "string",
           "enum": ["rule"],
           "description": "라벨을 규칙(T1)이 확정했으면 rule. 없으면 모델이 낸 라벨"
+        },
+        "judge_recheck": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "메인·교차 판정이 갈려 1회 재검토(조정 라운드)한 기록. 재검토하지 않은 호출에는 없다",
+          "properties": {
+            "triggered": {"type": "boolean"},
+            "main_initial": {"type": "boolean"}, "cross_initial": {"type": "boolean"},
+            "main_final": {"type": ["boolean", "null"]}, "cross_final": {"type": ["boolean", "null"]},
+            "resolved": {"type": "boolean", "description": "재검토 후 두 판정이 일치"},
+            "final": {"type": ["boolean", "null"], "description": "일치했을 때의 판정(YES=true). 일치하지 않으면 null"},
+            "error": {"type": ["string", "null"]}
+          }
         },
         "prediction": {
           "type": [

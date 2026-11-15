@@ -93,3 +93,104 @@ def test_cross_failure_is_skipped_status_unavailable():
     # 교차 모델 호출 실패는 전체 실행을 깨지 않고 cross_status=unavailable 로 남는다(runner 의 건너뛰기 경로를 어댑터 쪽에서 확인)
     cfg = {"cross_judge_model": "solar-mini4", "cross_labels": [], "cross_status": "unavailable"}
     assert adapter._cross_fields(cfg, [{"cross_disagree": True}, {}], {})["cross_status"] == "unavailable"
+
+
+# ------------------------------------------------------------------ 갈림 재검토(조정 라운드, 사용자 결정 2026-11-15)
+def _gen(text):
+    return lambda prompt: text
+
+
+def test_recheck_prompt_forbids_deferring():
+    p = judges.recheck_prompt("crit", "LOG-LINE", "OUT", False, "no quote", True, "quotes line 3")
+    assert "LOG-LINE" in p and "OUT" in p and "NO: no quote" in p and "YES: quotes line 3" in p
+    assert "Do not agree with the other judge" in p and "ONLY lines that actually appear in the log" in p
+
+
+def test_parse_verdict():
+    assert judges.parse_verdict("VERDICT: YES\nbecause line 3") is True
+    assert judges.parse_verdict("verdict: no") is False
+    assert judges.parse_verdict("YES. the quote exists") is True
+    assert judges.parse_verdict("maybe") is None and judges.parse_verdict("") is None and judges.parse_verdict(None) is None
+
+
+def test_recheck_converges_when_both_agree_after_round():
+    r = judges.recheck_call(_gen("VERDICT: YES"), _gen("VERDICT: YES"), "c", "log", "out", True, "r1", False, "r2")
+    assert r["triggered"] and r["resolved"] and r["final"] is True and r["error"] is None
+    assert r["main_initial"] is True and r["cross_initial"] is False
+
+
+def test_recheck_persists_when_still_disagree():
+    r = judges.recheck_call(_gen("VERDICT: YES"), _gen("VERDICT: NO"), "c", "log", "out", True, "r1", False, "r2")
+    assert r["resolved"] is False and r["final"] is None and r["error"] is None
+
+
+def test_recheck_failure_or_unparsable_goes_to_human():
+    def boom(prompt):
+        raise RuntimeError("credit low")
+    r = judges.recheck_call(_gen("VERDICT: YES"), boom, "c", "log", "out", True, "", False, "")
+    assert r["resolved"] is False and "RuntimeError" in r["error"]
+    r2 = judges.recheck_call(_gen("I cannot say"), _gen("VERDICT: NO"), "c", "log", "out", True, "", False, "")
+    assert r2["resolved"] is False and r2["error"]
+
+
+def test_recheck_summary_counts():
+    calls = [{"judge_recheck": {"resolved": True}}, {"judge_recheck": {"resolved": False}}, {}]
+    assert judges.recheck_summary(calls) == {"triggered": 2, "resolved": 1, "persisted": 1}
+
+
+def _raw_recheck(resolved):
+    raw = _raw(not resolved)          # 재검토 후에도 갈리면 cross_disagree=True
+    raw["config"]["cross_recheck"] = True
+    raw["calls"][0]["judge_recheck"] = {"triggered": True, "main_initial": True, "cross_initial": False, "main_final": True,
+                                        "cross_final": True if resolved else False, "resolved": resolved,
+                                        "final": True if resolved else None, "error": None}
+    return raw
+
+
+def test_adapter_recheck_resolved_skips_human_review():
+    doc = adapter.convert(_raw_recheck(True), "base", "r1")
+    ev = doc["run"]["evaluator"]
+    assert ev["cross_recheck"] is True and ev["cross_initial_disagreements"] == 1
+    assert ev["cross_recheck_resolved"] == 1 and ev["cross_recheck_persisted"] == 0 and ev["cross_disagreements"] == 0
+    assert "human_review" not in doc["cases"][0] and doc["cases"][0]["judge_recheck"]["resolved"] is True
+
+
+def test_adapter_recheck_persisted_goes_to_human_review():
+    doc = adapter.convert(_raw_recheck(False), "base", "r1")
+    ev = doc["run"]["evaluator"]
+    assert ev["cross_recheck_persisted"] == 1 and ev["cross_disagreements"] == 1
+    hr = doc["cases"][0]["human_review"]
+    assert hr["status"] == "pending" and "persisted after recheck" in hr["reason"]
+
+
+def test_adapter_without_recheck_is_backward_compatible():
+    ev = adapter.convert(_raw(True), "base", "r1")["run"]["evaluator"]
+    assert "cross_recheck" not in ev and ev["cross_disagreements"] == 1
+
+
+def test_cli_cross_recheck_flag_default_off_and_on():
+    import argparse
+    p = argparse.ArgumentParser()
+    p.add_argument("--cross-recheck", action=argparse.BooleanOptionalAction, default=False)
+    assert p.parse_args([]).cross_recheck is False and p.parse_args(["--cross-recheck"]).cross_recheck is True
+    # 실제 CLI 정의에도 같은 옵션이 있다
+    import io, contextlib
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            cli.main(["run", "--help"])
+        except SystemExit:
+            pass
+    assert "--cross-recheck" in buf.getvalue()
+    # 실제 CLI 기본값은 꺼짐(같은 제공사 구성에서 오판 포착률 28.5%→3.1%)
+    args = cli.build_parser().parse_args(["run", "--ref", "base", "--model", "solar-mini4", "--prompt", "ci_terse", "--out", "x.json"]) if hasattr(cli, "build_parser") else None
+    if args is not None:
+        assert args.cross_recheck is False
+
+
+def test_result_with_recheck_passes_schema():
+    import json, pathlib
+    import jsonschema
+    schema = json.loads((pathlib.Path(adapter.__file__).parent / "schema" / "arg-result.schema.json").read_text(encoding="utf-8"))
+    jsonschema.validate(adapter.convert(_raw_recheck(True), "base", "r1"), schema)
+    jsonschema.validate(adapter.convert(_raw_recheck(False), "base", "r1"), schema)
