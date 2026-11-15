@@ -259,6 +259,17 @@ python3 scripts/e2e.py --api http://127.0.0.1:18000   # 33/33 통과 기대(결�
 - 로그인 `POST /auth/login` 200, 또는 API 키로 `GET /v1/projects` 200(Ingress → API → DB 까지 지난다). 감시용으로는 프로젝트 멤버십이 없는 전용 키를 쓴다(아무 프로젝트도 보이지 않는다).
 - `scripts/e2e.py --api https://<host>` 도 공개 URL 로 돈다. evaluator·viewer 토큰이 없으면 관리자가 `POST /v1/keys`(`subject` 지정, `expires_in_days: 1`)로 임시 키를 만들고 끝나면 `POST /v1/keys/<id>/revoke`. 시험 프로젝트는 지울 API 가 없어 DB 에서 `delete from projects where slug=...`(FK CASCADE, 감사 로그는 남음).
 
+### 7.1 웹에서 클러스터 평가 돌리기 (2026-11-15 실측)
+
+1. 모델 키 Secret(값은 표준 입력으로만, 셸 기록·인자에 남기지 않는다): `kubectl -n arg-eval apply -f -` 로 `arg-eval-model-key`(키 `key`).
+2. 게이트웨이 주소: `helm upgrade … --set api.upstream.litellmBaseUrl=<OpenAI 호환 주소>`(예: `https://api.upstage.ai`). 평가 Job 의 공인 443 egress 는 NetworkPolicy 가 이미 허용한다.
+3. Job 토큰 주체(`arg-eval-job-token`, 운영에서는 `alice`)를 프로젝트의 evaluator 로 넣는다.
+4. 데이터셋은 외부 `source_uri` 없이 아이템으로 올려도 된다(`PUT …/datasets/{id}/items/{key}`, `meta.position` 으로 순서). Job 이 `export.jsonl` 을 읽고 지문을 확인한다.
+5. 웹 '실행' 탭 → '새 실행'. 기본 판정은 없음이라 판정이 있는 결과와 비교하려면 판정 모델을 같은 값으로 준다.
+
+- `/readyz` 의 `model_gateway.healthy` 는 LiteLLM 이 아닌 게이트웨이(Upstage 등)에서 `false` 일 수 있다(`/health/liveliness` 없음). 준비 상태는 DB 로만 판단한다.
+- 검증 기록: [validation-real-data-2026-11-15.md](../validation-real-data-2026-11-15.md).
+
 ## 8. 웹 UI 공개 — HTTPS (Traefik Ingress + nip.io + Let's Encrypt)
 
 웹(`/`)과 API(`/v1`, `/auth`, `/docs`)가 **단일 host 로 same-origin** 서빙되어 CORS 가 필요 없다. 2026-11-12 부터 HTTPS 로만 서비스한다.
