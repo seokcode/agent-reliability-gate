@@ -16,7 +16,7 @@ import socket
 import ssl
 import urllib.parse
 
-from . import webrules
+from . import netpin, webrules
 from .infra_rules import CORE_HEADERS, DEPRECATED_HEADERS, EXTRA_HEADERS
 
 MAX_REDIRECTS = 3
@@ -30,29 +30,32 @@ class WebCheckError(Exception):
     pass
 
 
-def _check_host(host: str, allow_private: bool) -> None:
+def _check_host(host: str, allow_private: bool) -> list[str]:
+    """이름을 한 번 해석해 모든 주소를 검사하고, 접속할 주소 목록(해석 순서)을 돌려준다. 접속은 이 주소들로만 한다(#182, DNS rebinding)."""
     try:
-        infos = socket.getaddrinfo(host, None)
+        ips = netpin.resolve(host)
     except OSError as e:
         raise WebCheckError(f"주소를 찾지 못했다: {host} ({e})") from None
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if not allow_private and (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast):
+    if not ips:
+        raise WebCheckError(f"주소를 찾지 못했다: {host}")
+    for ip in ips:
+        if not allow_private and netpin.is_blocked(ip):
             raise WebCheckError(f"사설·루프백 주소는 기본으로 막는다: {host} -> {ip} (로컬 시험은 --allow-private)")
+    return [str(ip) for ip in ips]
 
 
 def _once(u, path: str, allow_private: bool, timeout: float, verify_tls: bool, extra_headers: dict | None = None):
     """요청 한 번(리디렉션 안 따라감). 반환: (status, headers{소문자:[값…]}, body_text, truncated). 본문은 텍스트 계열만 MAX_BODY 까지 읽는다."""
     if u.scheme not in ("http", "https") or not u.hostname:
         raise WebCheckError("http/https URL 만 지원한다")
-    _check_host(u.hostname, allow_private)
+    ip = _check_host(u.hostname, allow_private)
     port = u.port or (443 if u.scheme == "https" else 80)
     ctx = None
     if u.scheme == "https":
         ctx = ssl.create_default_context()
         if not verify_tls:
             ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-    conn = (http.client.HTTPSConnection(u.hostname, port, timeout=timeout, context=ctx) if ctx else http.client.HTTPConnection(u.hostname, port, timeout=timeout))
+    conn = netpin.pinned_connection(u.scheme, u.hostname, ip, port, timeout, ctx)
     try:
         hdrs_out = {"User-Agent": "arg-web-check/1", "Accept": "text/html,*/*", "Connection": "close"}
         hdrs_out.update(extra_headers or {})

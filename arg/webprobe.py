@@ -32,7 +32,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import webrules
+from . import netpin, webrules
 
 CONFIRMATION = "I own this target or have written authorization to test it"
 MAX_REQUESTS_DEFAULT = 20
@@ -54,13 +54,17 @@ class ProbeError(Exception):
 
 def _addrs(host: str) -> list[ipaddress._BaseAddress]:
     try:
-        infos = socket.getaddrinfo(host, None)
+        ips = netpin.resolve(host)
     except OSError as e:
         raise ProbeError(f"주소를 찾지 못했다: {host} ({e})") from None
-    return [ipaddress.ip_address(i[4][0].split("%")[0]) for i in infos]
+    if not ips:
+        raise ProbeError(f"주소를 찾지 못했다: {host}")
+    return ips
 
 
 def _is_private(ip) -> bool:
+    """허가 분류(바꾸지 않는다): 사설·루프백·링크로컬만 --i-own-this-target 으로 허가된다. CGNAT 등 나머지는 공개 취급(허용 목록 필요)."""
+    ip = netpin.normalize(ip)
     return ip.is_private or ip.is_loopback or ip.is_link_local
 
 
@@ -113,7 +117,9 @@ def authorize(url: str, allowlist: str | pathlib.Path | None = None, i_own_this_
             raise ProbeRefused(f"공개 주소({host} -> {public[0]})는 --i-own-this-target 만으로 허가되지 않는다: 허용 목록 항목(소유자·확인 문구 포함)이 필요하다")
         if not allow_public:
             raise ProbeRefused(f"공개 주소({host} -> {public[0]})는 기본으로 거부한다: 허용 목록에 있어도 --allow-public 을 명시해야 한다")
-    return {"mode": "allowlist" if entry else "flag", "host": host, "port": port, "scheme": u.scheme, "owner": (entry or {}).get("owner"), "public": bool(public)}
+    # 요청은 이 검사를 통과한 주소로만 보낸다(이름을 다시 해석하지 않는다, #182)
+    return {"mode": "allowlist" if entry else "flag", "host": host, "port": port, "scheme": u.scheme, "owner": (entry or {}).get("owner"), "public": bool(public),
+            "ips": [str(i) for i in ips]}
 
 
 class Session:
@@ -182,8 +188,10 @@ def load_session(file: str | pathlib.Path | None = None, env=None) -> Session | 
 
 
 class _Prober:
-    def __init__(self, url: str, max_requests: int, interval: float, timeout: float, verify_tls: bool = True, sleep=time.sleep, session: Session | None = None):
+    def __init__(self, url: str, max_requests: int, interval: float, timeout: float, verify_tls: bool = True, sleep=time.sleep, session: Session | None = None,
+                 pin_ips: list[str] | None = None):
         u = urllib.parse.urlsplit(url)
+        self.pin_ips = pin_ips or [str(i) for i in _addrs(u.hostname)]      # authorize() 가 검사한 주소들. 없으면 지금 한 번 해석해 고정
         self.u, self.max, self.interval, self.timeout, self.verify, self.sleep = u, max_requests, interval, timeout, verify_tls, sleep
         self.session = session
         self.jar: dict[str, str] = {}               # 로그인 점검 중 서버가 준 쿠키(세션 갱신·CSRF 쿠키). 값은 출력하지 않는다
@@ -204,7 +212,7 @@ class _Prober:
             ctx = ssl.create_default_context()
             if not self.verify:
                 ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-        conn = (http.client.HTTPSConnection(u.hostname, port, timeout=self.timeout, context=ctx) if ctx else http.client.HTTPConnection(u.hostname, port, timeout=self.timeout))
+        conn = netpin.pinned_connection(u.scheme, u.hostname, self.pin_ips, port, self.timeout, ctx)
         hdrs = {"User-Agent": "arg-web-probe/0", "Accept": "text/html,*/*", "Connection": "close"}
         if body is not None:
             hdrs["Content-Type"] = ctype or "application/x-www-form-urlencoded"
@@ -412,7 +420,7 @@ def probe(url: str, *, allowlist=None, i_own_this_target=False, allow_public=Fal
         raise ProbeError(f"--max-requests 는 1~{MAX_REQUESTS_HARD}")
     if need > max_requests:
         raise ProbeError(f"계획한 요청 {need}회가 상한 {max_requests}회를 넘는다(경로·시도·크롤링 범위를 줄이거나 --max-requests 를 올린다)")
-    p = _Prober(url, max_requests, interval, timeout, verify_tls, sleep, session)
+    p = _Prober(url, max_requests, interval, timeout, verify_tls, sleep, session, pin_ips=auth["ips"])
     out, checked, skipped = [], [], []
     visited: list[str] = []
 
