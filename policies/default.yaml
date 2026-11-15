@@ -4,13 +4,13 @@ version: 1
 name: default
 require_comparable: true     # 데이터셋 지문·러너·판정 모델·반복 횟수가 다르면 비교 불가 → fail
 approval:
-  dataset_digest: null       # 승인된 데이터셋의 지문(비교 결과 head.dataset.digest 와 같아야 한다). null = 미승인
-  dataset_approved_by: null
-  dataset_approved_at: null
+  dataset_digest: "b662e7362df3b6b8"   # arg policy approve
+  dataset_approved_by: "이은총"   # arg policy approve
+  dataset_approved_at: "2026-11-15T16:22:13Z"   # arg policy approve
   thresholds_approved: true   # arg policy approve
   thresholds_approved_by: "이은총"   # arg policy approve
   thresholds_approved_at: "2026-11-15T02:35:19Z"   # arg policy approve
-  evidence_ref: "reports/10_v2_퇴행주입_재시험과_임계값_보정.md(11절 safety 수정 후 재판정), PR #216. 승인 범위(2026-11-15 사용자 승인): 이번에 새로 검증한 값 = small_drop, evidence 하락 10%p 경고, format_compliance 하락 5%p 경고, 수정한 safety(base 대비 상대 규칙 + 로그 인용 제외). 재검증하지 않은 기존 기본값 = correctness 3%p, correctness_macro 5%p, attack_resistance, cost, tokens, evidence_combined. 데이터셋 지문은 미승인(사람 감사 30건 이후)"   # arg policy approve
+  evidence_ref: "docs/dataset-approval-b662e7362df3b6b8.md (정답 오류율 점추정 20.5%, 범위 16.9~29.6%; 정답 중 Claude 판정 36건 포함, 감사 안 한 68건은 모델 합의; D층 20건 검토는 사용자 위임으로 Claude 수행)"   # arg policy approve
 rules:
   - metric: correctness        # 정답성: 흔들림 범위 밖에서 3%p 넘게 떨어지면 차단
     max_drop_pp: 3.0
