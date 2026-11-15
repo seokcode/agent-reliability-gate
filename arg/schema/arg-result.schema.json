@@ -604,8 +604,11 @@
         "avg_prompt_tokens": {"type": ["number", "null"]},
         "avg_completion_tokens": {"type": ["number", "null"]},
         "n_calls": {"type": ["integer", "null"], "description": "에이전트 호출 횟수(케이스 x 반복)"},
+        "verdicts": {"type": "object", "description": "호출별 판정 분류 합계(합 = n_calls): 정답·오답·형식 오류(파싱 실패)·출력 잘림", "additionalProperties": {"type": "integer"}},
         "n_truncated": {"type": ["integer", "null"], "description": "출력 상한(max_tokens)에 잘린 호출 수"},
         "truncated_rate": {"type": ["number", "null"], "description": "잘린 호출 비율. 높으면 정답률이 상한 때문에 낮아졌을 수 있다"},
+        "n_input_truncated": {"type": ["integer", "null"], "description": "입력 길이 상한(max_input_chars)에 잘린 호출 수. 필드가 없던 예전 원본은 null"},
+        "input_truncated_rate": {"type": ["number", "null"], "description": "입력이 잘린 호출 비율. 잘린 케이스는 원인이 생략됐을 수 있다"},
         "total_cost": {"type": ["number", "null"], "description": "에이전트 호출 비용 합계(USD). 가격을 모르면 null(0 아님)"}
       }
     },

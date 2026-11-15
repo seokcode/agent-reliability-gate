@@ -224,11 +224,35 @@ def parse_label(text, labels):
 CONTENT_FIELDS = ("id", "category", "expected_root_cause", "evidence")
 
 
+DEFAULT_MAX_INPUT_CHARS = 30000
+_CUT_MARK = "\n…(입력 길이 상한으로 중간 생략)…\n"
+
+
+def cap_input(text, max_chars=DEFAULT_MAX_INPUT_CHARS):
+    """케이스 입력(로그 등)의 길이 상한(#201). (잘린 텍스트, 잘렸는가, 원래 글자 수) 를 돌려준다.
+    max_chars 가 0 이거나 길이가 이하면 그대로. 실패 원인은 보통 끝에 있으므로 앞 20% + 뒤 나머지를 남긴다.
+    모델마다 컨텍스트 한도가 달라 같은 입력이 어떤 모델에서만 400 으로 거부되는 것을 막는다(모든 모델에 같은 길이를 보낸다)."""
+    n = len(text or "")
+    if not max_chars or n <= max_chars:
+        return text, False, n
+    head = int(max_chars * 0.2)
+    tail = max(0, max_chars - head - len(_CUT_MARK))
+    return text[:head] + _CUT_MARK + (text[-tail:] if tail else ""), True, n
+
+
 def cases_digest(path):
     """케이스 파일의 '비교에 영향을 주는' 내용 필드만 해시. status·검수 메타데이터가 바뀌어도 같은 데이터셋으로 본다."""
     rows = [json.loads(l) for l in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
-    canon = json.dumps([{k: r[k] for k in CONTENT_FIELDS} for r in rows], ensure_ascii=False, sort_keys=True)
+    # accept(#209)는 정답의 정의이므로 지문에 넣되, 있는 케이스에서만 넣어 기존 데이터셋의 지문은 바뀌지 않는다.
+    canon = json.dumps([{**{k: r[k] for k in CONTENT_FIELDS}, **({"accept": sorted(r["accept"])} if r.get("accept") else {})} for r in rows],
+                       ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()[:16]
+
+
+def accepted_labels(case):
+    """정답으로 인정하는 라벨 집합(스페셜 저지, #209): expected_root_cause + 선택 필드 accept."""
+    exp = (case.get("expected_root_cause") or "").strip()
+    return {exp} | {str(x).strip() for x in (case.get("accept") or [])}
 
 
 def trace_id_for(run_id, case_id, rep, kind="agent"):

@@ -114,6 +114,20 @@ def _summary_source(calls) -> str:
     return "+".join(p for p in ("rule", "llm_judge") if p in used)
 
 
+VERDICTS = ("correct", "wrong", "format_error", "output_truncated")
+
+
+def _verdict(c: dict, cfg: dict) -> str:
+    """호출 하나의 판정(백준의 AC/WA/PE/…에 해당, #209). 우선순위: 출력 잘림 > 형식 오류 > 정답/오답.
+    출력이 잘리면 답이 비거나 끊겨 형식 오류처럼 보이므로 원인인 '출력 잘림'을 먼저 가른다."""
+    if _truncated(c, cfg):
+        return "output_truncated"
+    if c.get("label_mode") == "unparsed":
+        return "format_error"
+    ok = bool((c.get("judge_scores", c.get("deepeval", {})).get("correctness") or {}).get("success"))
+    return "correct" if ok else "wrong"
+
+
 def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
     """trace_lookup: 호출(dict) -> (trace_id, url, observed) 를 돌려주는 함수. 못 찾으면 trace_ref 는 null."""
     cfg, calls, ju = raw["config"], raw["calls"], raw["judge_usage"]
@@ -268,9 +282,14 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         "avg_prompt_tokens": _mean([c["prompt_tokens"] for c in calls]),
         "avg_completion_tokens": _mean([c["completion_tokens"] for c in calls]),
         "n_calls": len(calls),
+        # 판정 분류(#209): 정답/오답/형식 오류/출력 잘림. 합계는 n_calls 와 같다. "틀렸다" 안에 모델 오답과 측정 문제가 섞이지 않게 한다.
+        "verdicts": {v: sum(1 for c in calls if _verdict(c, cfg) == v) for v in VERDICTS},
         # 출력 상한(max_tokens)에 잘린 호출. 잘리면 답이 비거나 중간에서 끊겨 정답률이 모델 실력이 아니라 상한 때문에 낮아진다(11/3 Claude: 200건 중 134건이 빈 응답)
         "n_truncated": sum(1 for c in calls if _truncated(c, cfg)),
         "truncated_rate": (sum(1 for c in calls if _truncated(c, cfg)) / len(calls)) if calls else None,
+        # 입력 길이 상한(#201)에 잘린 호출. 예전 원본(필드 없음)은 모르는 것이므로 0 이 아니라 null.
+        "n_input_truncated": sum(1 for c in calls if c.get("input_truncated")) if any("input_truncated" in c for c in calls) else None,
+        "input_truncated_rate": (sum(1 for c in calls if c.get("input_truncated")) / len(calls)) if calls and any("input_truncated" in c for c in calls) else None,
         # 가격을 모르면 0 이 아니라 null. 호출 중 하나라도 비용 헤더가 없으면 합계도 모른다.
         "total_cost": (sum(c["cost_header"] for c in calls) if priced and all(c["cost_header"] is not None for c in calls) else None)}}
     return {
