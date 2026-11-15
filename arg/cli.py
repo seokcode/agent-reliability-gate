@@ -622,6 +622,27 @@ def cmd_scan_compare(a):
     return {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}[res["decision"]]
 
 
+def cmd_zap_diff(a):
+    """OWASP ZAP 보고서 두 개(base, head)를 비교해 PR 이 만든 변화로 판정한다(프로토타입). fail/not_ready 는 종료 코드 1."""
+    from . import zapdiff as zd
+    try:
+        ign = zd.load_ignore(a.ignore_file) if a.ignore_file else []
+        ign += [{"id": i, "reason": "명령줄 --ignore"} for i in (a.ignore or [])]
+        res = zd.compare(zd.load_report(a.base), zd.load_report(a.head), a.fail_on.upper(), a.warn_on.upper(), a.min_confidence.upper(), ign, a.allow_drift)
+    except zd.ZapError as e:
+        print("arg zap-diff:", e, file=sys.stderr)
+        return 2
+    md = zd.markdown(res)
+    if a.out:
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.md:
+        pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.md).write_text(md, encoding="utf-8")
+    print(md)
+    return {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}[res["decision"]]
+
+
 def cmd_web_check(a):
     """배포된 URL 의 응답 헤더를 점검한다(#154). 헤더 경고는 차단하지 않고(warn) 종료 코드 0, 요청 실패는 2."""
     from . import webcheck as wc
@@ -949,6 +970,15 @@ def main(argv=None):
     sx.add_argument("--expect", help="스캐너가 봐야 하는 생태계(쉼표 구분, 예: pip,npm). 빠지면 not_ready")
     sx.add_argument("--allow-db-drift", action="store_true", help="DB 시점이 다르거나 모르는 것을 not_ready 로 보지 않는다(주의로만 표시)")
     sx.add_argument("--out"); sx.add_argument("--md"); sx.set_defaults(fn=cmd_scan_compare)
+    zd_ = sub.add_parser("zap-diff", help="OWASP ZAP 보고서(traditional-json) 두 개를 비교해 PR 이 만든 변화로 판정(프로토타입, ZAP 은 외부 도구)")
+    zd_.add_argument("base"); zd_.add_argument("head")
+    zd_.add_argument("--fail-on", default="HIGH", choices=["high", "medium", "low", "info", "HIGH", "MEDIUM", "LOW", "INFO"], help="이 위험도 이상의 새 지적이 있으면 FAIL(기본 HIGH)")
+    zd_.add_argument("--warn-on", default="MEDIUM", choices=["high", "medium", "low", "info", "HIGH", "MEDIUM", "LOW", "INFO"], help="이 위험도 이상이면 WARN(기본 MEDIUM)")
+    zd_.add_argument("--min-confidence", default="LOW", choices=["low", "medium", "high", "confirmed", "LOW", "MEDIUM", "HIGH", "CONFIRMED"], help="이 신뢰도 미만의 지적은 세지 않는다(기본 LOW)")
+    zd_.add_argument("--ignore", action="append", help="무시할 ZAP 지적 id(alertRef 또는 pluginid, 반복 가능). 사유가 남도록 --ignore-file 을 권장")
+    zd_.add_argument("--ignore-file", help='무시 목록 JSON {"ignore":[{"id","reason","expires"?}]} — 사유 필수, 만료되면 다시 센다')
+    zd_.add_argument("--allow-drift", action="store_true", help="ZAP 버전·대상·점검 범위 불일치를 not_ready 로 보지 않는다(주의로만 표시)")
+    zd_.add_argument("--out"); zd_.add_argument("--md"); zd_.set_defaults(fn=cmd_zap_diff)
     wcp = sub.add_parser("web-check", help="배포된 URL 의 응답 헤더 점검(#154, 모델 호출 없음)")
     wcp.add_argument("url"); wcp.add_argument("--allow-private", action="store_true", help="사설·루프백 주소 허용(로컬 시험용, 기본은 막음)")
     wcp.add_argument("--no-probe", action="store_true", help="이상 입력 요청(스택 트레이스 점검)을 보내지 않는다(요청 1회만)")
