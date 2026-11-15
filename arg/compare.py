@@ -51,6 +51,12 @@ def comparability(b, h):
         # 별칭(judge_model)이 같아도 제공사가 그 뒤의 스냅샷을 바꿨을 수 있다(#191). 겹치는 식별자가 하나도 없을 때만 비교 불가로 본다
         # (한쪽 실행에서만 대체 모델이 섞인 경우는 권고로). 에이전트 모델 식별자 변화는 비교 대상이므로 막지 않는다
         reasons.append(f"판정 모델 식별자가 다름({', '.join(sorted(bj))} vs {', '.join(sorted(hj))}) — 별칭 뒤 판정 모델이 바뀌었다")
+    from . import prompts as _pr
+    bjd = b["run"]["evaluator"].get("judge_prompt_digest") or _pr.default_group_digest()   # 기록이 없는 예전 결과는 권장 판정 프롬프트로 돌린 것
+    hjd = h["run"]["evaluator"].get("judge_prompt_digest") or _pr.default_group_digest()
+    if bjd != hjd:
+        ch = sorted(set((b["run"]["evaluator"].get("judge_prompt_changed_sections") or []) + (h["run"]["evaluator"].get("judge_prompt_changed_sections") or [])))
+        reasons.append(f"판정 프롬프트가 다름(지문 {bjd} vs {hjd}" + (f", 바뀐 구획: {', '.join(ch)}" if ch else "") + ") — LLM 판정 지표는 직접 비교 불가")
     if b["run"]["repeats"] != h["run"]["repeats"]:
         reasons.append(f"반복 횟수가 다름({b['run']['repeats']} vs {h['run']['repeats']})")
     if sorted(b["run"]["evaluator"].get("t1_rules") or []) != sorted(h["run"]["evaluator"].get("t1_rules") or []):

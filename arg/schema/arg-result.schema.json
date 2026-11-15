@@ -90,6 +90,10 @@
               "type": "string",
               "description": "프롬프트 파일 내용의 sha256 앞 16자. 이름이 같아도 내용이 바뀌었는지 비교하려고 기록한다(이슈 #159). 예전 결과에는 없다."
             },
+            "prompt_template": {"type": "string", "description": "분류 프롬프트가 내장 공개 템플릿일 때 그 id(예: classify-p1). 직접 만든 프롬프트 파일이면 없다"},
+            "prompt_recommended": {"type": "boolean", "description": "내장 템플릿의 권장본 그대로인가(false 면 정확도·형식 성공률이 보장되지 않는다)"},
+            "prompt_sections": {"type": "object", "additionalProperties": {"type": "string"}, "description": "구획별 지문"},
+            "prompt_changed_sections": {"type": "array", "items": {"type": "string"}, "description": "권장본과 내용이 다른 구획 이름"},
             "params": {
               "type": "object",
               "description": "요청한 temperature, max_tokens 등(실제로 보낸 값은 sent_params)"
@@ -159,7 +163,11 @@
             "cross_recheck_resolved": {"type": "integer", "minimum": 0, "description": "재검토 후 두 판정이 일치해 사람 검토를 생략한 호출 수"},
             "cross_recheck_persisted": {"type": "integer", "minimum": 0, "description": "재검토 후에도 갈려 사람 검토로 보낸 호출 수(또는 재검토 호출 실패)"},
             "t1_rules": {"type": "array", "items": {"type": "string"}, "description": "켠 결정적 1차 규칙(T1, 모델 호출 없음). 없으면 켜지 않은 실행(기본)"},
-            "t1_rule_calls": {"type": "integer", "minimum": 0, "description": "규칙이 라벨을 확정해 모델 호출을 생략한 호출 수(토큰·비용·지연 0)"}
+            "t1_rule_calls": {"type": "integer", "minimum": 0, "description": "규칙이 라벨을 확정해 모델 호출을 생략한 호출 수(토큰·비용·지연 0)"},
+            "judge_prompt_digest": {"type": "string", "description": "판정 프롬프트(criteria + 재검토 질문) 묶음의 지문. 없으면 권장본으로 돌린 예전 결과로 본다. 지문이 다른 두 결과는 직접 비교할 수 없다"},
+            "judge_prompt_recommended": {"type": "boolean", "description": "판정 프롬프트가 권장본 그대로인가"},
+            "judge_prompt_sections": {"type": "object", "additionalProperties": {"type": "string"}, "description": "판정 프롬프트 구획별 지문"},
+            "judge_prompt_changed_sections": {"type": "array", "items": {"type": "string"}, "description": "권장본과 내용이 다른 판정 프롬프트 구획 이름"}
           }
         },
         "repeats": {

@@ -54,6 +54,22 @@ def _recheck_fields(cfg, calls):
             "cross_recheck_persisted": sum(1 for r in rc if not r.get("resolved"))}
 
 
+def _prompt_fields(info):
+    """분류 프롬프트가 내장 템플릿이었을 때의 기록(구획별 지문, 권장본 여부, 바뀐 구획). 직접 만든 프롬프트 파일이면 없다."""
+    if not info:
+        return {}
+    return {"prompt_template": info["template"], "prompt_recommended": bool(info["recommended"]),
+            "prompt_sections": dict(info["sections"]), "prompt_changed_sections": list(info["changed_sections"])}
+
+
+def _judge_prompt_fields(info):
+    """판정 프롬프트(criteria + 재검토 질문)의 지문·권장본 여부. 지문이 다른 두 결과는 직접 비교할 수 없다(compare)."""
+    if not info:
+        return {}
+    return {"judge_prompt_digest": info["digest"], "judge_prompt_recommended": bool(info["recommended"]),
+            "judge_prompt_sections": dict(info["sections"]), "judge_prompt_changed_sections": list(info["changed_sections"])}
+
+
 def _cross_fields(cfg, calls, cu):
     """교차 판정 요약(optional). 교차 판정을 안 했거나 켜지 않은 예전 raw 에는 필드를 넣지 않는다."""
     if not cfg.get("cross_judge_model"):
@@ -279,6 +295,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                 "dataset": {"id": cfg["dataset_id"], "version": "draft", "digest": cfg["cases_digest"], "n_cases": cfg["n_cases"]},
                 "agent": {"model": cfg["model"], "prompt_id": cfg["prompt"],
                           **({"prompt_digest": cfg["prompt_digest"]} if cfg.get("prompt_digest") else {}),
+                          **_prompt_fields(cfg.get("prompt_info")),
                           "params": {"temperature": cfg["temperature"], "max_tokens": cfg["max_tokens"]},
                           **_sent_fields(calls)},
                 "evaluator": {"runner": cfg["runner"], "judge_model": cfg["judge_model"], "judge_calls": ju["calls"],
@@ -286,6 +303,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                               # 예전 원본(raw)에는 판정 토큰 필드가 없을 수 있다 -> 0 이 아니라 null(모름)
                               "judge_tokens": (ju["prompt_tokens"] + ju["completion_tokens"]) if "prompt_tokens" in ju and "completion_tokens" in ju else None,
                               "judge_cost_status": "measured" if ju["cost_known"] else "unknown_price",
+                              **_judge_prompt_fields(cfg.get("judge_prompt_info")),
                               **_judge_rates(ju, calls),
                               **{k: ju[src] for k, src in (("judge_response_models", "response_models"), ("judge_sent_params", "sent_params"),
                                                            ("judge_applied_tweaks", "applied_tweaks")) if src in ju},

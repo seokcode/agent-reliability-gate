@@ -6,11 +6,9 @@ import asyncio, concurrent.futures as cf, json, os, pathlib, threading, time
 os.environ.setdefault("DEEPEVAL_TELEMETRY_OPT_OUT", "YES")
 from . import common as ac  # noqa: E402
 
-EVIDENCE_CRITERIA = (
-    "The actual output states a root cause and then gives Evidence. Judge whether the Evidence quotes or cites specific lines "
-    "that actually appear in the input log and that genuinely support the stated root cause. Penalize evidence that is vague, "
-    "fabricated, not present in the log, or unrelated to the stated cause."
-)
+# 판정 기준의 출처는 공개 템플릿 arg/prompts/templates/judge_evidence.txt 다(docs/prompts.md). 기본 렌더는 예전 하드코딩 문자열과 바이트 단위로 같다(tests/test_prompts.py).
+from . import prompts as _pm  # noqa: E402
+EVIDENCE_CRITERIA = _pm.load("judge-evidence").text()
 
 
 class JudgeRunError(RuntimeError):
@@ -69,7 +67,7 @@ def load_prompt(name, prompts_dir=None):
 
 def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
         limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
-        cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False):
+        cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False, prompt_res=None, judge_set=None, prompt_text=None):
     from deepeval import evaluate
     from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig, ErrorConfig
     from deepeval.metrics import BaseMetric, GEval
@@ -140,7 +138,12 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
             return self.model
 
     cases = load_cases(cases_path, limit)
-    tmpl = load_prompt(prompt, prompts_dir)
+    # 분류 프롬프트: 호출부(arg run)가 해석해 넘겼으면 그것(내장 템플릿 + 사용자 덮어쓰기), 아니면 예전처럼 파일.
+    tmpl = prompt_text if prompt_text is not None else load_prompt(prompt, prompts_dir)
+    from . import prompts as _prompts
+    # 판정 프롬프트(criteria + 재검토 질문): 덮어쓰기가 없으면 권장본(= EVIDENCE_CRITERIA 와 바이트 단위로 같다)
+    jset = judge_set or _prompts.resolve_judge()
+    criteria = jset.evidence.text
     priced = ac.price_registered(model)
     if guard is not None and guard.max_cost is not None and not priced:
         from .budget import BudgetExceeded
@@ -160,7 +163,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         t0 = time.time()
         if guard is not None:
             guard.check()
-        r = ac.call_llm(model, tmpl.replace("{evidence}", case["evidence"]), temperature, max_tokens,
+        r = ac.call_llm(model, _prompts.fill_log(tmpl, case["evidence"]), temperature, max_tokens,
                         metadata={"trace_name": f"arg-{ref}", "generation_name": gen,
                                   "tags": ["arg", ref, run_id], "session_id": run_id})
         if guard is not None:
@@ -177,7 +180,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     log(f"agent calls done: {len(calls)} in {time.time()-t0:.0f}s")
 
     judge_llm = JudgeLLM(judge)
-    evidence_metric = GEval(name="evidence", criteria=EVIDENCE_CRITERIA,
+    evidence_metric = GEval(name="evidence", criteria=criteria,
                             evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT],
                             model=judge_llm, threshold=0.5, async_mode=True)
     by_id = {c["id"]: c for c in cases}
@@ -224,7 +227,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
             cross_status = "skipped_no_targets"
         else:
             cross_llm = JudgeLLM(cross_judge)
-            cross_metric = GEval(name="evidence", criteria=EVIDENCE_CRITERIA,
+            cross_metric = GEval(name="evidence", criteria=criteria,
                                  evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT],
                                  model=cross_llm, threshold=0.5, async_mode=True)
             try:
@@ -253,9 +256,10 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                         c = calls[i]
                         ms = c["judge_scores"].get("evidence") or {}
                         cs = c["judge_cross_scores"]["evidence"]
-                        return i, judges.recheck_call(judge_llm.generate, cross_llm.generate, EVIDENCE_CRITERIA,
+                        return i, judges.recheck_call(judge_llm.generate, cross_llm.generate, criteria,
                                                       by_id[c["case_id"]]["evidence"], c["text"],
-                                                      bool(ms.get("success")), ms.get("reason"), bool(cs.get("success")), cs.get("reason"))
+                                                      bool(ms.get("success")), ms.get("reason"), bool(cs.get("success")), cs.get("reason"),
+                                                      jset.recheck)
                     if dis:
                         with cf.ThreadPoolExecutor(min(workers, 4)) as ex2:
                             for i, rr in ex2.map(_recheck, dis):
@@ -271,6 +275,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                 log(f"교차 판정 {cross_judge!r}: 사용할 수 있는 점수가 없어 이번 실행에서는 교차 판정 없이 진행했다")
     return {"config": {"cases_file": str(cases_path), "cases_digest": ac.cases_digest(cases_path),
                        "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt, "prompt_digest": prompt_digest(tmpl),
+                       **({"prompt_info": _prompts.info(prompt_res)} if prompt_res is not None else {}),
+                       "judge_prompt_info": jset.info(),
                        "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,
                        "agent_price_registered": priced, "runner": "deepeval", "run_id": run_id, "ref": ref,
                        **({"tags": tags} if tags else {}),

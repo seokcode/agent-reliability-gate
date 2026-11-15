@@ -105,6 +105,20 @@ def cmd_run(a):
         print(e, file=sys.stderr)
         return 2
     cases = a.cases or str(ac.data_dir() / "ci_failure_cases.jsonl")
+    from . import prompts as _prompts
+    try:
+        _vars = _prompts.parse_vars(a.prompt_var)
+        _agent_text, _agent_res = _prompts.resolve_agent(a.prompt, a.prompts_dir,
+                                                         _prompts.read_override(a.prompt_override) if a.prompt_override else None, _vars)
+        _jset = _prompts.resolve_judge(_prompts.read_override(a.judge_prompt) if a.judge_prompt else None, _vars)
+        if _jset.problems:
+            raise _prompts.PromptError("판정 프롬프트에 문제가 있다: " + "; ".join(_jset.problems))
+    except (_prompts.PromptError, FileNotFoundError) as e:
+        print(f"arg run: {e}", file=sys.stderr)
+        return 2
+    _notice = _prompts.notice_text(_agent_res.changed if _agent_res else None, _jset.changed)
+    if _notice:
+        print(_notice, file=sys.stderr)      # 한 번만: 실행 시작에
     t0 = time.time()
     try:
         from . import judges
@@ -116,7 +130,8 @@ def cmd_run(a):
                          run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True),
                          tags=tags or None, guard=guard if guard.active else None,
                          cross_judge=a.cross_judge, cross_labels=a.cross_labels, t1_rules=a.t1_rules,
-                         cross_recheck=a.cross_recheck)
+                         cross_recheck=a.cross_recheck, prompt_res=_agent_res, judge_set=_jset,
+                         prompt_text=_agent_text if _agent_res is not None else None)
     except BudgetExceeded as e:
         print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
         return 1
@@ -955,6 +970,8 @@ def main(argv=None):
     st.add_argument("--write-keys", action="store_true", help="현재 환경변수의 제공사 키를 --gateway-env 파일에 쓴다(홈 안 경로만, 권한 0600, 값은 출력하지 않는다)")
     st.add_argument("--gateway-env", help="--write-keys 로 쓸 게이트웨이용 env 파일 경로")
     st.set_defaults(fn=cmd_setup)
+    from . import prompt_cmd as _pc
+    _pc.add_parser(sub)
     jg = sub.add_parser("judges", help="판정 모델 구성(메인 + 고위험 교차)과 우리가 한 검증 요약, 경고를 보여 준다")
     jg.add_argument("--main"); jg.add_argument("--cross"); jg.add_argument("--cross-labels")
     jg.set_defaults(fn=cmd_judges)
@@ -962,6 +979,9 @@ def main(argv=None):
     r.add_argument("--ref", required=True); r.add_argument("--run-id")
     r.add_argument("--model", required=True); r.add_argument("--prompt", required=True)
     r.add_argument("--cases"); r.add_argument("--prompts-dir")
+    r.add_argument("--prompt-override", metavar="파일", help="내장 분류 템플릿(--prompt classify-p1)의 구획을 덮어쓰는 파일(바꿀 구획만 적어도 된다). 권장본과 다르면 정확도·형식 성공률이 보장되지 않는다(docs/prompts.md)")
+    r.add_argument("--judge-prompt", metavar="파일", help="판정 프롬프트(criteria·재검토 질문)의 구획을 덮어쓰는 파일. 권장본과 다르면 이전 결과와 비교할 수 없다(docs/prompts.md)")
+    r.add_argument("--prompt-var", action="append", default=[], metavar="이름=값", help="덮어쓴 구획 안의 {{이름}} 변수 값(반복 가능)")
     from . import judges as _jd
     r.add_argument("--judge", default=ac.cfg("ARG_JUDGE") or _jd.DEFAULT_MAIN, help="메인 판정 모델(기본 %(default)s, none 이면 판정 없이 규칙 지표만)")
     r.add_argument("--cross-judge", default=ac.cfg("ARG_CROSS_JUDGE") or _jd.DEFAULT_CROSS,

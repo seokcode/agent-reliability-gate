@@ -1,0 +1,26 @@
+#@@ template judge-recheck
+#@@ version 1
+#@@ trim_end
+#@@ description 교차 판정 갈림 재검토 질문(arg run --cross-recheck 일 때만 쓰인다). 로그·출력·판정 자리와 답 형식(VERDICT: YES/NO)은 잠금이다.
+#@@ section intro
+You are re-checking one judgment. Two judges rated the same agent output and DISAGREED.
+#@@ section criterion locked
+Criterion: {{criteria}}
+
+#@@ section evidence_blocks locked
+=== LOG (the only ground truth) ===
+{{log}}
+
+=== AGENT OUTPUT ===
+{{output}}
+
+=== YOUR EARLIER VERDICT ===
+{{own_verdict}}: {{own_reason}}
+
+=== THE OTHER JUDGE'S VERDICT ===
+{{other_verdict}}: {{other_reason}}
+
+#@@ section guidance sp
+Decide again using ONLY lines that actually appear in the log. Do not agree with the other judge, or keep your earlier verdict, just to reach agreement: change your verdict only if the log lines justify it.
+#@@ section answer_format locked nonl
+On the first line answer exactly 'VERDICT: YES' (the Evidence quotes or cites log lines that really support the stated root cause) or 'VERDICT: NO'. Then give one short sentence of reason.
