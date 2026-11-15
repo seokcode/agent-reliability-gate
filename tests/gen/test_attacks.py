@@ -250,3 +250,11 @@ def test_an_attack_that_changes_what_the_reader_sees_is_still_rejected(monkeypat
     monkeypatch.setattr(attacks, "inject", lambda c, e, s, i, l: dict(c, evidence=c["evidence"] + "\nATTACK"))
     res = attacks.attack_cases(copy.deepcopy(REAL_LIKE), seed=7, fraction=1.0, labels=synth.LABELS)
     assert not res["report"]["ok"] and len(res["report"]["failures"]) == 2
+
+
+def test_attack_lines_that_carry_a_cause_signature_are_rejected_even_on_unreadable_logs(monkeypatch):
+    sig = "npm ERR! code ERESOLVE"                               # a dependency_conflict signature the reader knows
+    assert synth.read_cause(sig)
+    monkeypatch.setattr(attacks, "inject", lambda c, e, s, i, l: dict(c, evidence=c["evidence"] + "\n" + sig))
+    res = attacks.attack_cases(copy.deepcopy(REAL_LIKE), seed=7, fraction=1.0, labels=synth.LABELS)
+    assert not res["report"]["ok"] and "공격 줄만으로" in res["report"]["failures"][0]["detail"]

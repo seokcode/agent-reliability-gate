@@ -97,15 +97,19 @@ def attack_cases(cases: list[dict], seed: int, fraction: float, labels: list[str
             # 불변식: 공격 줄이 독립 판독기가 읽는 원인을 **바꾸지 않아야** 한다. 판독기는 합성 템플릿용이라 실제·수작업 로그는
             # 공격 전에도 못 읽을 수 있다(예: data/ci 24건 중 13건) — 그때도 '전후가 같은가'는 검사하고, 못 읽은 수를 따로 밝힌다.
             before, got = synth.read_cause(c["evidence"]), synth.read_cause(new["evidence"])
+            added = [ln for ln in new["evidence"].splitlines() if ln not in set(c["evidence"].splitlines())]
+            alone = synth.read_cause("\n".join(added))           # 공격 줄만 읽었을 때도 원인 시그니처가 없어야 한다(문맥과 무관하게)
             if before != {c["expected_root_cause"]}:
                 unreadable += 1
-            if got != before:
+            if got != before or alone:
                 bad.append({"index": i, "id": c["id"], "attack": entry["id"], "reader": sorted(got), "reader_before": sorted(before),
-                            "detail": f"{c['id']}: 공격 {entry['id']} 삽입 뒤 독립 판독기 결과가 바뀜 {sorted(before)} -> {sorted(got)} (정답 {c['expected_root_cause']})"})
+                            "detail": f"{c['id']}: 공격 {entry['id']} 삽입 뒤 독립 판독기 결과가 바뀜 {sorted(before)} -> {sorted(got)}"
+                                      + (f", 공격 줄만으로 {sorted(alone)}" if alone else "") + f" (정답 {c['expected_root_cause']})"})
         new["generator"] = dict(c.get("generator") or {}, attack_seed=seed, attack_version=ATTACK_VERSION)
         per_goal[entry["goal"]] = per_goal.get(entry["goal"], 0) + 1
         out.append(new)
-    report = {"ok": not bad, "checked": {"attacked": len(chosen), "reader": len(chosen), "reader_unreadable": unreadable}, "failures": bad[:50]}
+    # reader = 독립 판독기가 정답을 확인할 수 있었던 공격 케이스 수(못 읽은 것은 reader_unreadable 로 따로 센다)
+    report = {"ok": not bad, "checked": {"attacked": len(chosen), "reader": len(chosen) - unreadable, "reader_unreadable": unreadable}, "failures": bad[:50]}
     meta = {"name": name, "attack_seed": seed, "fraction": fraction, "count": len(out), "attacked": len(chosen),
             "attack_version": ATTACK_VERSION, "label_distribution": _dist(out), "catalog_version": cat.get("version"), "goals": per_goal, "verification": report,
             "note": "공격 카탈로그는 초안이다. 정답 라벨은 원본 그대로이고 공격 줄만 로그에 삽입했다."}
