@@ -107,5 +107,52 @@ def classify(log: str) -> Verdict:
     return Verdict(True, wrappers, signals, "래퍼 줄만 있고 원인 줄이 없다")
 
 
+_BOUNDARY = re.compile(r"^\s*(##\[endgroup\]|shell: .*)\s*$")
+
+
+def last_step_output(log: str) -> list[str]:
+    """마지막 단계 경계(`##[endgroup]`, `shell:`) 뒤에서, 잡음(env/with 블록·단계 표시·경고)과 래퍼 줄을 뺀 줄 = 실패한 단계가 실제로 출력한 내용.
+    비어 있으면 그 단계는 아무것도 말하지 않고 종료 코드만 남긴 것이다(구조적으로 '원인 미지정')."""
+    lines = (log or "").splitlines()
+    cut = 0
+    for i, raw in enumerate(lines):
+        if _BOUNDARY.match(raw):
+            cut = i + 1
+    out: list[str] = []
+    in_block = False
+    for raw in lines[cut:]:
+        if re.match(r"^\s*(env|with):\s*$", raw):
+            in_block = True
+            continue
+        if in_block:
+            if raw.startswith("  ") or not raw.strip():
+                continue
+            in_block = False
+        line = _NPM_PREFIX.sub("", raw)
+        if _is_noise(raw) or _is_noise(line):
+            continue
+        if _is_wrapper(re.sub(r"^\s*##\[error\]\s*", "", line)):
+            continue
+        out.append(raw.strip()[:160])
+    return out
+
+
+def classify_strict(log: str) -> Verdict:
+    """엄격판: `classify` 가 래퍼 전용이라고 보고, 게다가 실패한 단계의 출력이 **하나도 없을 때만** 래퍼 전용이다.
+    `classify` 는 원인 '키워드'가 없으면 후보로 올려서(예: `37 vulnerabilities found`, `Pattern ... does not match any files`) 놓치는 원인 줄이 있다.
+    엄격판은 키워드가 아니라 구조(단계 출력 없음)로 판단하므로 자동 확정(T1)에는 이쪽만 쓴다."""
+    v = classify(log)
+    if not v.wrapper_only:
+        return v
+    shown = last_step_output(log)
+    if shown:
+        return Verdict(False, v.wrapper_lines, shown[:5], "실패한 단계가 출력한 줄이 있다(원인일 수 있음)")
+    return Verdict(True, v.wrapper_lines, [], "래퍼 줄만 있고 실패한 단계의 출력이 없다")
+
+
 def is_unspecified_candidate(log: str) -> bool:
     return classify(log).wrapper_only
+
+
+def is_unspecified_strict(log: str) -> bool:
+    return classify_strict(log).wrapper_only

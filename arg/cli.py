@@ -38,6 +38,41 @@ def _stdout():
         pass
 
 
+def cmd_datasets_suggest(a):
+    """사람 감사용 '자동 제안 + 확인만' 목록을 만든다. 결정적 규칙(T1)만 쓰며 모델 호출이 없다. 제안은 정답이 아니다 — 사람이 확인해야 정답이 된다."""
+    import csv
+    from . import t1_rules as t1
+    ids = None
+    if a.ids:
+        with open(a.ids, encoding="utf-8-sig", newline="") as f:
+            ids = [r["id"] for r in csv.DictReader(f)]
+    rows = []
+    for line in open(a.cases, encoding="utf-8"):
+        if not line.strip():
+            continue
+        c = json.loads(line)
+        cid = c.get("id") or c.get("case_id")
+        if ids is not None and cid not in ids:
+            continue
+        log = c.get("evidence") or c.get("log") or ""
+        sg = t1.suggest(log)
+        rows.append({"id": cid, "repo": c.get("repo", ""), "suggested_label": sg["suggested_label"], "tier": sg["tier"], "rule": sg["rule"],
+                     "reason": sg["reason"], "human_label": ""})
+    out = pathlib.Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.suffix.lower() == ".json":
+        out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    else:
+        with open(out, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=["id", "repo", "suggested_label", "tier", "rule", "reason", "human_label"])
+            w.writeheader(); w.writerows(rows)
+    n = sum(1 for r in rows if r["suggested_label"])
+    w = sum(1 for r in rows if r["tier"] == "weak")
+    print(f"{len(rows)}건 중 자동 제안 {n}건(strict: 래퍼 줄만 있고 실패한 단계의 출력이 없음), 약한 힌트 {w}건(weak: 단계 출력이 있어 원인일 수 있음). "
+          f"제안은 정답이 아니며 사람이 확인해야 한다 -> {out}")
+    return 0
+
+
 def cmd_judges(a):
     from . import judges
     print(judges.render(judges.resolve(a.main, a.cross, a.cross_labels)))
@@ -75,7 +110,7 @@ def cmd_run(a):
         raw = runner.run(a.model, a.prompt, cases, a.repeats, a.workers, a.judge, a.max_tokens, a.temperature, a.limit,
                          run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True),
                          tags=tags or None, guard=guard if guard.active else None,
-                         cross_judge=a.cross_judge, cross_labels=a.cross_labels)
+                         cross_judge=a.cross_judge, cross_labels=a.cross_labels, t1_rules=a.t1_rules)
     except BudgetExceeded as e:
         print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
         return 1
@@ -844,6 +879,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="arg", description="ARG: 모델·프롬프트 변경 전후(base/head) 비교 (v0.1 report-only)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    ds = sub.add_parser("datasets", help="평가 데이터셋 도구").add_subparsers(dest="ds_cmd", required=True)
+    sg = ds.add_parser("suggest", help="사람 감사용 라벨 자동 제안(결정적 규칙 T1, 모델 호출 없음). 제안일 뿐 정답이 아니다")
+    sg.add_argument("--cases", required=True, help="케이스 jsonl(id + evidence 또는 log)")
+    sg.add_argument("--ids", help="감사 대상 id 목록 CSV(id 열). 없으면 전체")
+    sg.add_argument("--out", required=True, help="출력(.csv 또는 .json)")
+    sg.set_defaults(fn=cmd_datasets_suggest)
     jg = sub.add_parser("judges", help="판정 모델 구성(메인 + 고위험 교차)과 우리가 한 검증 요약, 경고를 보여 준다")
     jg.add_argument("--main"); jg.add_argument("--cross"); jg.add_argument("--cross-labels")
     jg.set_defaults(fn=cmd_judges)
@@ -856,6 +897,9 @@ def main(argv=None):
     r.add_argument("--cross-judge", default=_jd.DEFAULT_CROSS,
                    help="교차 판정 모델(기본 %(default)s, none 이면 끔). 고위험 라벨 케이스만 한 번 더 채점하고 메인과 갈리면 사람 검토로 보낸다")
     r.add_argument("--cross-labels", default=",".join(_jd.DEFAULT_CROSS_LABELS), help="교차 판정할 고위험 라벨(쉼표 구분, 기본 %(default)s)")
+    r.add_argument("--t1-rules", default=None,
+                   help="결정적 1차 규칙(모델 호출 생략, 쉼표 구분). 현재 unspecified: 래퍼 줄(종료 코드 등)만 있고 원인 줄이 없으면 unspecified_failure 로 확정. "
+                        "기본은 꺼짐 — 정답이 있는 평가에서 켜면 모델이 아니라 규칙의 점수가 섞인다(docs/labels.md)")
     r.add_argument("--repeats", type=int, default=3); r.add_argument("--workers", type=int, default=4)
     r.add_argument("--limit", type=int, default=0); r.add_argument("--max-tokens", type=int, default=120)
     r.add_argument("--temperature", type=float, default=0.0); r.add_argument("--out")

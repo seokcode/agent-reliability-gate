@@ -47,6 +47,8 @@ def comparability(b, h):
         reasons.append("판정 모델이 다름(LLM 판정 지표는 직접 비교 불가)")
     if b["run"]["repeats"] != h["run"]["repeats"]:
         reasons.append(f"반복 횟수가 다름({b['run']['repeats']} vs {h['run']['repeats']})")
+    if sorted(b["run"]["evaluator"].get("t1_rules") or []) != sorted(h["run"]["evaluator"].get("t1_rules") or []):
+        reasons.append("결정적 1차 규칙(T1) 설정이 다름(규칙이 라벨을 확정한 케이스는 모델 점수가 아니다)")
     return {"comparable": not reasons, "reasons": reasons}
 
 
