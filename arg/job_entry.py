@@ -55,7 +55,7 @@ def _connect_failed(e: BaseException) -> bool:
         and isinstance(reason, (ConnectionRefusedError, socket.gaierror))
 
 
-def _open(opener_open, req, timeout: int, sleep=time.sleep):
+def _open(opener_open, req, timeout: int, sleep=None):
     """막 뜬 Job 파드는 네트워크 정책이 적용되기 전 몇 초 동안 API 연결이 거부될 수 있다(#167 실측: 시작 1초 안에 거부).
     연결 단계 실패만 짧게 재시도하고, 응답을 받은 뒤의 오류(HTTP 오류·타임아웃)는 그대로 올린다."""
     for delay in (*CONNECT_RETRY_DELAYS_S, None):
@@ -65,7 +65,7 @@ def _open(opener_open, req, timeout: int, sleep=time.sleep):
             if delay is None or not _connect_failed(e):
                 raise
             print(f"API 연결 실패({type(e.reason).__name__}), {delay}초 뒤 다시 시도", file=sys.stderr)
-            sleep(delay)
+            (sleep or time.sleep)(delay)
     raise AssertionError("unreachable")
 
 

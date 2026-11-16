@@ -309,3 +309,31 @@ def test_open_gives_up_after_all_retries():
     with pytest.raises(urllib.error.URLError):
         je._open(fake, object(), timeout=5, sleep=slept.append)
     assert fake.calls == len(je.CONNECT_RETRY_DELAYS_S) + 1 and slept == list(je.CONNECT_RETRY_DELAYS_S)
+
+
+def test_open_retries_unresolved_dns_name():
+    import socket
+    import urllib.error
+    slept = []
+    fake = _FakeOpen([urllib.error.URLError(socket.gaierror(-2, "Name or service not known"))])
+    assert je._open(fake, object(), timeout=5, sleep=slept.append) == "ok"
+    assert fake.calls == 2 and slept == [1]
+
+
+def test_upload_retries_a_refused_connection_and_posts_once(monkeypatch):
+    import urllib.error
+
+    class Resp:
+        status = 201
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    fake = _FakeOpen([urllib.error.URLError(ConnectionRefusedError(111, "refused"))])
+    monkeypatch.setattr(je.urllib.request, "urlopen", lambda req, timeout: (fake(req, timeout), Resp())[1])
+    monkeypatch.setattr(je.time, "sleep", lambda s: None)
+    assert je.upload("http://api", "tok", "p1", "r1", {"status": "failed"}) == 201
+    assert fake.calls == 2
