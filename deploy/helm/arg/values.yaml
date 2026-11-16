@@ -80,6 +80,7 @@ evalJob:
   serviceAccount: arg-eval-job    # Job 용 SA. 토큰 자동 마운트 꺼짐
   modelKeySecret: { name: arg-eval-model-key, key: key }   # 모델 게이트웨이 키(eval 네임스페이스 Secret). 없으면 Pod 가 즉시 실패하고 run 오류에 사유가 나온다. 이름을 "" 로 주면 키 없이 실행(인증 없는 게이트웨이)
   jobTokenSecret: { name: arg-eval-job-token, key: token }   # Job 이 결과를 API 로 올릴 evaluator 토큰(Secret 은 eval 네임스페이스에)
+  crossJudge: ""                  # 교차 판정 모델(#262). 비우면 arg run 기본값(gpt-6-luna, OpenAI). 게이트웨이에 그 모델이 없으면 교차 판정은 항상 unavailable 이다
   resources:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { cpu: "1", memory: 1Gi }

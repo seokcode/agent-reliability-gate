@@ -363,9 +363,19 @@ function RunSummary({ tag, r }: { tag: 'base' | 'head'; r: Comparison['base'] })
         <dt>모델 버전</dt><dd>{modelVersionText(r.versions?.agent)}{r.versions?.judge ? ` · 판정 ${modelVersionText(r.versions.judge)}` : ''}</dd>
         <dt>반복</dt><dd>{r.repeats}회</dd>
         <dt>판정</dt><dd>{r.evaluator.judge_model ?? '—'}</dd>
+        <dt>교차 판정</dt><dd>{crossJudgeText(r.evaluator)}</dd>
       </dl>
     </div>
   )
+}
+
+// 교차 판정 상태(#262). 게이트웨이에 모델이 없으면 unavailable — 켜진 것처럼 보이지 않게 그대로 적는다.
+export function crossJudgeText(ev: Comparison['base']['evaluator']): string {
+  if (!ev.judge_cross_model) return '꺼짐'
+  const status = ev.cross_status === 'unavailable' ? ' · 호출 불가(게이트웨이에 모델 없음)'
+    : ev.cross_status === 'skipped_no_targets' ? ' · 대상 없음' : ''
+  const same = ev.judge_cross_same_provider ? ' · 같은 제공사(독립성 약함)' : ''
+  return `${ev.judge_cross_model}${status}${same}`
 }
 
 function Comparisons({ slug, role, cmps, cmpId, setCmpId }: {

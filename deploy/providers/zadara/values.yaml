@@ -61,3 +61,7 @@ ingress:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
     traefik.ingress.kubernetes.io/router.middlewares: arg-data-redirect-https@kubernetescrd,arg-data-security-headers@kubernetescrd   # <릴리스 ns>-<이름>
+# 교차 판정(#262): 이 배포의 게이트웨이는 Upstage 직접 주소라 기본값 gpt-6-luna(OpenAI)를 부를 수 없다(#257 실측: 항상 unavailable).
+# 같은 제공사 solar-mini4 로 둔다. 독립성이 약하다(docs/judges.md: 메인과 함께 틀림 69.4%) — 결과·웹에 '같은 제공사'로 표시된다.
+evalJob:
+  crossJudge: solar-mini4
