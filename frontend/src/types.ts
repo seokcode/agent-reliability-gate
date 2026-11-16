@@ -49,7 +49,8 @@ export interface RunBrief {
   created_at?: string
   dataset: { id: string; version: string; digest: string; n_cases?: number }
   agent: { model: string; prompt_id: string; params?: Record<string, unknown> }
-  evaluator: { runner: string; judge_model?: string | null; judge_calls?: number; judge_cost_usd?: number | null }
+  evaluator: { runner: string; judge_model?: string | null; judge_calls?: number; judge_cost_usd?: number | null
+    judge_cross_model?: string | null; cross_status?: string; judge_cross_same_provider?: boolean }
   repeats: number
   metrics: MetricSummary[]
   usage: { avg_cost_per_call?: number | null; cost_status?: string; avg_latency_ms?: number | null; total_tokens?: number | null }

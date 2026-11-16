@@ -47,6 +47,11 @@ ARG의 Evidence(근거 인용) 점수는 LLM 판정 모델이 매긴다. 기본 
 - 결과 JSON `evaluator.cross_status` 가 `unavailable` 로 기록되므로 "교차 판정이 있었는가"를 나중에 알 수 있다(건너뛴 실행은 사람 검토 대상이 줄어든 것이 아니라 교차 판정이 없었던 것이다).
 - 키가 없는 환경에서 교차 판정을 쓰고 싶다면 `--cross-judge solar-mini4`(Upstage, 같은 제공사라 독립성이 약하다)나 `--cross-judge claude-haiku-5-5`(Anthropic; `max_tokens` 를 넉넉히 줘야 형식 오류가 없다)를 고른다. 이 경우 같은 제공사 경고(`solar-mini4`)나 성능 안내가 나온다.
 
+### 클러스터 평가 Job (#262)
+- 웹·API 로 시작한 실행(k8s Job)은 차트 값 `evalJob.crossJudge` 를 쓴다(API 파드 env `ARG_EVAL_CROSS_JUDGE` → Job env `ARG_CROSS_JUDGE` → `arg run --cross-judge`). 비우면 위 기본값(gpt-6-luna)이다.
+- Zadara 배포(`deploy/providers/zadara/values.yaml`)는 게이트웨이가 Upstage 직접 주소라 luna 를 부를 수 없어(#257 실측: 4회 모두 `unavailable`) `solar-mini4` 로 둔다. 같은 제공사라 독립성이 약하고(위 표: 메인과 함께 틀림 69.4%), 웹 실행 요약의 '교차 판정' 칸에 "같은 제공사(독립성 약함)"로 표시된다.
+- 판정을 끈 실행(`judge` 비움)은 교차 판정도 하지 않는다.
+
 ## 옵션
 
 ```bash

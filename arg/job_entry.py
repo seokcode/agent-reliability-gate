@@ -194,6 +194,8 @@ def main(argv: list[str] | None = None) -> int:
             argv += ["--prompts-dir", prompts_dir_arg]
         if judge == "none":
             argv += ["--cross-judge", "none"]
+        elif _env("ARG_CROSS_JUDGE"):
+            argv += ["--cross-judge", _env("ARG_CROSS_JUDGE")]   # 차트 evalJob.crossJudge(#262). 없으면 arg run 기본값
         if not trace_store.from_env().configured:
             argv.append("--no-trace")
         rc = cli.main(argv)
