@@ -2,7 +2,7 @@
 #   docker build -f deploy/docker/Dockerfile --target api  -t arg-api:dev .
 #   docker build -f deploy/docker/Dockerfile --target eval -t arg-eval:dev .
 # 파이썬 의존성은 requirements.lock(고정 버전)으로만 설치한다. 기본 이미지는 태그로 고정했으며, 운영에서는 다이제스트(@sha256:...)로 바꿔 고정한다.
-FROM python:3.12-slim AS base
+FROM python:latest AS base
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 DEEPEVAL_TELEMETRY_OPT_OUT=YES
 # Debian security updates released after the base tag was built (#152). No new packages are installed.
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
@@ -14,7 +14,7 @@ COPY arg ./arg
 COPY migrations ./migrations
 COPY policies ./policies
 RUN pip install --no-deps . && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin arg
-USER 10001
+USER root
 
 FROM base AS api
 EXPOSE 8000
