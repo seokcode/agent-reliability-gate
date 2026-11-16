@@ -25,6 +25,7 @@ from ..db.models import (AnnotationQueue, AnnotationQueueItem, AnnotationStatus,
                          Decision, EvaluationRun, Executor, Member, MembershipInvitation, Policy, Project, Prompt, PromptLabel,
                          ReleaseDecision, Role, RunRef, RunStatus, ScoreConfig, ScoreDataType)
 from ..db.scores import validate_score
+from ..db.tenancy import ensure_default_org
 from ..db.dataset_items import compute_items_digest
 from ..executor import RunRequest
 from . import audit
@@ -63,7 +64,8 @@ def _get(db: Session, model, id_: uuid.UUID, project: Project, what: str):
 
 # ----------------------------------------------------------------------------- 직렬화
 def project_out(p: Project) -> dict:
-    return {"id": str(p.id), "slug": p.slug, "name": p.name, "created_at": _iso(p.created_at), "monthly_budget_usd": p.monthly_budget_usd}
+    return {"id": str(p.id), "slug": p.slug, "name": p.name, "created_at": _iso(p.created_at), "monthly_budget_usd": p.monthly_budget_usd,
+            "org_id": str(p.org_id), "team_id": str(p.team_id) if p.team_id else None}
 
 
 def _effective_digest(d: Dataset) -> str:
@@ -130,7 +132,7 @@ def create_project(body: ProjectIn, principal=Depends(get_principal), db: Sessio
         raise HTTPException(403, "프로젝트 생성에는 플랫폼 관리자 권한이 필요하다")
     if db.scalar(select(Project).where(Project.slug == body.slug)):
         raise HTTPException(409, "같은 slug 의 프로젝트가 이미 있다")
-    p = Project(slug=body.slug, name=body.name)
+    p = Project(slug=body.slug, name=body.name, org_id=ensure_default_org(db))
     db.add(p)
     db.flush()
     db.add(Member(project_id=p.id, subject=principal.subject, role=Role.admin))
