@@ -115,6 +115,7 @@ arg judge-agreement base.raw.json base.solar-mini4.json   # n, 일치율, kappa,
 ### 가중치 재보정 시도 (#248, 2026-11-16) — 바꾸지 않았다
 
 **먼저 고친 결함**: 내장 분류 템플릿 `classify-p1` 은 JSON 한 줄(`{"label", "evidence", …}`)로 답한다. 그런데 규칙 점수(`arg/evidence.py` `quotes`)는 "라벨 줄 + Evidence 줄" 두 줄 형식만 읽었다. 그래서 **classify-p1 실행에서는 `evidence_rule`·`evidence_combined` 가 늘 '미측정'** 이었다(#174 실행에서 94건 모두 missing). 이제 답 전체가 JSON 이면 `evidence` 값을 인용으로 읽는다. 예전 두 줄 형식 답은 그대로다(시험 추가).
+- **비교 주의**: 이 수정 전에 만든 classify-p1 결과와 수정 뒤 결과를 비교하면 `evidence_combined` 가 '판정만'에서 '0.7×규칙+0.3×판정'으로 계산 방식이 바뀐 탓에 값이 튈 수 있다(출처 표시도 `llm_judge` → `rule+llm_judge`). 수정 전 base 는 저장된 raw 에서 `arg convert --raw … --out …` 로 결과를 다시 만든 뒤 비교한다(모델 호출 없음, 규칙 점수를 새로 계산한다). 검토 우선순위 플래그(`evidence_flags`, #244)도 classify-p1 결과에 새로 생긴다.
 
 **보정 데이터**: LogSage 실제 GHA 실패 로그(#174)에 solar-pro4(classify-p1)가 낸 출력 중 인용이 있는 91건.
 - 정답: 인용이 **LogSage 저자가 표시한 실패 구간** 안에 있으면 좋은 근거(1), 아니면 0. 사람이 만든 기준이지만 "구간 안의 줄"이 곧 "원인을 뒷받침하는 줄"인 것은 아니다.
@@ -137,7 +138,7 @@ arg judge-agreement base.raw.json base.solar-mini4.json   # n, 일치율, kappa,
 
 가중치 파일의 'Claude 임시 보정(128호출)' 이 뜻하는 것:
 - 2026-10-20 실행 128호출의 근거 인용을 **사람 대신 Claude 가 '유효/무효'로 표시**했고(무효 15건), 그 표시에 맞춰 규칙·판정 가중치(0.7/0.3)와 '근거 약함' 기준(0.20)을 골랐다. 사람 라벨이 아니고 무효 표본이 15건뿐이라 **잠정값**이다.
-- 보정 스크립트(`scripts/calibrate_evidence.py`)는 저장소에 없다 — 지금은 재현할 수 없다.
+- 2026-10-20 보정(128호출)에 쓴 스크립트와 라벨은 저장소에 없어 그 보정은 재현할 수 없다. 아래 #248 스윕은 `scripts/calibrate_evidence.py` 와 커밋된 행 파일로 재현할 수 있다(행을 만드는 단계는 LogSage 원문이 필요해 커밋하지 않았다).
 - **순환 주의**: 지금 판정 모델은 solar 계열(Upstage)이라 보정자(Claude)와 다르다. Claude 를 판정 모델로 쓰면 '자기가 맞다고 한 기준으로 자기를 채점'하는 셈이 되어 결합 점수가 실제보다 좋아 보일 수 있다. 그 경우 보정을 사람 라벨로 다시 하거나, 결합 지표를 참고용으로만 본다.
 
 

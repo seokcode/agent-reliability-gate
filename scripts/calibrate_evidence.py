@@ -2,7 +2,8 @@
 
 Input: JSONL rows {"id", "rule": float|null, "judge": float|null, "y": 0|1} (no log text). y = 1 when the evidence is good
 (for LogSage: the model's quote falls inside the human-marked failure region). Reports, per w_rule on a grid, the ROC AUC and
-the best balanced accuracy over thresholds, plus the current weights. Pure stdlib, no model calls.
+the best balanced accuracy over thresholds. No model calls.
+The rows themselves (y from the LogSage human region) were built from unlicensed raw logs kept outside git; that step is not committed.
 """
 from __future__ import annotations
 
@@ -30,13 +31,9 @@ def balanced_accuracy(scores, ys, thr) -> float:
 
 
 def combined(rule, judge, w_rule):
-    if rule is None and judge is None:
-        return None
-    if rule is None:
-        return judge
-    if judge is None:
-        return rule
-    return w_rule * rule + (1 - w_rule) * judge
+    """Same combination the product uses (arg.evidence.combine), so the sweep measures what runs ship."""
+    from arg import evidence as ev
+    return ev.combine(rule, judge, {"w_rule": w_rule, "w_judge": 1 - w_rule})
 
 
 def sweep(rows: list[dict], grid=None) -> list[dict]:

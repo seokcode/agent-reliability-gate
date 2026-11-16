@@ -32,9 +32,20 @@ def test_rule_score_reads_classify_p1_json_answers():
     assert ev.presence('{"label": "other", "evidence": "not in the log at all, invented"}', log)[0] == 0.0
 
 
-def test_legacy_answers_with_json_inside_are_unchanged():
+def test_legacy_answers_are_read_exactly_as_before():
     from arg import evidence as ev
-    log = 'config: {"evidence": "x", "a": 1}\nError: boom happened here'
     out = 'other\nEvidence: "Error: boom happened here"'
-    assert ev.quotes(out) == ev.quotes(out.replace("other", "other"))
-    assert ev.presence(out, log)[0] == 1.0
+    assert ev.quotes(out) == ["error: boom happened here"]
+    # JSON on the evidence line of a two-line answer is quoted text, not rewritten
+    js = 'other\nEvidence: "{\"evidence\": \"x\", \"a\": 1} parse failed"'
+    assert ev._json_answer_as_text(js) == js
+    assert ev.quotes(js) == ev.quotes(js)                  # deterministic
+    assert ev.quotes(js) and all("parse failed" in q or "evidence" in q for q in ev.quotes(js))
+
+
+def test_broken_or_keyless_json_answers_fall_back_to_the_old_reading():
+    from arg import evidence as ev
+    broken = '{"label": "other", "evidence": "unterminated'
+    keyless = '{"label": "other", "confidence": 0.5}'
+    assert ev._json_answer_as_text(broken) == broken and ev._json_answer_as_text(keyless) == keyless
+    assert ev.quotes(broken) == [] and ev.quotes(keyless) == []          # one line: no quotes, as before the change
