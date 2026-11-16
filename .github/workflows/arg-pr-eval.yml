@@ -84,8 +84,10 @@ jobs:
         run: python -m arg.cli usage out --group model --format table >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       - name: Fail on fail / not_ready
         if: steps.gate.outputs.exit != '0'
+        env:
+          GATE_EXIT: ${{ steps.gate.outputs.exit }}
         run: |
-          echo "ARG decision blocks this PR (exit ${{ steps.gate.outputs.exit }})."
+          if [ "$GATE_EXIT" = "1" ]; then echo "ARG decision blocks this PR (fail or not_ready)."; else echo "ARG evaluation error (exit $GATE_EXIT) — see the 'Decide on the ARG server' step."; fi
           exit 1
       - uses: actions/upload-artifact@v4
         if: always()
