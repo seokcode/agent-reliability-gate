@@ -269,7 +269,8 @@ def test_open_redirect_rule():
 
 
 def test_weak_session_id_sequential_vs_random():
-    cnt = {"n": 100}
+    # Distinctive values: the check below must not match the random test-server port (it did with 101 and port 33101).
+    cnt = {"n": 7_340_000}
     def seq(m, p, h, b):
         cnt["n"] += 1
         return 200, {"Set-Cookie": f"dvwaSession={cnt['n']}; Path=/"}, "ok"
@@ -278,7 +279,7 @@ def test_weak_session_id_sequential_vs_random():
         return 200, {"Set-Cookie": f"dvwaSession={uuid.uuid4().int % 10**9}; Path=/"}, "ok"
     with Srv(seq) as app:
         res = _probe(app, session_id_path="/id", session_id_cookie="dvwaSession")
-    assert any(f["rule"] == "web_weak_session_id" for f in res["findings"]) and "101" not in json.dumps(res)
+    assert any(f["rule"] == "web_weak_session_id" for f in res["findings"]) and "7340001" not in json.dumps(res)   # session values are not echoed
     with Srv(rnd) as app:
         assert _probe(app, session_id_path="/id", session_id_cookie="dvwaSession")["findings"] == []
 
