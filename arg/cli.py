@@ -934,6 +934,32 @@ def cmd_gen_verify(a):
 
 
 # ---------------------------------------------------------------- usage (토큰·비용 집계, 읽기 전용, #130)
+def cmd_gate_stats(a):
+    """게이트 운영 지표(#169): arg gate --out / arg pr-check --out JSON 들의 판정 비율과 사유별 건수. 파일만 읽는다."""
+    from . import gate_stats as gs, usage as us
+    _stdout()
+    files = []
+    for p in a.paths:
+        pp = pathlib.Path(p)
+        files += sorted(pp.rglob("*.json")) if pp.is_dir() else [pp]
+    since, until = (us.parse_iso(a.since) if a.since else None), (us.parse_iso(a.until) if a.until else None)
+    if (a.since and since is None) or (a.until and until is None):
+        print("since/until 은 ISO 날짜(예: 2026-11-01)", file=sys.stderr)
+        return 2
+    recs, skipped = [], []
+    for f in files:
+        try:
+            recs.append(gs.load_file(f))
+        except gs.StatsError as e:
+            skipped.append(str(e))
+    s = gs.summarize(recs, since, until)
+    s["skipped_files"] = len(skipped)
+    print(json.dumps(s, ensure_ascii=False, indent=1) if a.format == "json" else gs.markdown(s))
+    if skipped:
+        print(f"(읽지 못한 파일 {len(skipped)}개: 판정 결과 JSON 이 아님)", file=sys.stderr)
+    return 0
+
+
 def cmd_usage(a):
     """저장된 결과 파일을 읽어 팀·에이전트·모델별 토큰·비용을 합산한다. 파일만 읽는다(DB·네트워크 없음).
     --check 와 --budgets 를 함께 주면 현재 기간의 사용량을 예산 파일과 비교해, 초과·확인 불가면 종료 코드 1."""
@@ -1094,6 +1120,11 @@ def main(argv=None):
     ppa.add_argument("--from-cmp", help="이 비교 JSON 의 head 데이터셋 지문을 승인 대상으로 사용"); ppa.add_argument("--yes", action="store_true")
     ppa.set_defaults(fn=cmd_policy)
 
+    gst = sub.add_parser("gate-stats", help="판정 결과 파일들의 판정 비율·not_ready·fail·not_run 사유별 건수(#169, 읽기 전용)")
+    gst.add_argument("paths", nargs="+", help="arg gate --out / arg pr-check --out JSON 파일 또는 폴더")
+    gst.add_argument("--since"); gst.add_argument("--until", help="ISO 날짜(파일 수정 시각 기준). until 은 포함하지 않음")
+    gst.add_argument("--format", choices=["md", "json"], default="md")
+    gst.set_defaults(fn=cmd_gate_stats)
     us_ = sub.add_parser("usage", help="저장된 결과 파일의 토큰·비용 합산(읽기 전용, #130)")
     us_.add_argument("paths", nargs="+", help="결과·비교·결정 JSON 파일 또는 폴더")
     us_.add_argument("--group", default="team,agent", help="묶는 기준(쉼표): team,agent,model")
