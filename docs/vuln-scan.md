@@ -32,9 +32,75 @@ arg pr-check --diff pr.diff --scan-result out/scan.json
 
 ## 실제로 실행해서 알게 된 것 (11/3, Trivy v0.76.1)
 - **`requirements.lock` 은 기본으로 무시된다.** Trivy 는 `requirements.txt` 만 pip 의존성 파일로 인식한다. 이름을 `--file-patterns pip:requirements.*\.lock` 으로 알려 주지 않으면 우리 저장소의 `requirements.lock` 은 조용히 스캔에서 빠졌다. 그래서 `arg scan` 이 기본으로 이 패턴을 넘기고, 그래도 인식되지 못한 파일은 보고서에 기록해 `scan-compare` 가 not_ready 로 막는다.
-- **DB 를 내려받아야 한다.** 압축을 푼 DB 는 약 1.6 GB 였다(받기 전에 "수백 MB 일 수 있다"고 안내했는데 실제는 더 컸다). CI 에서는 캐시하고 `--skip-db-update` 로 base/head 가 같은 DB 를 쓰게 해야 한다.
+- **DB 를 내려받아야 한다.** 압축을 푼 DB 는 약 1.6 GB 였다(받기 전에 "수백 MB 일 수 있다"고 안내했는데 실제는 더 컸다). CI 에서는 캐시하고 `--skip-db-update` 로 base/head 가 같은 DB 를 쓰게 해야 한다. 방법과 결정은 아래 'CI 에서 취약점 DB 캐시' 절.
 - 시나리오: base→head_add(urllib3 1.24.1 추가)는 새 취약점 13건(HIGH 7) → **WARN**, base→head_fix(certifi 수정)는 CRITICAL 1건 해소 → **PASS**. 모든 스캔이 같은 DB(UpdatedAt 2026-11-03T01:30:30Z)를 썼고 pip·npm 이 인식됐다.
 - 우리 `requirements.lock` 자체에서 Trivy DB 기준 certifi CRITICAL 1건이 나왔다(개발 담당이 판단할 사안).
+
+## CI 에서 취약점 DB 캐시 (이슈 #172 결정)
+
+### 결정
+
+**DB 는 클러스터가 아니라 CI 러너에서 캐시한다.** GitHub Actions 의 `actions/cache` 에 DB 시점을 키로 저장하고, base 와 head 두 스캔이 **같은 캐시 폴더를 `--skip-db-update` 로** 읽는다.
+
+### 왜 클러스터(PVC)가 아닌가
+
+- Trivy 는 ARG 에 포함되지 않고 사용자의 CI 러너나 CLI 에서 `arg scan` 이 실행한다(이 문서 첫머리). API·평가 Job·Helm 차트는 `arg scan` 을 호출하지 않는다(`arg/executors.py`, `arg/job_entry.py`, `arg/api/`, `deploy/` 에서 Trivy 호출 없음. `deploy/helm/README.md` 의 Trivy 언급은 이미지 게시 파이프라인 설명뿐).
+- 그래서 클러스터에 DB 용 영구 볼륨을 두어도 스캔은 그것을 읽지 못한다. 캐시는 스캔이 도는 곳에 있어야 한다.
+
+### 설계
+
+| 요소 | 내용 |
+|---|---|
+| 키 | `trivy-db-<DB 시점>`. DB 시점은 받은 DB 의 `db/metadata.json` 의 `UpdatedAt`(`arg scan` 이 보고서에도 기록하는 값, `arg/vulnscan.py` `_db_meta`)에서 숫자·`T`·`Z` 만 남긴 문자열 |
+| 저장하는 곳 | **기본 브랜치에서 도는 예약 작업 하나만** 캐시를 저장한다. 공식 문서도 브랜치 간 캐시 접근에 제한이 있어 기본 브랜치에서 갱신해 두는 방식을 권한다([trivy-action README](https://github.com/aquasecurity/trivy-action) 'Cache'). PR 작업은 `actions/cache/restore` 만 쓰고 저장하지 않는다(신뢰할 수 없는 PR 코드가 캐시를 오염시키지 못하게. GitHub 의 [캐시 보안 권고](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching) 'Best practices for using caches securely' 취지) |
+| 읽는 곳 | PR 작업. 접두사 `trivy-db-` 로 복원하고(`restore-keys`), 맞는 캐시가 없을 때만 한 번 내려받는다 |
+| 같은 DB 보장 | 한 작업 안에서 base 와 head 를 **같은 `--cache-dir`** 로 스캔한다. 둘 다 `--skip-db-update`. 어긋나면 `arg scan-compare` 가 DB 시점 불일치로 `not_ready` 를 낸다(`arg/vulnscan.py`, 위 표) |
+| 첫 실행 | 캐시가 비어 있으면 `--skip-db-update` 는 실패한다. 로컬 Trivy 0.76.1 로 확인: `The first run cannot skip downloading DB`. 그래서 캐시가 없으면 `--download-db-only` 로 먼저 받는다 |
+
+예시(이 저장소의 워크플로에는 아직 넣지 않았다. 스캔 단계는 #193 이후 정할 일이다):
+
+```yaml
+# .github/workflows/trivy-db-refresh.yml — 기본 브랜치에서 매일 DB 를 받아 캐시에 저장
+on:
+  schedule: [{cron: "0 0 * * *"}]
+  workflow_dispatch: {}
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      # Trivy 설치는 아래 '스캐너 배포본 서명 검증' 절처럼 고정 버전과 서명 검증을 쓴다
+      - run: trivy --cache-dir .cache/trivy image --download-db-only
+      - id: db
+        run: echo "stamp=$(jq -r .UpdatedAt .cache/trivy/db/metadata.json | tr -dc '0-9TZ')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@v4
+        with: {path: .cache/trivy, key: "trivy-db-${{ steps.db.outputs.stamp }}"}
+```
+
+```yaml
+# PR 스캔 작업의 일부
+- uses: actions/cache/restore@v4
+  id: trivydb
+  with:
+    path: .cache/trivy
+    key: trivy-db-none            # 정확히 맞는 키는 없으므로 항상 restore-keys 로 복원
+    restore-keys: trivy-db-
+- name: 캐시가 없을 때만 DB 를 한 번 받는다(저장은 하지 않는다)
+  if: steps.trivydb.outputs.cache-matched-key == ''
+  run: trivy --cache-dir .cache/trivy image --download-db-only
+- run: |
+    arg scan --trivy "$(command -v trivy)" --target base --out out/base.scan.json --cache-dir .cache/trivy --skip-db-update
+    arg scan --trivy "$(command -v trivy)" --target head --out out/head.scan.json --cache-dir .cache/trivy --skip-db-update
+    arg scan-compare out/base.scan.json out/head.scan.json --expect pip,npm --out out/scan.json --md out/scan.md
+```
+
+위 두 조각은 문법과 옵션을 공식 문서로 맞춘 예시이며 GitHub Actions 에서 실행해 본 것이 아니다. 확인한 것은 `--skip-db-update` 첫 실행 실패(로컬)와 아래 출처의 내용뿐이다.
+
+### 한계와 주의
+
+- **크기:** 압축을 푼 DB 는 약 1.6 GB 였다(11/3 실측). 캐시에 저장되는 압축 크기는 재지 않았다. GitHub 저장소 캐시는 기본 10 GB 이고 7일 동안 접근이 없으면 삭제된다([GitHub 문서](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)). DB 시점마다 새 키가 생기므로 예약 작업이 하루 한 번이어도 항목이 쌓이면 오래된 것부터 밀려난다.
+- **오래된 DB:** 캐시를 쓰면 PR 이 며칠 전 DB 로 스캔될 수 있다. 같은 DB 로 비교하므로 "이 PR 이 새로 들인 취약점" 판정은 일관되지만, 최근에 공개된 CVE 는 놓친다. 보고서의 DB 시점으로 확인한다.
+- **Java DB:** 이 문서의 범위(pip·npm)에서는 쓰지 않았다. Java 의존성을 스캔하면 `--download-java-db-only` 도 필요하다([Trivy DB 문서](https://trivy.dev/docs/latest/guide/configuration/db/)).
+- **이미지 게시 파이프라인:** `publish-images.yml` 의 Trivy 단계는 `aquasecurity/trivy-action` 을 따로 쓰며 이 설계의 대상이 아니다.
 
 ## 스캐너 배포본 서명 검증 (#181)
 
@@ -93,6 +159,19 @@ arg scan-compare base.json head.json --require-verified-scanner     # 한쪽이�
 
 ## 한계 / 확인하지 못한 것
 - 이미지 스캔: 로컬 이미지 `arg-api:dev`(패키지 198, debian·python-pkg), `arg-web:dev`(71, alpine)를 `--kind image` 로 스캔해 보고서 생성과 읽기를 확인했다(같은 이미지끼리 비교는 pass). 서로 다른 두 빌드의 전후 비교 실사례는 위 '이미지 전후 비교 실사례'(#152).
-- Trivy 의 스캔 논리 문서 페이지는 404 였다.
+- Trivy 의 스캔 논리 문서는 예전 주소가 404 였다. 대체 출처는 아래 '참고 출처'.
 - 취약점 **존재 여부**이지 악용 가능성이 아니다. 도달 가능성, 라이선스, 악성 패키지(typosquatting)는 다루지 않는다.
 - 시험은 11/3 실제 출력에서 줄인 고정 데이터와 가짜 실행기를 쓴다(`tests/test_vulnscan.py`). CI 에서 스캐너를 실제로 호출하지 않는다.
+
+## 참고 출처 (2026-11-16 `curl -sIL` 로 HTTP 상태 확인)
+
+이 문서의 링크는 모두 200 이었다. 위에서 말한 404 문서의 원래 주소는 이 문서에 기록돼 있지 않아 확정하지 못했다. Trivy 문서 사이트에는 `trivy.dev/docs/latest/docs/...` 처럼 `docs` 가 겹치는 주소가 404 였고(`.../docs/latest/docs/scanner/vulnerability/` 확인), 각 페이지의 canonical 로 표시된 `trivy.dev/v0.76/...` 주소도 404 였다. 아래 주소는 실제로 열리는 것만 적었다.
+
+| 용도 | 출처 | 상태 |
+|---|---|---|
+| 스캔 논리(OS·언어별 패키지 탐지, 데이터 소스, 탐지 동작) | [Trivy 문서: Vulnerability](https://trivy.dev/docs/latest/guide/scanner/vulnerability/) | 200 |
+| DB 관리(`--skip-db-update`, `--download-db-only`, 위치) | [Trivy 문서: Databases](https://trivy.dev/docs/latest/guide/configuration/db/) | 200 |
+| 서명 검증 | [Trivy 문서: Signature Verification](https://trivy.dev/docs/latest/getting-started/signature-verification/) | 200 |
+| CI 에서 DB 캐시 예시 | [aquasecurity/trivy-action README](https://github.com/aquasecurity/trivy-action) | 200 |
+| `actions/cache` 복원 입력·출력 | [actions/cache restore](https://github.com/actions/cache/blob/main/restore/README.md) | 200 |
+| 캐시 범위·크기·삭제 규칙 | [GitHub 문서: Dependency caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching) | 200 |
