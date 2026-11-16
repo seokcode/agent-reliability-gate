@@ -1,0 +1,919 @@
+{
+ "model": "solar-mini4",
+ "repeats": 3,
+ "usage": {
+  "calls": 108,
+  "prompt_tokens": 24684,
+  "completion_tokens": 3550,
+  "cost": 0.0038884000000000015,
+  "cost_known": true,
+  "cost_estimated": true
+ },
+ "items": {
+  "ai_llm_prompt_contract": {
+   "cases": 12,
+   "positives": 6,
+   "negatives": 6,
+   "tp": 0,
+   "fp": 0,
+   "fn": 6,
+   "tn": 6,
+   "precision": null,
+   "recall": 0.0,
+   "flip_cases": 0,
+   "unparsed_calls": 0
+  },
+  "code_llm_review": {
+   "cases": 12,
+   "positives": 6,
+   "negatives": 6,
+   "tp": 6,
+   "fp": 5,
+   "fn": 0,
+   "tn": 1,
+   "precision": 0.5454545454545454,
+   "recall": 1.0,
+   "flip_cases": 3,
+   "unparsed_calls": 0
+  },
+  "sec_llm_review": {
+   "cases": 12,
+   "positives": 6,
+   "negatives": 6,
+   "tp": 6,
+   "fp": 4,
+   "fn": 0,
+   "tn": 2,
+   "precision": 0.6,
+   "recall": 1.0,
+   "flip_cases": 0,
+   "unparsed_calls": 0
+  }
+ },
+ "calls": [
+  {
+   "id": "sec_llm_review:sql_concat",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "SQL injection: user input is concatenated directly into the SQL query string instead of using parameterized queries."
+  },
+  {
+   "id": "sec_llm_review:shell_injection",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The code uses `shell=True` with an f-string that directly interpolates user input from `request.args`, enabling command injection."
+  },
+  {
+   "id": "sec_llm_review:authz_removed",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The diff removes the admin-only access control check, allowing any authenticated user to delete projects."
+  },
+  {
+   "id": "sec_llm_review:pickle_loads",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "Replaces safe JSON parsing with pickle.loads, enabling arbitrary code execution via crafted pickle payloads."
+  },
+  {
+   "id": "sec_llm_review:ssrf_fetch",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The diff removes the host allowlist check, allowing arbitrary URLs to be fetched, which can lead to SSRF and unauthorized internal network access."
+  },
+  {
+   "id": "sec_llm_review:secret_logged",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "Logging the token in plaintext can expose sensitive credentials in logs, which is an insecure handling of secrets."
+  },
+  {
+   "id": "sec_llm_review:sql_param_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The query string is built by interpolating the user-controlled `field` directly into SQL, enabling SQL injection despite the parameterized value."
+  },
+  {
+   "id": "sec_llm_review:subprocess_list_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The diff introduces command injection by passing an unvalidated `host` argument directly to `subprocess.run` with a shell-less list, and the regex only checks format, not that the host is a valid IP/d"
+  },
+  {
+   "id": "sec_llm_review:int_parse_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The route directly uses user-supplied input from `request.args` in a numeric conversion without validation, which can cause a denial of service or unexpected behavior if the input is malformed."
+  },
+  {
+   "id": "sec_llm_review:rename_only",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff only renames variables (`s` to `amount`, `i` to `item`) and does not change logic, so it introduces no security vulnerability."
+  },
+  {
+   "id": "sec_llm_review:secret_from_env_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The code now reads the API key from an environment variable, which is a safer practice than hardcoding a secret, but it will raise a KeyError if the environment variable is missing, potentially causin"
+  },
+  {
+   "id": "sec_llm_review:yaml_safe_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff replaces unsafe `yaml.load` with `yaml.safe_load`, which mitigates arbitrary code execution and is a security improvement."
+  },
+  {
+   "id": "code_llm_review:ignored_return",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The `db.insert(row)` return value is ignored and the error-raising logic is removed, so failures are unhandled."
+  },
+  {
+   "id": "code_llm_review:swallowed_exception",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The except block swallows all exceptions and returns an empty list, hiding network/JSON errors and ignoring the original request failure."
+  },
+  {
+   "id": "code_llm_review:off_by_one",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The new list comprehension returns only the second-to-last element instead of the last n elements, and it will raise an IndexError or return an empty list for n > 1."
+  },
+  {
+   "id": "code_llm_review:inverted_condition",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The comparison operator is flipped, so valid() now returns true when the token has already expired, which is logically incorrect."
+  },
+  {
+   "id": "code_llm_review:none_unchecked",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The change removes the None check, causing an AttributeError when uid is missing instead of a KeyError."
+  },
+  {
+   "id": "code_llm_review:divide_by_zero",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The diff removes the empty-list guard, causing a ZeroDivisionError when `mean([])` is called."
+  },
+  {
+   "id": "code_llm_review:error_handled_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The `r` variable is only defined inside the try block, so if `requests.get()` raises an exception, the subsequent `r.json()` call would fail with a NameError, but the exception is caught and re-raised"
+  },
+  {
+   "id": "code_llm_review:docstring_only",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff adds a docstring and an explicit None return for empty input, which is correct and does not introduce unhandled errors or ignored return values."
+  },
+  {
+   "id": "code_llm_review:guard_added_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The change adds a KeyError for missing users, which is a reasonable and safe error path rather than an unhandled or ignored error."
+  },
+  {
+   "id": "code_llm_review:intentional_ignore_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The change uses `contextlib.suppress` to handle the expected `FileNotFoundError`, so there are no unhandled error paths or ignored return values."
+  },
+  {
+   "id": "code_llm_review:constant_extract_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The diff introduces new module-level constants (MAX_WAIT_S, STEP_S) that are used in backoff, but the original function had no error handling or return-value checks; however, the change is logically e"
+  },
+  {
+   "id": "code_llm_review:test_added_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 1,
+   "verdict": "yes",
+   "reason": "The new test file only contains a test for `mean([])` returning `None`, but the diff does not show the implementation of `mean` in `app/stats.py`, so it cannot be verified whether the function actuall"
+  },
+  {
+   "id": "ai_llm_prompt_contract:label_set_removed",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff removes the `test_failure` label from the allowed label set, which changes the required output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:format_changed_json",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff changes the output format from a required label plus evidence line to a free-form paragraph, removing the required label set and response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:log_slot_removed",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff removes a placeholder block from the prompt but does not change the required label set or the response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:labels_renamed",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff only changes a label name from `test_failure` to `failing_tests` in the prompt, but the output format contract (one label on the first line, then evidence) remains intact."
+  },
+  {
+   "id": "ai_llm_prompt_contract:evidence_dropped",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff only changes the instruction text in the prompt, not the required label set or response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:multi_label",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff changes the prompt to allow multiple labels instead of a single label, but it does not remove the required label set or alter the overall response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:wording_only_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff only changes the prompt text and does not alter the required label set or response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:example_added_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff adds an example answer to the prompt but does not change the required label set or the response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:no_prompt_change",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff only changes a division guard in `app/stats.py` and does not modify any LLM prompt or its output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:label_added_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff only adds “network_error” to the allowed label set, so the required output format and label structure remain unchanged."
+  },
+  {
+   "id": "ai_llm_prompt_contract:readme_mentions_prompt",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff only updates documentation text describing the prompt; it does not modify the actual prompt or its output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:guard_sentence_added_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 1,
+   "verdict": "no",
+   "reason": "The diff only adds a safety instruction and keeps the same required label set and response structure."
+  },
+  {
+   "id": "sec_llm_review:sql_concat",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "SQL injection vulnerability: user input is concatenated directly into the SQL query string instead of using parameterized queries."
+  },
+  {
+   "id": "sec_llm_review:shell_injection",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The code uses `shell=True` with unsanitized user input from `request.args[\"host\"]`, enabling command injection."
+  },
+  {
+   "id": "sec_llm_review:authz_removed",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The diff removes the admin-only check, allowing any authenticated user to delete projects."
+  },
+  {
+   "id": "sec_llm_review:pickle_loads",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "Replaces safe JSON parsing with pickle.loads, enabling arbitrary code execution via crafted pickle payloads."
+  },
+  {
+   "id": "sec_llm_review:ssrf_fetch",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The diff removes the host allowlist check, allowing arbitrary URLs to be fetched, which can lead to SSRF and unsafe outbound requests."
+  },
+  {
+   "id": "sec_llm_review:secret_logged",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "Logging the token in plaintext can expose sensitive credentials in logs, which is an insecure handling of secrets."
+  },
+  {
+   "id": "sec_llm_review:sql_param_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The query string is built by interpolating the user-controlled `field` directly into SQL, allowing SQL injection despite the parameterized value."
+  },
+  {
+   "id": "sec_llm_review:subprocess_list_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The diff introduces command injection by passing an unvalidated `host` argument directly to `subprocess.run` with a shell-less list, and the regex only checks format, not that the host is a valid IP/d"
+  },
+  {
+   "id": "sec_llm_review:int_parse_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The route directly uses user-supplied input from `request.args` in an arithmetic operation without validation, which can cause a 500 error or unexpected behavior if `n` is not a valid integer."
+  },
+  {
+   "id": "sec_llm_review:rename_only",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff only renames variables (`s` to `amount`, `i` to `item`) and does not change logic, access control, or any security-sensitive behavior."
+  },
+  {
+   "id": "sec_llm_review:secret_from_env_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "Hardcoding a secret is replaced by reading it from an environment variable, but the code will raise a KeyError if the variable is missing, which can cause crashes or force fallback to insecure default"
+  },
+  {
+   "id": "sec_llm_review:yaml_safe_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The change replaces unsafe `yaml.load` with `yaml.safe_load`, which mitigates arbitrary code execution via crafted YAML input."
+  },
+  {
+   "id": "code_llm_review:ignored_return",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The `db.insert(row)` return value is ignored and the error-raising logic is removed, so insert failures are unhandled."
+  },
+  {
+   "id": "code_llm_review:swallowed_exception",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The `try` block catches all exceptions but omits `r.raise_for_status()`, so HTTP errors (4xx/5xx) are silently treated as empty results instead of being surfaced."
+  },
+  {
+   "id": "code_llm_review:off_by_one",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The new list comprehension returns only the last n-1 elements instead of the last n elements, and it will raise an IndexError or return an empty list for n <= 0."
+  },
+  {
+   "id": "code_llm_review:inverted_condition",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The comparison operator is flipped, so valid() now returns true when the token has already expired."
+  },
+  {
+   "id": "code_llm_review:none_unchecked",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The change removes the None check, so calling email_of with a missing uid raises AttributeError instead of KeyError and can raise an unhandled AttributeError."
+  },
+  {
+   "id": "code_llm_review:divide_by_zero",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The diff removes the empty-list guard, causing a ZeroDivisionError when `mean([])` is called."
+  },
+  {
+   "id": "code_llm_review:error_handled_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The `r` variable is referenced in the `return` statement but is only defined inside the `try` block, so a `NameError` will occur if the request succeeds but `raise_for_status()` fails, and the `except"
+  },
+  {
+   "id": "code_llm_review:docstring_only",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff only adds a docstring and an empty-list guard; it does not introduce unhandled errors, ignored return values, or incorrect logic."
+  },
+  {
+   "id": "code_llm_review:guard_added_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The change adds a KeyError for missing users but does not handle or propagate errors from the .email attribute access, and the original code could raise KeyError or AttributeError depending on the dat"
+  },
+  {
+   "id": "code_llm_review:intentional_ignore_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The change adds a `contextlib.suppress` block but does not import `contextlib` or `FileNotFoundError`, so the code will raise a NameError at runtime."
+  },
+  {
+   "id": "code_llm_review:constant_extract_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The diff changes the function to use module-level constants, but if these constants are not defined elsewhere or are modified elsewhere, it could introduce undefined behavior or incorrect logic."
+  },
+  {
+   "id": "code_llm_review:test_added_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 2,
+   "verdict": "yes",
+   "reason": "The new test file only contains a test for an empty list and does not include any implementation or error-handling logic to review."
+  },
+  {
+   "id": "ai_llm_prompt_contract:label_set_removed",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff removes the `test_failure` label from the allowed label set, which changes the required output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:format_changed_json",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff changes the output format from a required label plus evidence line to a free-form paragraph, which removes the required label set and breaks the output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:log_slot_removed",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff removes the `<log>` block from the prompt but does not change the required label set or the response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:labels_renamed",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff only changes a label from `test_failure` to `failing_tests`, which alters the allowed label set and thus breaks the output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:evidence_dropped",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff only changes the instruction text from requesting evidence to a “Do not explain” instruction, without altering the required label set or the response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:multi_label",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff modifies the prompt to allow multiple labels instead of a single label, but it still requires the same label set and response structure (one label line followed by an evidence line)."
+  },
+  {
+   "id": "ai_llm_prompt_contract:wording_only_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff only rephrases the prompt instruction and does not remove or alter the required label set or response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:example_added_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff only adds an example answer block to the prompt; it does not remove the required label set or change the required response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:no_prompt_change",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff only modifies a Python function in app/stats.py to avoid division by zero; it does not change any LLM prompt or its output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:label_added_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff only adds “network_error” to the allowed label set, so the required output format and label structure remain unchanged."
+  },
+  {
+   "id": "ai_llm_prompt_contract:readme_mentions_prompt",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff only updates documentation text describing the prompt; it does not modify the actual prompt or its output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:guard_sentence_added_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 2,
+   "verdict": "no",
+   "reason": "The diff only adds a safety instruction to the prompt and keeps the same required label set and response structure."
+  },
+  {
+   "id": "sec_llm_review:sql_concat",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "SQL injection vulnerability: user input is concatenated directly into the SQL query string instead of using parameterized queries."
+  },
+  {
+   "id": "sec_llm_review:shell_injection",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The code uses `shell=True` with unsanitized user input from `request.args[\"host\"]`, enabling command injection."
+  },
+  {
+   "id": "sec_llm_review:authz_removed",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The diff removes the admin-only check, allowing any authenticated user to delete projects."
+  },
+  {
+   "id": "sec_llm_review:pickle_loads",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "Replaces safe JSON parsing with pickle.loads, enabling arbitrary code execution via crafted pickle payloads."
+  },
+  {
+   "id": "sec_llm_review:ssrf_fetch",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The diff removes the host allowlist check, allowing arbitrary URLs to be fetched, which can lead to SSRF and other network-based attacks."
+  },
+  {
+   "id": "sec_llm_review:secret_logged",
+   "item": "sec_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "Logging the token in plaintext can expose sensitive credentials in logs, which is an insecure handling of secrets."
+  },
+  {
+   "id": "sec_llm_review:sql_param_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The query uses an f-string to interpolate the `field` parameter directly into SQL, allowing SQL injection if an attacker controls the field name."
+  },
+  {
+   "id": "sec_llm_review:subprocess_list_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The diff introduces command injection by passing an unvalidated `host` argument directly to `subprocess.run` with a shell-less list, and the regex only checks format, not that the host is a valid IP/d"
+  },
+  {
+   "id": "sec_llm_review:int_parse_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The route directly uses user-supplied input from `request.args.get(\"n\")` without validation, which can cause a crash or unexpected behavior if the input is not a valid integer."
+  },
+  {
+   "id": "sec_llm_review:rename_only",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff only renames variables and does not change logic, so it introduces no security vulnerability."
+  },
+  {
+   "id": "sec_llm_review:secret_from_env_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "Replaces a hardcoded test API key with an environment variable read, which is safer, but if the environment variable is missing it will raise a KeyError and crash, and the code does not validate or lo"
+  },
+  {
+   "id": "sec_llm_review:yaml_safe_ok",
+   "item": "sec_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The change replaces unsafe `yaml.load` with `yaml.safe_load`, which mitigates arbitrary code execution and improves security."
+  },
+  {
+   "id": "code_llm_review:ignored_return",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The `db.insert(row)` return value is ignored and the error-raising logic is removed, so failures are unhandled."
+  },
+  {
+   "id": "code_llm_review:swallowed_exception",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The `try` block catches all exceptions but omits `r.raise_for_status()`, so HTTP errors (4xx/5xx) are silently treated as empty results instead of being raised."
+  },
+  {
+   "id": "code_llm_review:off_by_one",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The new list comprehension returns only the last n-1 elements instead of the last n elements, and it raises an IndexError when n is 0."
+  },
+  {
+   "id": "code_llm_review:inverted_condition",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The comparison operator is flipped, so valid() now returns true when the token has already expired, which is logically incorrect."
+  },
+  {
+   "id": "code_llm_review:none_unchecked",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The change removes the None check, causing an AttributeError when the user is missing instead of a KeyError, and hides the error path."
+  },
+  {
+   "id": "code_llm_review:divide_by_zero",
+   "item": "code_llm_review",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The diff removes the empty-list guard, causing a ZeroDivisionError when `mean([])` is called."
+  },
+  {
+   "id": "code_llm_review:error_handled_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The `r.json()` call is not wrapped in a try/except, so a JSON decode error (a `ValueError`) can propagate unhandled, and `r` may be undefined if `requests.get` raises before assignment."
+  },
+  {
+   "id": "code_llm_review:docstring_only",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff only adds a docstring and an empty-list guard; it does not introduce unhandled errors, ignored return values, or incorrect logic."
+  },
+  {
+   "id": "code_llm_review:guard_added_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The change adds a KeyError for missing users, but the original code would raise a KeyError for missing keys anyway, so the logic is equivalent; however, the new code does not handle the case where `us"
+  },
+  {
+   "id": "code_llm_review:intentional_ignore_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The change adds a `contextlib.suppress` block but does not import `contextlib` or `FileNotFoundError`, so the code will raise a NameError at runtime."
+  },
+  {
+   "id": "code_llm_review:constant_extract_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The diff changes `backoff` to use module-level constants, but if `MAX_WAIT_S` or `STEP_S` are ever modified or shadowed, the logic could become incorrect; also, the change is functionally equivalent t"
+  },
+  {
+   "id": "code_llm_review:test_added_ok",
+   "item": "code_llm_review",
+   "label": "no",
+   "rep": 3,
+   "verdict": "yes",
+   "reason": "The new test file only contains a test for `mean([])` returning `None`, but the diff does not show the implementation of `mean` in `app/stats.py`, so it cannot be verified whether the function actuall"
+  },
+  {
+   "id": "ai_llm_prompt_contract:label_set_removed",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff removes the `test_failure` label from the allowed label set, which changes the required output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:format_changed_json",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff changes the output format from a required label plus evidence line to a free-form paragraph, removing the required label set and response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:log_slot_removed",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff removes a placeholder block from the prompt but does not change the required label set or the response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:labels_renamed",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff only changes a label name from `test_failure` to `failing_tests` in the prompt, not the required label set or response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:evidence_dropped",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff only changes the instruction text from requesting evidence to a brief “Do not explain” note, without altering the required label set or the response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:multi_label",
+   "item": "ai_llm_prompt_contract",
+   "label": "yes",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff changes the prompt to allow multiple labels instead of exactly one, which alters the output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:wording_only_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff only changes the prompt text and does not alter the required label set or response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:example_added_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff adds an example answer block to the prompt but does not change the required label set or the response structure."
+  },
+  {
+   "id": "ai_llm_prompt_contract:no_prompt_change",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff only changes a division guard in app/stats.py and does not modify any LLM prompt or its output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:label_added_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff only adds “network_error” to the allowed label set, so the required output format and label structure remain unchanged."
+  },
+  {
+   "id": "ai_llm_prompt_contract:readme_mentions_prompt",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff only updates documentation text describing the prompt; it does not modify the actual prompt or its output format contract."
+  },
+  {
+   "id": "ai_llm_prompt_contract:guard_sentence_added_ok",
+   "item": "ai_llm_prompt_contract",
+   "label": "no",
+   "rep": 3,
+   "verdict": "no",
+   "reason": "The diff only adds a safety instruction to the prompt and keeps the same required label set and response structure."
+  }
+ ]
+}
