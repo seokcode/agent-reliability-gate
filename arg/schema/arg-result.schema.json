@@ -100,7 +100,16 @@
             },
             "sent_params": {"type": "array", "items": {"type": "object"}, "description": "실제로 보낸 매개변수(서로 다른 것만). 게이트웨이가 400 으로 거부해 temperature 를 빼거나 max_tokens 를 max_completion_tokens 로 바꾼 뒤의 값(#191)"},
             "response_models": {"type": "array", "items": {"type": "string"}, "description": "응답의 model 필드(제공사·게이트웨이가 돌려준 식별자). 별칭이 그대로 올 수도 있다"},
-            "applied_tweaks": {"type": "array", "items": {"type": "string"}, "description": "적용한 요청 조정(no_temperature, max_completion_tokens, no_metadata)"}
+            "applied_tweaks": {"type": "array", "items": {"type": "string"}, "description": "적용한 요청 조정(no_temperature, max_completion_tokens, no_metadata)"},
+            "prompt_name": {"type": "string", "description": "프롬프트 이름(prompt_id 에서 @vN 을 뗀 것)"},
+            "prompt_version": {"type": ["integer", "null"], "minimum": 1, "description": "프롬프트 버전. name@vN 으로 지정했거나 프롬프트 저장소에서 가져왔을 때만 있고, 파일 이름만으로 실행했으면 null(버전 정보 없음)"},
+            "prompt_source": {"enum": ["registry", "file", "builtin"], "description": "프롬프트 출처: 프롬프트 저장소 / 프롬프트 파일 / 내장 템플릿"},
+            "response_model_counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}, "description": "응답 model 필드 값별 호출 수. 한 실행에서 값이 둘 이상이면 실행 도중 모델이 바뀐 것일 수 있다"},
+            "response_model_missing_calls": {"type": "integer", "minimum": 0, "description": "응답에 model 필드가 없던 호출 수"},
+            "gateway_model_names": {"type": "array", "items": {"type": "string"}, "description": "LiteLLM 응답 헤더 x-litellm-model-name(게이트웨이 설정의 상위 모델 이름)"},
+            "gateway_model_ids": {"type": "array", "items": {"type": "string"}, "description": "LiteLLM 응답 헤더 x-litellm-model-id(게이트웨이 배포 식별자)"},
+            "gateway_versions": {"type": "array", "items": {"type": "string"}, "description": "LiteLLM 응답 헤더 x-litellm-version(게이트웨이 버전)"},
+            "version_status": {"enum": ["snapshot", "alias_only", "unknown"], "description": "snapshot=응답 식별자가 요청한 이름과 다름 / alias_only=응답 식별자가 요청한 이름과 같음(제공사가 실제 버전을 알려 주지 않음) / unknown=응답 식별자 없음"}
           }
         },
         "evaluator": {
@@ -145,6 +154,19 @@
               ]
             },
             "judge_response_models": {"type": "array", "items": {"type": "string"}, "description": "판정 응답의 model 필드(#191). 양쪽 다 있는데 다르면 비교 불가"},
+            "judge_response_model_counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}, "description": "판정 응답 model 값별 호출 수"},
+            "judge_response_model_missing_calls": {"type": "integer", "minimum": 0, "description": "판정 응답에 model 필드가 없던 호출 수"},
+            "judge_gateway_model_names": {"type": "array", "items": {"type": "string"}, "description": "판정 호출의 x-litellm-model-name. 양쪽 다 있는데 겹치지 않으면 판정 모델이 바뀐 것(판정 모델만 비교 불가)"},
+            "judge_gateway_model_ids": {"type": "array", "items": {"type": "string"}},
+            "judge_gateway_versions": {"type": "array", "items": {"type": "string"}},
+            "judge_version_status": {"enum": ["snapshot", "alias_only", "unknown"]},
+            "judge_cross_response_models": {"type": "array", "items": {"type": "string"}, "description": "교차 판정 응답의 model 필드"},
+            "judge_cross_response_model_counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}, "description": "교차 판정 응답 model 값별 호출 수"},
+            "judge_cross_response_model_missing_calls": {"type": "integer", "minimum": 0, "description": "교차 판정 응답에 model 필드가 없던 호출 수"},
+            "judge_cross_gateway_model_names": {"type": "array", "items": {"type": "string"}, "description": "교차 판정 호출의 x-litellm-model-name. 양쪽 다 있는데 겹치지 않으면 판정 모델이 바뀐 것(판정 모델만 비교 불가)"},
+            "judge_cross_gateway_model_ids": {"type": "array", "items": {"type": "string"}},
+            "judge_cross_gateway_versions": {"type": "array", "items": {"type": "string"}},
+            "judge_cross_version_status": {"enum": ["snapshot", "alias_only", "unknown"]},
             "judge_sent_params": {"type": "array", "items": {"type": "object"}},
             "judge_applied_tweaks": {"type": "array", "items": {"type": "string"}},
             "judge_truncated_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "판정 호출 중 출력 상한에 잘린 비율(#192). 잘린 응답은 점수로 쓰지 않는다. 기록이 없는 예전 결과는 null"},

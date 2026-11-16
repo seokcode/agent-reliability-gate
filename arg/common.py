@@ -143,6 +143,11 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
                 j = json.load(r)
                 cost = r.headers.get("x-litellm-response-cost")
                 call_id = r.headers.get("x-litellm-call-id")
+                # 게이트웨이가 알려 주는 실제 연결 정보(비밀값 아님). 제공사가 응답 model 필드에 별칭만 돌려줘도(2026-11-16 Upstage 실확인)
+                # 게이트웨이 설정의 상위 모델 이름이 바뀌면 여기서 드러난다. api_base 는 내부 주소일 수 있어 기록하지 않는다
+                gw_name = r.headers.get("x-litellm-model-name")
+                gw_id = r.headers.get("x-litellm-model-id")
+                gw_ver = r.headers.get("x-litellm-version")
             break
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503) and attempt < 19:
@@ -167,7 +172,8 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
             "latency_ms": (time.time() - t0) * 1000.0, "litellm_call_id": call_id,
             # 실제로 보낸 매개변수(400 학습으로 temperature 를 빼거나 max_tokens 이름을 바꾼 뒤의 값)와 응답한 모델 식별자(#191)
             "sent_params": _recordable_params(sent),
-            "applied_tweaks": tweaks_used, "response_model": j.get("model")}
+            "applied_tweaks": tweaks_used, "response_model": j.get("model"),
+            "gateway_model_name": gw_name or None, "gateway_model_id": gw_id or None, "gateway_version": gw_ver or None}
 
 
 _price_cache = {}

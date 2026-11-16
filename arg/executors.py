@@ -35,6 +35,8 @@ def _job_env(req: RunRequest, api_url: str, api_token: str | None, extra: dict[s
         "ARG_DATASET_DIGEST": req.dataset_digest,
         "PYTHONUTF8": "1", "DEEPEVAL_TELEMETRY_OPT_OUT": "YES",
     }
+    if req.prompt_source:
+        env["ARG_PROMPT_SOURCE"] = req.prompt_source
     if api_token:
         env["ARG_API_TOKEN"] = api_token
     env.update(extra)

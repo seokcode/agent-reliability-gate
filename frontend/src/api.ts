@@ -1,7 +1,7 @@
 // ARG API 클라이언트. 브라우저는 이 API 만 호출한다(upstream 게이트웨이·트레이스 백엔드·DB 주소와 키는 서버 쪽에만 있다).
 // 토큰은 개발 편의로 sessionStorage 에만 둔다(탭을 닫으면 사라짐). 운영은 OIDC 로 대체할 자리이며 아직 미구현이다.
 // 서비스 워커는 /v1/* 를 캐시하지 않는다(vite.config.ts) — 승인·결정 같은 값이 오래된 채로 보이면 안 되기 때문이다.
-import type { Comparison } from './types'
+import type { Comparison, Versions } from './types'
 
 export type Decision = 'pass' | 'warn' | 'fail' | 'not_ready'
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
@@ -12,6 +12,8 @@ export interface PolicyRow { id: string; name: string; version: string; threshol
 export interface RunRow {
   id: string; ref: string; model: string; prompt_id: string; status: RunStatus; error: string | null; started_at: string | null; finished_at: string | null
   executor?: string; external?: boolean; requested_by?: string; repeats?: number; judge?: string | null; dataset_id?: string | null
+  prompt?: { ref: string; name: string; version: number | null; linked: boolean }
+  versions?: Versions | null
 }
 export interface RunCreate { dataset_id: string; ref: 'base' | 'head' | 'adhoc'; model: string; prompt_id: string; repeats: number; judge?: string | null; policy_id?: string | null; execute: boolean }
 export interface RunCreated extends RunRow { warnings: string[] }

@@ -8,6 +8,7 @@
 import json, pathlib
 
 from .mdutil import md_cell
+from . import versions as _ver
 
 QUALITY = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance"}
 TRUNC_WARN = 0.05   # 응답이 상한에 잘린 비율이 이 이상이면 경고
@@ -26,6 +27,13 @@ def prompt_notes(b, h) -> list[str]:
     """프롬프트 이름과 내용 해시(#159)를 견줘 알린다. 비교를 막지는 않는다 — 같은 이름의 파일을 PR 에서 고쳐 쓰는 것이 정상 사용이다."""
     bp, hp = b["run"]["agent"], h["run"]["agent"]
     bn, hn, bd, hd = bp.get("prompt_id"), hp.get("prompt_id"), bp.get("prompt_digest"), hp.get("prompt_digest")
+    bv, hv = bp.get("prompt_version"), hp.get("prompt_version")
+    if bv is not None and bv == hv and bn == hn and bd and hd and bd != hd:
+        # 버전은 불변 본문에 붙는다. 같은 이름·같은 버전인데 내용이 다르면 버전 기록이 틀렸거나 파일을 고쳐 쓴 것이다
+        return [f"프롬프트 `{bn}` 는 이름과 버전(v{bv})이 같은데 내용 지문이 다르다({bd} → {hd}) — 버전이 불변 본문을 가리키지 않는다. 어느 쪽 기록이 맞는지 확인"]
+    if (bv is None) != (hv is None) and (bp.get("prompt_source") or hp.get("prompt_source")):
+        side = "base" if bv is None else "head"
+        return [f"프롬프트 버전이 {side} 쪽에만 없다(파일 이름으로 실행) — 버전으로 두 실행의 프롬프트를 대조할 수 없고 내용 지문만 비교된다"]
     if bd and hd:
         if bn == hn and bd != hd:
             return [f"프롬프트 `{bn}` 는 이름이 같지만 내용이 바뀌었다(해시 {bd} → {hd}) — 이 비교는 같은 이름의 서로 다른 내용을 견준 것이다"]
@@ -51,6 +59,10 @@ def comparability(b, h):
         # 별칭(judge_model)이 같아도 제공사가 그 뒤의 스냅샷을 바꿨을 수 있다(#191). 겹치는 식별자가 하나도 없을 때만 비교 불가로 본다
         # (한쪽 실행에서만 대체 모델이 섞인 경우는 권고로). 에이전트 모델 식별자 변화는 비교 대상이므로 막지 않는다
         reasons.append(f"판정 모델 식별자가 다름({', '.join(sorted(bj))} vs {', '.join(sorted(hj))}) — 별칭 뒤 판정 모델이 바뀌었다")
+    bg, hg = b["run"]["evaluator"].get("judge_gateway_model_names"), h["run"]["evaluator"].get("judge_gateway_model_names")
+    if bg and hg and not set(bg) & set(hg):
+        # 응답 model 필드가 별칭만 돌려주는 제공사(Upstage 실확인)에서도, 게이트웨이 설정의 상위 모델 이름이 바뀌면 여기서 드러난다
+        reasons.append(f"판정 모델의 게이트웨이 상위 모델 이름이 다름({', '.join(sorted(bg))} vs {', '.join(sorted(hg))}) — 별칭 뒤 판정 모델이 바뀌었다")
     from . import prompts as _pr
     bjd = b["run"]["evaluator"].get("judge_prompt_digest") or _pr.default_group_digest()   # 기록이 없는 예전 결과는 권장 판정 프롬프트로 돌린 것
     hjd = h["run"]["evaluator"].get("judge_prompt_digest") or _pr.default_group_digest()
@@ -124,6 +136,89 @@ def agreement(diff):
     both = [d for d in diff if d["base_label"] is not None and d["head_label"] is not None]
     n_agree = sum(1 for d in both if d["base_label"] == d["head_label"])
     return {"n_common": len(both), "n_agree": n_agree, "rate": (n_agree / len(both)) if both else None}
+
+
+def version_notes(b, h) -> list[str]:
+    """모델 버전 기록 비교(arg/versions.py). 에이전트 모델의 실제 식별자 차이는 '변경 내용'이라 비교를 막지 않고 알리기만 한다.
+    판정 모델 식별자 차이로 인한 비교 불가는 comparability() 가 처리한다. 양쪽 다 기록이 없는 예전 결과는 조용히 넘긴다(표에 '기록 없음')."""
+    sb, sh = _ver.summarize(b), _ver.summarize(h)
+    notes = []
+    names = {"agent": "에이전트", "judge": "판정", "cross": "교차 판정"}
+    for key in ("agent", "judge", "cross"):
+        rb, rh = sb[key], sh[key]
+        for side, r in (("base", rb), ("head", rh)):
+            if r and r["mixed"]:
+                notes.append(f"{side} {names[key]} 모델 `{r['requested']}` 에서 한 실행 안에 서로 다른 식별자가 관측됐다"
+                             f"(응답 {r['response_model_counts']}, 게이트웨이 {r['gateway_model_names']}) — 실행 도중 모델이 바뀌었을 수 있다")
+        if not (rb and rh):
+            continue
+        rec_b, rec_h = rb["status"] != "no_record", rh["status"] != "no_record"
+        if rec_b != rec_h:
+            side = "base" if not rec_b else "head"
+            notes.append(f"{names[key]} 모델 버전 기록이 {side} 쪽에는 없다(예전 실행) — 별칭 뒤 {names[key]} 모델이 같은지 확인할 수 없다")
+            continue
+        if not rec_b or key == "judge":
+            continue      # 판정 모델의 응답·게이트웨이 이름 차이는 comparability() 가 비교 불가로 처리한다
+        same_req = rb["requested"] == rh["requested"]
+        resp_diff = rb["response_models"] and rh["response_models"] and not set(rb["response_models"]) & set(rh["response_models"])
+        gw_diff = rb["gateway_model_names"] and rh["gateway_model_names"] and not set(rb["gateway_model_names"]) & set(rh["gateway_model_names"])
+        if same_req and (resp_diff or gw_diff):
+            tail = (" — 에이전트 모델이 바뀐 비교다(변경 내용으로 표시)" if key == "agent"
+                    else " — 교차 판정 결과는 점수가 아니라 사람 검토 분기에만 쓰인다")
+            notes.append(f"{names[key]} 모델 `{rb['requested']}` 는 요청한 이름이 같지만 실제 식별자가 다르다"
+                         f"(응답 {rb['response_models']} → {rh['response_models']}, 게이트웨이 {rb['gateway_model_names']} → {rh['gateway_model_names']})" + tail)
+    for key in ("agent", "judge", "cross"):
+        rb, rh = sb[key], sh[key]
+        if rb and rh and rb["gateway_versions"] and rh["gateway_versions"] and not set(rb["gateway_versions"]) & set(rh["gateway_versions"]):
+            notes.append(f"모델 게이트웨이(LiteLLM) 버전이 다르다({', '.join(rb['gateway_versions'])} → {', '.join(rh['gateway_versions'])}) — 모델 호출 경로가 바뀌었다")
+            break
+    rb, rh = sb["judge"], sh["judge"]
+    if (rb and rh and rb["gateway_model_ids"] and rh["gateway_model_ids"] and not set(rb["gateway_model_ids"]) & set(rh["gateway_model_ids"])
+            and set(rb["gateway_model_names"]) & set(rh["gateway_model_names"])):
+        notes.append("판정 모델의 게이트웨이 배포 식별자가 다르다(상위 모델 이름은 같음) — 게이트웨이 설정이 바뀌었는지 확인")
+    return notes
+
+
+def version_table(b, h) -> list[str]:
+    """PR 코멘트·요약에 넣는 모델·프롬프트 버전 표(마크다운 줄 목록)."""
+    sb, sh = _ver.summarize(b), _ver.summarize(h)
+
+    def cell(r):
+        if r is None:
+            return "해당 없음"
+        st = _ver.STATUS_LABEL.get(r["status"], r["status"])
+        if r["status"] == "no_record":
+            return f"`{r['requested']}` · {st}"
+        bits = [f"`{r['requested']}`"]
+        if r["response_models"]:
+            bits.append("응답 " + ", ".join(f"`{m}`×{r['response_model_counts'].get(m, '?')}" for m in r["response_models"]))
+        if r["gateway_model_names"]:
+            bits.append("게이트웨이 " + ", ".join(f"`{m}`" for m in r["gateway_model_names"]))
+        if r["mixed"]:
+            bits.append("**식별자 혼재**")
+        return " · ".join(bits) + f" ({st})"
+
+    def pcell(p):
+        if not p:
+            return "기록 없음"
+        ver = f"v{p['version']}" if p.get("version") else "버전 정보 없음"
+        src = {"registry": "저장소", "file": "파일", "builtin": "내장 템플릿"}.get(p.get("source") or "", "출처 기록 없음")
+        return f"`{p['name'] or p['id']}` · {ver} · {src}" + (f" · 지문 `{p['digest']}`" if p.get("digest") else "")
+
+    L = ["", "**모델·프롬프트 버전 기록**", "", "| 항목 | Base | Head |", "|---|---|---|"]
+    for key, label in (("agent", "에이전트 모델"), ("judge", "판정 모델"), ("cross", "교차 판정 모델")):
+        if sb[key] is None and sh[key] is None:
+            continue
+        L.append(f"| {label} | {md_cell(cell(sb[key]))} | {md_cell(cell(sh[key]))} |")
+    L.append(f"| 분류 프롬프트 | {md_cell(pcell(sb['prompt']))} | {md_cell(pcell(sh['prompt']))} |")
+
+    def jcell(j):
+        if not j:
+            return "기록 없음(권장 판정 프롬프트로 간주)"
+        return f"지문 `{j['digest']}`" + (" · 권장본" if j.get("recommended") else " · 권장본과 다름" if j.get("recommended") is False else "")
+    if sb["judge_prompt"] or sh["judge_prompt"]:
+        L.append(f"| 판정 프롬프트 | {md_cell(jcell(sb['judge_prompt']))} | {md_cell(jcell(sh['judge_prompt']))} |")
+    return L
 
 
 def build(b, h):
@@ -212,8 +307,10 @@ def build(b, h):
     if not comp["comparable"]:
         adv.append("비교 조건 경고: " + "; ".join(comp["reasons"]))
     adv += prompt_notes(b, h)
+    adv += version_notes(b, h)
     return {"base_run_id": b["run"]["run_id"], "head_run_id": h["run"]["run_id"], "comparability": comp,
-            "delta": rows, "report_mode": "report_only", "advisory": adv, "judge_reliability": rel}
+            "delta": rows, "report_mode": "report_only", "advisory": adv, "judge_reliability": rel,
+            "versions": {"base": _ver.summarize(b), "head": _ver.summarize(h)}}
 
 
 def judge_reliability(b, h) -> dict:
@@ -284,6 +381,7 @@ def markdown(b, h, cmp, diff=None, trace_links=True, max_cases=10, decision=None
     for r in cmp["delta"]:
         chg, note = _verdict(r)
         L.append(f"| {LAB[r['name']]} | {fmt(r['name'], r['base'])} | {fmt(r['name'], r['head'])} | {md_cell(chg)} | {md_cell(note)} |")
+    L += version_table(b, h)
     L += ["", "**권고**"] + [f"- {a}" for a in cmp["advisory"]]
     if diff is not None:
         ag = agreement(diff)
@@ -328,4 +426,4 @@ def _brief(doc):
     r = doc["run"]
     return {"run_id": r["run_id"], "ref": r["ref"], "created_at": r.get("created_at"), "dataset": r["dataset"],
             "agent": r["agent"], "evaluator": r["evaluator"], "repeats": r["repeats"], "tags": r.get("tags"),
-            "metrics": doc["summary"]["metrics"], "usage": doc["summary"]["usage"]}
+            "metrics": doc["summary"]["metrics"], "usage": doc["summary"]["usage"], "versions": _ver.summarize(doc)}

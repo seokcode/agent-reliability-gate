@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api, getToken, setToken, authMe, authLogout, type ComparisonRow, type DatasetRow, type Decision, type DecisionRow, type PolicyRow, type Project, type QueueRow, type QueueItemRow, type RunRow, type ScoreConfigRow, type PanelCatalog, type PanelData } from './api'
 import { CasesTable, MetricsTable } from './App'
+import { modelVersionText, promptVersionText } from './format'
 import LoginScreen from './LoginScreen'
 import ApiKeysScreen from './ApiKeysScreen'
 import UsageScreen from './UsageScreen'
@@ -335,7 +336,7 @@ function Runs({ slug, role, onChange }: { slug: string; role: string; onChange: 
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td><span className={r.ref === 'head' ? 'ref-chip head' : 'ref-chip'}>{r.ref}</span></td>
-                  <td>{r.model} / {r.prompt_id}<div className="muted">{[r.requested_by && `요청: ${r.requested_by}`, (r.finished_at || r.started_at) && new Date((r.finished_at || r.started_at)!).toLocaleString('ko-KR')].filter(Boolean).join(' · ')}</div></td>
+                  <td>{r.model} / {r.prompt_id}<div className="muted">{[r.prompt && (r.prompt.linked ? `프롬프트 v${r.prompt.version}(저장소)` : '프롬프트 버전 정보 없음'), r.versions?.agent ? `모델 ${modelVersionText(r.versions.agent)}` : '모델 버전 기록 없음', r.requested_by && `요청: ${r.requested_by}`, (r.finished_at || r.started_at) && new Date((r.finished_at || r.started_at)!).toLocaleString('ko-KR')].filter(Boolean).join(' · ')}</div></td>
                   <td>{r.external ? 'CI 업로드' : r.executor === 'k8s' ? '클러스터 Job' : r.executor ?? '—'}</td>
                   <td><span className={`pill tone-${r.status === 'succeeded' ? 'good' : r.status === 'running' || r.status === 'queued' ? 'warn' : 'bad'}`}>{r.status}</span>{r.error && <div className="muted">{r.error}</div>}</td>
                   <td>
@@ -358,7 +359,8 @@ function RunSummary({ tag, r }: { tag: 'base' | 'head'; r: Comparison['base'] })
       <span className={tag === 'head' ? 'ref-chip head' : 'ref-chip'}>{tag}</span>
       <dl>
         <dt>모델</dt><dd>{r.agent.model}</dd>
-        <dt>프롬프트</dt><dd>{r.agent.prompt_id}</dd>
+        <dt>프롬프트</dt><dd>{promptVersionText(r.versions?.prompt, r.agent.prompt_id)}</dd>
+        <dt>모델 버전</dt><dd>{modelVersionText(r.versions?.agent)}{r.versions?.judge ? ` · 판정 ${modelVersionText(r.versions.judge)}` : ''}</dd>
         <dt>반복</dt><dd>{r.repeats}회</dd>
         <dt>판정</dt><dd>{r.evaluator.judge_model ?? '—'}</dd>
       </dl>

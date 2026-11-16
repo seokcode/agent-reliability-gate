@@ -22,6 +22,27 @@ export interface MetricSummary {
   source: string
 }
 
+export type VersionStatus = 'snapshot' | 'alias_only' | 'unknown' | 'no_record'
+export interface ModelVersion {
+  requested: string
+  response_models: string[]
+  response_model_counts: Record<string, number>
+  response_model_missing_calls: number | null
+  gateway_model_names: string[]
+  gateway_model_ids: string[]
+  gateway_versions: string[]
+  status: VersionStatus
+  mixed: boolean
+}
+export interface PromptVersion { id: string | null; name: string | null; version: number | null; source: 'registry' | 'file' | 'builtin' | null; digest: string | null }
+export interface Versions {
+  agent: ModelVersion | null
+  judge: ModelVersion | null
+  cross: ModelVersion | null
+  prompt: PromptVersion | null
+  judge_prompt: { digest: string | null; recommended: boolean | null } | null
+}
+
 export interface RunBrief {
   run_id: string
   ref: string
@@ -32,6 +53,7 @@ export interface RunBrief {
   repeats: number
   metrics: MetricSummary[]
   usage: { avg_cost_per_call?: number | null; cost_status?: string; avg_latency_ms?: number | null; total_tokens?: number | null }
+  versions?: Versions
 }
 
 export interface DeltaRow {
