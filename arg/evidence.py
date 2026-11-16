@@ -75,6 +75,15 @@ def informative(output: str):
     return 0.0
 
 
+def flags(output: str, log: str):
+    """사람 검토 우선순위 신호(본문 없이 불리언만 남겨 DB 에 저장할 수 있다, #244). 인용이 없으면 None."""
+    pres, _, _ = presence(output, log)
+    inf = informative(output)
+    if pres is None or inf is None:
+        return None
+    return {"quote_not_in_log": pres < 1.0, "generic_evidence_only": inf == 0.0}
+
+
 def rule_score(output: str, log: str):
     """규칙 점수 = 인용이 로그에 있는 비율 × 원인을 담은 줄이 있는가. 한쪽이라도 측정 불가면 None."""
     pres, _, _ = presence(output, log)

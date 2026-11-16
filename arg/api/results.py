@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-KEEP_CASE = ("case_id", "repeat_index", "status", "prediction", "trace_ref", "human_review")
+KEEP_CASE = ("case_id", "repeat_index", "status", "prediction", "trace_ref", "human_review", "evidence_flags")
 _LABEL = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 
 
