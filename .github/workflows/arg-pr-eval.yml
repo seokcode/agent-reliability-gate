@@ -20,7 +20,7 @@ concurrency:
 jobs:
   eval:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, arg-ci]
     timeout-minutes: 45
     env:
       ARG_GATEWAY_URL: https://api.upstage.ai
