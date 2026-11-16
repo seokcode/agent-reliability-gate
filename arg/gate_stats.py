@@ -18,12 +18,15 @@ class StatsError(ValueError):
     pass
 
 
-def record_from_gate(doc: dict, at: dt.datetime | None, overridden: bool = False) -> dict:
+OUTCOMES = ("correct", "false_positive", "false_negative")
+
+
+def record_from_gate(doc: dict, at: dt.datetime | None, overridden: bool = False, outcome: str | None = None) -> dict:
     """`arg gate --out` JSON or an API decision row. Only enforced reasons explain the decision."""
     if doc.get("decision") not in DECISIONS:
         raise StatsError("decision 이 pass/warn/fail/not_ready 가 아니다")
     reasons = [r for r in doc.get("reasons") or [] if r.get("enforced", True)]
-    return {"kind": "gate", "decision": doc["decision"], "at": at, "overridden": overridden,
+    return {"kind": "gate", "decision": doc["decision"], "at": at, "overridden": overridden, "outcome": outcome,
             "reasons": [(r.get("severity"), r.get("rule")) for r in reasons], "not_run": []}
 
 
@@ -78,7 +81,20 @@ def summarize(records: list[dict], since: dt.datetime | None = None, until: dt.d
         "reasons": {k: dict(v.most_common()) for k, v in reasons.items()},
         "not_run": dict(not_run.most_common()),
         "by_kind": dict(collections.Counter(r["kind"] for r in rows)),
+        **_outcomes(rows),
     }
+
+
+def _outcomes(rows: list[dict]) -> dict:
+    """사람이 붙인 오탐·미탐(#183). 비율의 분모는 '표시된' 결정이다(표시 안 된 결정은 모름이지 정답이 아니다)."""
+    c = collections.Counter(r.get("outcome") for r in rows if r.get("outcome"))
+    blocked = [r for r in rows if r["decision"] in ("fail", "not_ready", "warn") and r.get("outcome")]
+    passed = [r for r in rows if r["decision"] in ("pass", "warn") and r.get("outcome")]
+    fp = sum(1 for r in blocked if r["outcome"] == "false_positive")
+    fn = sum(1 for r in passed if r["outcome"] == "false_negative")
+    return {"outcomes": {o: c.get(o, 0) for o in OUTCOMES}, "marked": sum(c.values()), "unmarked": len(rows) - sum(c.values()),
+            "false_positive_rate": (fp / len(blocked)) if blocked else None,
+            "false_negative_rate": (fn / len(passed)) if passed else None}
 
 
 def markdown(s: dict) -> str:
@@ -91,6 +107,10 @@ def markdown(s: dict) -> str:
     for sev, title in (("not_ready", "not_ready 사유"), ("fail", "fail 사유"), ("warn", "warn 사유")):
         if s["reasons"][sev]:
             L += ["", f"**{title}**", ""] + [f"- `{k}` {v}건" for k, v in s["reasons"][sev].items()]
+    if s.get("marked"):
+        L += ["", f"**사람이 붙인 결과**(표시 {s['marked']}건, 미표시 {s['unmarked']}건): 오탐 {s['outcomes']['false_positive']}건"
+                  f"(막거나 경고한 표시 건 중 {pct(s['false_positive_rate'])}), 미탐 {s['outcomes']['false_negative']}건"
+                  f"(통과 표시 건 중 {pct(s['false_negative_rate'])})"]
     if s["not_run"]:
         L += ["", "**실행하지 못한 점검(not_run, 통과 아님)**", ""] + [f"- `{k}` {v}건" for k, v in s["not_run"].items()]
     return "\n".join(L)

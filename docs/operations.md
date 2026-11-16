@@ -58,6 +58,8 @@ ARG 를 처음 붙이는 팀이 PR 을 한꺼번에 막지 않고 단계적으�
 - API: `GET /v1/projects/{slug}/decisions/stats?since=2026-11-01&until=` (viewer 이상) — 판정별 건수·비율, 차단 비율(fail+not_ready), 예외 승인 수, **강제된** not_ready·fail·warn 사유를 규칙별로 센다(승인 전 참고용 위반은 세지 않는다).
 - CLI: `arg gate-stats out/ --since 2026-11-01` — `arg gate --out`·`arg pr-check --out` JSON 을 읽어 같은 표를 낸다. pr-check 의 `not_run`(실행하지 못한 점검, 통과 아님)도 항목별로 센다. 기간은 파일 수정 시각 기준이다.
 - 읽는 법: `approval.thresholds`·`approval.dataset` 이 많으면 1절 단계가 끝나지 않은 것이다. `metric.cost` warn 이 많으면 단가 미설정(`arg/prices.yaml`)이다.
+- **오탐·미탐 표시(#183)**: 나중에 알게 된 사실로 approver 가 결정에 결과를 붙인다 — `POST /v1/projects/{slug}/decisions/{id}/outcome {"outcome": "false_positive"|"false_negative"|"correct", "note": "근거"}`. 결정 자체는 바뀌지 않고 감사 기록 `decision.outcome` 이 남는다. 오탐은 막거나 경고한 결정에만, 미탐은 통과시킨 결정에만 붙일 수 있다(그 밖은 422).
+- 통계(`decisions/stats`, `arg gate-stats --api <서버> --project <slug>`)에 표시 건수·미표시 건수·오탐률(막거나 경고하고 표시된 결정 중 오탐)·미탐률(통과하고 표시된 결정 중 미탐)이 나온다. 분모는 **표시된** 결정이다 — 표시하지 않은 결정은 '정답'이 아니라 '모름'이다.
 
 ## 4. 재현 기록
 운영(Zadara)에서 이 절차를 따라 한 결과는 각 이슈의 코멘트에 남긴다(#195, #196).

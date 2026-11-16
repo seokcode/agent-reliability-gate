@@ -59,3 +59,19 @@ def test_cli_reads_gate_and_pr_check_files_and_skips_others(tmp_path, capsys):
     assert cli.main(["gate-stats", str(tmp_path), "--format", "json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["n"] == 2 and out["by_kind"] == {"gate": 1, "pr_check": 1} and out["skipped_files"] == 1
+
+
+def test_outcome_rates_use_marked_decisions_only():
+    recs = [gs.record_from_gate(_gate("fail", ("fail", "m")), T, outcome="false_positive"),
+            gs.record_from_gate(_gate("fail", ("fail", "m")), T, outcome="correct"),
+            gs.record_from_gate(_gate("fail", ("fail", "m")), T),                 # unmarked: not counted as correct
+            gs.record_from_gate(_gate("pass"), T, outcome="false_negative")]
+    s = gs.summarize(recs)
+    assert s["marked"] == 3 and s["unmarked"] == 1
+    assert s["false_positive_rate"] == pytest.approx(0.5) and s["false_negative_rate"] == 1.0
+    assert "오탐 1건" in gs.markdown(s)
+
+
+def test_cli_api_mode_requires_project_and_token(monkeypatch):
+    monkeypatch.delenv("ARG_API_TOKEN", raising=False)
+    assert cli.main(["gate-stats", "--api", "https://arg.example"]) == 2

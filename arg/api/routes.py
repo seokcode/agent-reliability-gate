@@ -32,7 +32,7 @@ from .auth import _ensure_aware, _hash, generate_token, has_role
 from .deps import Ctx, get_db, get_principal, project_access
 from .results import slim
 from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, BudgetIn, ComparisonIn, DatasetIn, DatasetItemIn, DecisionIn,
-                      InvitationAcceptIn, InvitationIn, MemberIn, OverrideIn, PolicyIn, ProjectIn, PromptIn, PromptLabelIn,
+                      InvitationAcceptIn, InvitationIn, MemberIn, OutcomeIn, OverrideIn, PolicyIn, ProjectIn, PromptIn, PromptLabelIn,
                       QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn, RunResultIn, ScoreConfigIn)
 
 router = APIRouter(prefix="/v1")
@@ -111,7 +111,8 @@ def run_out(r: EvaluationRun, with_result: bool = False) -> dict:
 def decision_out(d: ReleaseDecision) -> dict:
     return {"id": str(d.id), "comparison_id": str(d.comparison_id), "decision": d.decision.value, "reasons": d.reasons,
             "decided_by": d.decided_by, "overridden_by": d.overridden_by, "override_reason": d.override_reason,
-            "effective_decision": "pass" if d.overridden_by else d.decision.value, "created_at": _iso(d.created_at)}
+            "effective_decision": "pass" if d.overridden_by else d.decision.value, "created_at": _iso(d.created_at),
+            "outcome": d.outcome, "outcome_by": d.outcome_by, "outcome_note": d.outcome_note, "outcome_at": _iso(d.outcome_at)}
 
 
 # ----------------------------------------------------------------------------- 상태 확인
@@ -747,7 +748,8 @@ def decision_stats(since: str | None = None, until: str | None = None, ctx: Ctx 
     recs = []
     for d in ctx.db.scalars(q):
         at = d.created_at if d.created_at is None or d.created_at.tzinfo else d.created_at.replace(tzinfo=dt.timezone.utc)
-        recs.append(gs.record_from_gate({"decision": d.decision.value, "reasons": d.reasons}, at, overridden=bool(d.overridden_by)))
+        recs.append(gs.record_from_gate({"decision": d.decision.value, "reasons": d.reasons}, at, overridden=bool(d.overridden_by),
+                                        outcome=d.outcome))
     return gs.summarize(recs, t_since, t_until)
 
 
@@ -779,6 +781,24 @@ def override_decision(decision_id: str, body: OverrideIn, ctx: Ctx = Depends(pro
         raise HTTPException(409, "이 결정은 override 할 수 없다(승인 부재·비교 불가·형식 오류·필수 지표 누락은 원인을 해결해야 한다)")
     d.overridden_by, d.override_reason = ctx.principal.subject, body.reason
     audit.record(ctx.db, ctx.principal.subject, "decision.override", "decision", d.id, ctx.project.id, {"reason": body.reason, "original": d.decision.value})
+    ctx.db.commit()
+    return decision_out(d)
+
+
+@router.post("/projects/{slug}/decisions/{decision_id}/outcome", tags=["decisions"])
+def mark_outcome(decision_id: str, body: OutcomeIn, ctx: Ctx = Depends(project_access(Role.approver))):
+    """오탐·미탐 표시(#183). 결정 자체는 바꾸지 않는다. 다시 표시하면 마지막 값이 남고 감사 기록에 이전 값이 남는다."""
+    d = ctx.db.get(ReleaseDecision, _uuid(decision_id, "decision_id"))
+    if d is None or ctx.db.get(Comparison, d.comparison_id).project_id != ctx.project.id:
+        raise HTTPException(404, "결정을 찾을 수 없다")
+    if body.outcome == "false_positive" and d.decision.value not in ("fail", "not_ready", "warn"):
+        raise HTTPException(422, "오탐(false_positive)은 막거나 경고한 결정(fail·not_ready·warn)에만 붙인다")
+    if body.outcome == "false_negative" and d.decision.value not in ("pass", "warn"):
+        raise HTTPException(422, "미탐(false_negative)은 통과시킨 결정(pass·warn)에만 붙인다")
+    old = d.outcome
+    d.outcome, d.outcome_by, d.outcome_note, d.outcome_at = body.outcome, ctx.principal.subject, body.note, _now()
+    audit.record(ctx.db, ctx.principal.subject, "decision.outcome", "decision", d.id, ctx.project.id,
+                 {"old": old, "new": body.outcome, "decision": d.decision.value, "note": body.note[:200]})
     ctx.db.commit()
     return decision_out(d)
 
