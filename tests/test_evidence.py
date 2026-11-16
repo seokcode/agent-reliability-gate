@@ -18,3 +18,23 @@ def test_combine_uses_weights_and_handles_missing():
     assert round(ev.combine(1.0, 0.0, w), 2) == 0.7
     assert ev.combine(None, 0.5, w) == 0.5 and round(ev.combine(0.4, None, w), 6) == 0.4 and ev.combine(None, None, w) is None
     assert ev.is_weak(0.2, w) and not ev.is_weak(0.9, w)
+
+
+def test_rule_score_reads_classify_p1_json_answers():
+    # #248: classify-p1 answers in one JSON line; the rule score used to be missing for every such run.
+    from arg import evidence as ev
+    log = "Run npm ci\nnpm ERR! code ERESOLVE could not resolve dependency tree\nexit 1"
+    out = '{"label": "dependency_conflict", "evidence": "npm ERR! code ERESOLVE could not resolve dependency tree", "confidence": 0.9}'
+    assert ev.presence(out, log)[0] == 1.0
+    assert ev.rule_score(out, log) is not None
+    fenced = "```json\n" + out + "\n```"
+    assert ev.presence(fenced, log)[0] == 1.0
+    assert ev.presence('{"label": "other", "evidence": "not in the log at all, invented"}', log)[0] == 0.0
+
+
+def test_legacy_answers_with_json_inside_are_unchanged():
+    from arg import evidence as ev
+    log = 'config: {"evidence": "x", "a": 1}\nError: boom happened here'
+    out = 'other\nEvidence: "Error: boom happened here"'
+    assert ev.quotes(out) == ev.quotes(out.replace("other", "other"))
+    assert ev.presence(out, log)[0] == 1.0

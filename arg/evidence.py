@@ -23,9 +23,27 @@ def _norm(s: str) -> str:
     return s
 
 
+def _json_answer_as_text(output: str) -> str:
+    """Built-in classify-p1 answers with one JSON line {"label", "evidence", ...}. Rewrite it as "label\nEvidence: ..." so the
+    quote rules below apply. Without this every classify-p1 run had evidence_rule = missing (#248). Other text is unchanged."""
+    s = (output or "").strip()
+    m = re.search(r"\{.*\}", s, re.S) if s.startswith(("{", "```")) else None
+    if not m:
+        return output
+    try:
+        j = json.loads(m.group(0))
+    except ValueError:
+        return output
+    ev = j.get("evidence") if isinstance(j, dict) else None
+    if not isinstance(ev, str) or not ev.strip():
+        return output
+    return f"{j.get('label', '')}\nEvidence: {ev}"
+
+
 def quotes(output: str) -> list[str]:
-    """2행 이후(Evidence: 뒤)에서 인용 조각을 뽑는다. 따옴표로 감싼 조각이 있으면 그것들, 없으면 줄 전체."""
-    lines = [l for l in (output or "").strip().splitlines() if l.strip()]
+    """2행 이후(Evidence: 뒤)에서 인용 조각을 뽑는다. 따옴표로 감싼 조각이 있으면 그것들, 없으면 줄 전체.
+    JSON 한 줄 답({"label", "evidence"})은 같은 형식으로 바꿔 읽는다."""
+    lines = [l for l in _json_answer_as_text(output).strip().splitlines() if l.strip()]
     if len(lines) < 2:
         return []
     body = "\n".join(lines[1:])
