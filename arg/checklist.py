@@ -183,8 +183,18 @@ def _large_change(files, st):
     return ([{"file": "(전체)", "line": 0, "excerpt": f"추가 {n}줄 (기준 {lim}줄)"}] if n > lim else []), ""
 
 
+_VERSION_ONLY = re.compile(r"""^\s*(?:__version__|version|VERSION)\s*[:=]\s*["'][^"']+["']\s*,?\s*$""")
+
+
+def _behaviour_change(f) -> bool:
+    """테스트가 필요할 수 있는 변경인가(#284): 추가 줄이 없거나(삭제만) 버전 문자열 대입뿐이면 아니다."""
+    code = [t for _, t in f.added if t.strip() and not t.strip().startswith("#")]
+    return bool(code) and not all(_VERSION_ONLY.match(t) for t in code)
+
+
 def _source_without_tests(files, st):
-    src = [f for f in files if f.status != "deleted" and match(f.path, st["source_globs"]) and not match(f.path, st["test_globs"])]
+    src = [f for f in files if f.status != "deleted" and match(f.path, st["source_globs"]) and not match(f.path, st["test_globs"])
+           and _behaviour_change(f)]
     tests = [f for f in files if match(f.path, st["test_globs"])]
     if src and not tests:
         return [{"file": f.path, "line": 0, "excerpt": "소스 변경, 테스트 변경 없음"} for f in src[:5]], "휴리스틱: 테스트가 따로 필요 없는 변경도 있을 수 있다"
@@ -197,7 +207,8 @@ def agent_files(files, st) -> list[diffparse.FileDiff]:
     for f in files:
         if f.status == "deleted" or match(f.path, st["test_globs"]):          # 시험 파일 속 프롬프트·모델 문자열은 에이전트 변경이 아니다
             continue
-        if match(f.path, st["agent_paths"]) or (not match(f.path, st["doc_globs"]) and any(rx.search(t) for _, t in f.added)):
+        doc_only = match(f.path, st.get("agent_doc_paths") or []) and not match(f.path, ["**/prompts/**"])   # #285
+        if (match(f.path, st["agent_paths"]) and not doc_only) or (not match(f.path, st["doc_globs"]) and any(rx.search(t) for _, t in f.added)):
             out.append(f)
     return out
 
