@@ -449,6 +449,16 @@
           "enum": ["rule"],
           "description": "라벨을 규칙(T1)이 확정했으면 rule. 없으면 모델이 낸 라벨"
         },
+        "evidence_flags": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["quote_not_in_log", "generic_evidence_only"],
+          "properties": {
+            "quote_not_in_log": {"type": "boolean", "description": "인용 조각 중 로그에 없는 것이 있다"},
+            "generic_evidence_only": {"type": "boolean", "description": "인용이 일반적인 종료 줄(exit code N 등)뿐이다"}
+          },
+          "description": "사람 검토 우선순위 신호(#244). 본문 없이 불리언만. 인용이 없으면 생략"
+        },
         "judge_recheck": {
           "type": "object",
           "additionalProperties": false,

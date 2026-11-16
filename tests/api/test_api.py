@@ -92,7 +92,9 @@ def test_results_never_store_response_text(api, project):
     assert stored["cases"], "케이스 요약은 남아야 한다"
     blob = json.dumps(stored, ensure_ascii=False)
     assert all("output" not in c for c in stored["cases"]) and "Evidence:" not in blob
-    assert all(set(c) <= {"case_id", "repeat_index", "status", "prediction", "trace_ref", "human_review", "metrics"} for c in stored["cases"])
+    assert all(set(c) <= {"case_id", "repeat_index", "status", "prediction", "trace_ref", "human_review", "metrics", "evidence_flags"} for c in stored["cases"])
+    # evidence_flags 는 불리언 두 개뿐이다(#244): 본문이 섞일 자리가 없다
+    assert all(c.get("evidence_flags") is None or set(c["evidence_flags"].values()) <= {True, False} for c in stored["cases"])
 
 
 def test_comparison_and_release_decision_flow(api, project):

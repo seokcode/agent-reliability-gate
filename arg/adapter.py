@@ -170,6 +170,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             c["_ev_rule"] = c["_ev_comb"] = None
             continue
         c["_ev_rule"] = evd.rule_score(c.get("text") or "", logs.get(c["case_id"], ""))
+        c["_ev_flags"] = evd.flags(c.get("text") or "", logs.get(c["case_id"], ""))
         c["_ev_comb"] = evd.combine(c["_ev_rule"], (_scores(c).get("evidence") or {}).get("score"), weights)
         c["_ev_src"] = _combined_source(c["_ev_rule"], (_scores(c).get("evidence") or {}).get("score"), weights)
     cases = []
@@ -227,6 +228,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             "error": err, "trace_ref": tref, "prediction": c.get("label"), "output": (c.get("text") or "")[:300],
             **({"category": c["category"]} if c.get("category") else {}),
             **({"label_source": c["label_source"]} if c.get("label_source") else {}),
+            **({"evidence_flags": c["_ev_flags"]} if c.get("_ev_flags") else {}),
             **({"judge_recheck": c["judge_recheck"]} if c.get("judge_recheck") else {}),
             "metrics": metrics,
             "usage": {"tokens": {"prompt": c["prompt_tokens"], "completion": c["completion_tokens"]},
