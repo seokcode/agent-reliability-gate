@@ -147,6 +147,11 @@ def test_workflow_and_dockerfile_rules():
     assert item(run_on(mkdiff(wf, ["on: pull_request_target"])), "sec_workflow_pull_request_target")["status"] == "fail"
     assert item(run_on(mkdiff("src/ci.yml", ["on: pull_request_target"])), "sec_workflow_pull_request_target")["status"] == "pass"
     assert item(run_on(mkdiff(wf, ["permissions: write-all"])), "sec_workflow_write_all")["status"] == "fail"
+    # Comments that merely mention the keyword are not findings (false positive found on PR #272)
+    for line, bad in [("# Fork PRs are skipped (never pull_request_target).", False), ("  pull_request_target:", True),
+                      ("on: push  # not pull_request_target", False), ("  # permissions: write-all", False)]:
+        rule = "sec_workflow_write_all" if "write-all" in line else "sec_workflow_pull_request_target"
+        assert (item(run_on(mkdiff(wf, [line])), rule)["status"] == "fail") is bad, line
     for line, bad in [("FROM python:3.12-slim", False), ("FROM python", True), ("FROM python:latest", True), ("FROM scratch", False),
                       ("FROM python@sha256:abc", False), ("USER root", True), ("USER app", False)]:
         got = item(run_on(mkdiff("Dockerfile", [line])), "sec_dockerfile_risks")["status"] == "fail"

@@ -934,6 +934,33 @@ def cmd_gen_verify(a):
 
 
 # ---------------------------------------------------------------- usage (토큰·비용 집계, 읽기 전용, #130)
+def cmd_ci_gate(a):
+    """PR 의 base·head 실행 결과를 ARG 서버에 올리고 서버에서 비교·결정한다(#193). 토큰은 env ARG_API_TOKEN 으로만."""
+    from . import ci_gate as cg
+    _stdout()
+    token = os.environ.get("ARG_API_TOKEN", "")
+    if not token or not a.api.startswith("https://") and not a.api.startswith("http://127.0.0.1"):
+        print("ARG_API_TOKEN 이 없거나 --api 가 https 가 아니다", file=sys.stderr)
+        return 2
+    try:
+        base, head = (json.loads(pathlib.Path(p).read_text(encoding="utf-8")) for p in (a.base, a.head))
+        res = cg.evaluate(cg.http_client(a.api, token), a.project, a.dataset_id, a.policy_id, base, head)
+    except (OSError, ValueError, KeyError) as e:
+        print(f"입력을 읽지 못했다: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+    except cg.CiGateError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    if a.out:
+        _w(a.out, res)
+    md = cg.markdown(res, a.api, a.project, a.base_sha or "", a.head_sha or "")
+    if a.md:
+        pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.md).write_text(md, encoding="utf-8")
+    print(md)
+    return res["exit_code"]
+
+
 def cmd_gate_stats(a):
     """게이트 운영 지표(#169): arg gate --out / arg pr-check --out JSON 들의 판정 비율과 사유별 건수. 파일만 읽는다."""
     from . import gate_stats as gs, usage as us
@@ -1120,6 +1147,12 @@ def main(argv=None):
     ppa.add_argument("--from-cmp", help="이 비교 JSON 의 head 데이터셋 지문을 승인 대상으로 사용"); ppa.add_argument("--yes", action="store_true")
     ppa.set_defaults(fn=cmd_policy)
 
+    cig = sub.add_parser("ci-gate", help="PR 의 base·head 결과를 ARG 서버에 올려 서버에서 비교·결정(#193). 토큰은 env ARG_API_TOKEN")
+    cig.add_argument("--api", required=True, help="ARG API 주소(https)"); cig.add_argument("--project", required=True)
+    cig.add_argument("--dataset-id", required=True); cig.add_argument("--policy-id", required=True)
+    cig.add_argument("--base", required=True); cig.add_argument("--head", required=True)
+    cig.add_argument("--base-sha"); cig.add_argument("--head-sha"); cig.add_argument("--out"); cig.add_argument("--md")
+    cig.set_defaults(fn=cmd_ci_gate)
     gst = sub.add_parser("gate-stats", help="판정 결과 파일들의 판정 비율·not_ready·fail·not_run 사유별 건수(#169, 읽기 전용)")
     gst.add_argument("paths", nargs="+", help="arg gate --out / arg pr-check --out JSON 파일 또는 폴더")
     gst.add_argument("--since"); gst.add_argument("--until", help="ISO 날짜(파일 수정 시각 기준). until 은 포함하지 않음")

@@ -75,12 +75,13 @@ def post_status(repo: str, sha: str, payload: dict, api: Callable = gh_api) -> N
     api(["-X", "POST", f"repos/{repo}/statuses/{sha}", "--input", "-"], stdin=json.dumps(payload))
 
 
-def upsert_comment(repo: str, pr: int, body: str, api: Callable = gh_api) -> str:
-    """마커가 있는 봇 코멘트가 있으면 PATCH, 없으면 POST. 'updated' 또는 'created' 를 돌려준다."""
-    text = body if body.lstrip().startswith(MARKER) else f"{MARKER}\n{body}"
+def upsert_comment(repo: str, pr: int, body: str, api: Callable = gh_api, marker: str = MARKER) -> str:
+    """마커가 있는 봇 코멘트가 있으면 PATCH, 없으면 POST. 'updated' 또는 'created' 를 돌려준다.
+    워크플로마다 다른 마커를 쓰면 서로의 코멘트를 덮어쓰지 않는다(arg.yml 은 기본, arg-pr-eval.yml 은 arg-pr-eval)."""
+    text = body if body.lstrip().startswith(marker) else f"{marker}\n{body}"
     comments = json.loads(api([f"repos/{repo}/issues/{pr}/comments", "--paginate", "--slurp"]) or "[]")
     flat = [c for page in comments for c in (page if isinstance(page, list) else [page])]
-    mine = [c for c in flat if c.get("body", "").lstrip().startswith(MARKER) and (c.get("user") or {}).get("type") == "Bot"]
+    mine = [c for c in flat if c.get("body", "").lstrip().startswith(marker) and (c.get("user") or {}).get("type") == "Bot"]
     payload = json.dumps({"body": text})
     if mine:
         api(["-X", "PATCH", f"repos/{repo}/issues/comments/{mine[-1]['id']}", "--input", "-"], stdin=payload)
@@ -101,6 +102,7 @@ def run(argv: list[str], api: Callable = gh_api) -> int:
     ap.add_argument("--not-ready-state", choices=["failure", "pending", "error"], default="failure")
     ap.add_argument("--fork", action="store_true", help="fork PR: 토큰이 읽기 전용이라 게시를 건너뛴다")
     ap.add_argument("--strict", action="store_true", help="권한 오류도 실패로 처리한다(기본은 경고만)")
+    ap.add_argument("--marker", default=MARKER, help="upsert 코멘트를 찾는 마커(HTML 주석). 워크플로마다 다르게")
     a = ap.parse_args(argv)
 
     decision, desc = load_gate(a.gate)
@@ -113,7 +115,7 @@ def run(argv: list[str], api: Callable = gh_api) -> int:
         post_status(a.repo, a.sha, payload, api)
         print(f"status 게시: {a.context} = {payload['state']} ({desc})")
         if a.pr and a.comment_file and a.comment_file.exists():
-            print("코멘트 " + upsert_comment(a.repo, a.pr, a.comment_file.read_text(encoding="utf-8"), api))
+            print("코멘트 " + upsert_comment(a.repo, a.pr, a.comment_file.read_text(encoding="utf-8"), api, a.marker))
     except GhError as e:
         print(f"경고: GitHub 게시 실패({e.status or '-'}): {e}", file=sys.stderr)
         if a.strict:
