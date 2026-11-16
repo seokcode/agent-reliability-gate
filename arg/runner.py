@@ -127,10 +127,13 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
             with self._lock:
                 u = self.usage
                 u["calls"] += 1; u["prompt_tokens"] += r["prompt_tokens"]; u["completion_tokens"] += r["completion_tokens"]
-                if r["cost_header"] is None or not ac.price_registered(self.model):
-                    u["cost_known"] = False
-                else:
+                if r["cost_header"] is not None and ac.price_registered(self.model):
                     u["cost"] += r["cost_header"]
+                elif r.get("cost_estimate") is not None:      # 헤더 없음: 설정 단가로 추정(#45). 측정과 구분해 표시한다
+                    u["cost"] += r["cost_estimate"]
+                    u["cost_estimated"] = True
+                else:
+                    u["cost_known"] = False
                 # 판정 모델 식별자·실제 전송 매개변수(#191). 별칭 뒤 스냅샷이 바뀌면 비교 불가로 잡는다
                 if r.get("response_model") and r["response_model"] not in u.setdefault("response_models", []):
                     u["response_models"].append(r["response_model"])
@@ -157,7 +160,8 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     jset = judge_set or _prompts.resolve_judge()
     criteria = jset.evidence.text
     priced = ac.price_registered(model)
-    if guard is not None and guard.max_cost is not None and not priced:
+    configured = model in ac.configured_prices()     # 게이트웨이가 비용을 주지 않으면 설정 단가로 추정한다(#45)
+    if guard is not None and guard.max_cost is not None and not (priced or configured):
         from .budget import BudgetExceeded
         raise BudgetExceeded(f"모델 {model!r} 의 가격이 등록돼 있지 않아 비용 상한을 쓸 수 없다(비용을 0원으로 보지 않는다)")
 
@@ -180,7 +184,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                         metadata={"trace_name": f"arg-{ref}", "generation_name": gen,
                                   "tags": ["arg", ref, run_id], "session_id": run_id})
         if guard is not None:
-            guard.add(r["prompt_tokens"], r["completion_tokens"], r["cost_header"])
+            guard.add(r["prompt_tokens"], r["completion_tokens"], r["cost_header"] if r["cost_header"] is not None else r.get("cost_estimate"))
         label, evid, label_mode = ac.parse_label_ex(r["text"], labels)
         r.update({"input_truncated": cut, "input_chars": n_chars, "case_id": case["id"], "rep": rep, "label": label, "label_mode": label_mode, "evidence_text": evid, "gen_name": gen,
                   "case_latency_ms": (time.time() - t0) * 1000.0})
@@ -298,7 +302,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                        **({"prompt_info": _prompts.info(prompt_res)} if prompt_res is not None else {}),
                        "judge_prompt_info": jset.info(),
                        "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,
-                       "agent_price_registered": priced, "max_input_chars": max_input_chars, "runner": "deepeval", "run_id": run_id, "ref": ref,
+                       "agent_price_registered": priced, "agent_price_configured": configured, "max_input_chars": max_input_chars, "runner": "deepeval", "run_id": run_id, "ref": ref,
                        **({"tags": tags} if tags else {}),
                        **({"t1_rules": list(t1_on), "t1_rule_calls": sum(1 for c in calls if c.get("label_source") == "rule")} if t1_on else {}),
                        **({"cross_judge_model": cross_judge, "cross_labels": list(cross_labels_t), "cross_status": cross_status,

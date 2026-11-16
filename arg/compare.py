@@ -316,6 +316,9 @@ def build(b, h):
                        "`arg run --max-input-chars` 를 조정하거나 해당 케이스를 확인할 것")
     if cost["head"] is None or cost["base"] is None:
         adv.append("비용 미측정: 가격 미등록 모델이 있음 → 모델 게이트웨이에 토큰당 가격 등록 필요")
+    est = [s for s, d in (("base", b), ("head", h)) if (d["summary"].get("usage") or {}).get("cost_status") in ("estimated", "mixed")]
+    if est:
+        adv.append(f"비용은 측정값이 아니라 설정 단가(arg/prices.yaml) × 토큰 추정이다({', '.join(est)}, #45) — 게이트웨이 청구액과 다를 수 있다")
     if lat["within_noise"] is True:
         adv.append("지연 변화는 흔들림 범위 안(신호 약함)")
     if not comp["comparable"]:

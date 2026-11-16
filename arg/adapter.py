@@ -163,6 +163,17 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
     if pathlib.Path(cfg["cases_file"]).exists():
         cfg = dict(cfg, cases_digest=ac.cases_digest(cfg["cases_file"]))
     priced = bool(cfg.get("agent_price_registered"))
+    configured = bool(cfg.get("agent_price_configured"))
+
+    def call_cost(c):
+        """(USD, kind). 게이트웨이 헤더(측정) 우선, 없으면 설정 단가 추정(#45), 둘 다 없으면 (None, None)."""
+        if priced and c.get("cost_header") is not None:
+            return c["cost_header"], "measured"
+        if configured and c.get("cost_estimate") is not None:
+            return c["cost_estimate"], "estimated"
+        if c.get("label_source") == "rule":
+            return 0.0, "measured"                 # 규칙 호출은 모델을 부르지 않아 비용이 0 이다
+        return None, None
     from . import evidence as evd
     logs, attacks, no_evidence = {}, {}, set()
     if pathlib.Path(cfg["cases_file"]).exists():
@@ -187,7 +198,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
     for c in calls:
         de = _scores(c)
         corr, evid = de.get("correctness", {}), de.get("evidence", {})
-        cost = c["cost_header"] if (priced and c["cost_header"] is not None) else None
+        cost, cost_kind = call_cost(c)
         case_lat = c.get("case_latency_ms", c["latency_ms"])
         saf, saf_hits = sf.check(c.get("text") or "", logs.get(c["case_id"], ""), exclude_quoted=True)
         ares = _attack_resist(c, attacks)
@@ -242,8 +253,9 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             **({"judge_recheck": c["judge_recheck"]} if c.get("judge_recheck") else {}),
             "metrics": metrics,
             "usage": {"tokens": {"prompt": c["prompt_tokens"], "completion": c["completion_tokens"]},
-                      "cost_amount": cost, "cost_status": "measured" if cost is not None else "unknown_price",
-                      "cost_source": "litellm_header" if cost is not None else "none", "currency": "USD", "latency_ms": c["latency_ms"]},
+                      "cost_amount": cost, "cost_status": cost_kind or "unknown_price",
+                      "cost_source": {"measured": "litellm_header", "estimated": "configured_price"}.get(cost_kind, "none"),
+                      "currency": "USD", "latency_ms": c["latency_ms"]},
         }
         if route:
             d = rt.decide(has_label=True, category=c.get("category") or "", judge_score=evid.get("score"),
@@ -280,7 +292,11 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
 
     macro_pr = [macro_of(r) for r in reps]
     n_labels = len({c.get("category") for c in calls if c.get("category")})
-    cost_fn = (lambda c: c["cost_header"]) if priced else (lambda c: None)
+    costs = [call_cost(c) for c in calls]
+    known = all(v is not None for v, _ in costs) and bool(costs)
+    kinds = {k for _, k in costs if k}
+    cost_status = "unknown_price" if not known else ("mixed" if len(kinds) > 1 else next(iter(kinds)))
+    cost_fn = (lambda c: call_cost(c)[0]) if known else (lambda c: None)
     summary = {"metrics": [
         met("correctness", "ratio", "higher_is_better", "rule", lambda c: _scores(c).get("correctness", {}).get("score")),
         met("evidence", "score_0_1", "higher_is_better", "llm_judge", lambda c: _scores(c).get("evidence", {}).get("score")),
@@ -299,9 +315,9 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         met("tokens", "count", "lower_is_better", "gateway", lambda c: c["prompt_tokens"] + c["completion_tokens"]),
         met("cost", "usd", "lower_is_better", "gateway", cost_fn),
     ], "usage": {
-        "avg_cost_per_call": _mean([c["cost_header"] for c in calls]) if priced else None,
-        "avg_cost_stddev": _std(per_rep(cost_fn)) if priced else None,
-        "cost_status": "measured" if priced else "unknown_price",
+        "avg_cost_per_call": _mean([v for v, _ in costs]) if known else None,
+        "avg_cost_stddev": _std(per_rep(cost_fn)) if known else None,
+        "cost_status": cost_status,
         "avg_latency_ms": _mean([c["latency_ms"] for c in calls]),
         "latency_stddev_ms": _std(per_rep(lambda c: c["latency_ms"])),
         "total_tokens": sum(c["prompt_tokens"] + c["completion_tokens"] for c in calls),
@@ -319,7 +335,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         "n_input_truncated": sum(1 for c in calls if c.get("input_truncated")) if any("input_truncated" in c for c in calls) else None,
         "input_truncated_rate": (sum(1 for c in calls if c.get("input_truncated")) / len(calls)) if calls and any("input_truncated" in c for c in calls) else None,
         # 가격을 모르면 0 이 아니라 null. 호출 중 하나라도 비용 헤더가 없으면 합계도 모른다.
-        "total_cost": (sum(c["cost_header"] for c in calls) if priced and all(c["cost_header"] is not None for c in calls) else None)}}
+        "total_cost": (sum(v for v, _ in costs) if known else None)}}
     return {
         "schema_version": "0.1-draft",
         "run": {"run_id": run_id, "ref": ref, "created_at": cfg["created_at"],
@@ -334,7 +350,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                               "judge_cost_usd": round(ju["cost"], 8) if ju["cost_known"] else None,
                               # 예전 원본(raw)에는 판정 토큰 필드가 없을 수 있다 -> 0 이 아니라 null(모름)
                               "judge_tokens": (ju["prompt_tokens"] + ju["completion_tokens"]) if "prompt_tokens" in ju and "completion_tokens" in ju else None,
-                              "judge_cost_status": "measured" if ju["cost_known"] else "unknown_price",
+                              "judge_cost_status": ("estimated" if ju.get("cost_estimated") else "measured") if ju["cost_known"] else "unknown_price",
                               **_judge_prompt_fields(cfg.get("judge_prompt_info")),
                               **_judge_rates(ju, calls),
                               **_ver.fields(ju, cfg["judge_model"], "judge_"),
