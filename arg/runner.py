@@ -41,6 +41,54 @@ def judge_output(r: dict, schema, usage: dict, lock: threading.Lock):
         raise JudgeOutputError(f"판정 응답 형식이 맞지 않는다(JSON 파싱 실패): {type(e).__name__}") from None
 
 
+def score_evidence(items: list[tuple[str, str, str]], judge: str, criteria: str, threshold: float = 0.5) -> tuple[dict, dict]:
+    """(이름, 입력, 에이전트 출력) 목록을 `judge` 로 근거(evidence) 채점만 한다(#187 rejudge). 에이전트는 부르지 않는다.
+    arg run 의 판정과 같은 GEval 설정(INPUT·ACTUAL_OUTPUT, 출력 상한 900, 잘린 판정은 점수로 쓰지 않음)을 쓴다.
+    반환: ({이름: {score, success, error}}, 사용량)."""
+    from deepeval import evaluate
+    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig, ErrorConfig
+    from deepeval.metrics import GEval
+    from deepeval.models import DeepEvalBaseLLM
+    from deepeval.test_case import LLMTestCase, LLMTestCaseParams
+
+    usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+    lock = threading.Lock()
+
+    class Judge(DeepEvalBaseLLM):
+        def __init__(self):
+            self.model = judge
+
+        def load_model(self):
+            return None
+
+        def generate(self, prompt, schema=None):
+            r = ac.call_llm(judge, prompt, 0.0, 900, metadata={"trace_name": "arg-rejudge", "tags": ["arg", "rejudge"]})
+            with lock:
+                usage["calls"] += 1
+                usage["prompt_tokens"] += r["prompt_tokens"]
+                usage["completion_tokens"] += r["completion_tokens"]
+            return judge_output(r, schema, usage, lock)
+
+        async def a_generate(self, prompt, schema=None):
+            return await asyncio.to_thread(self.generate, prompt, schema)
+
+        def get_model_name(self):
+            return judge
+
+    metric = GEval(name="evidence", criteria=criteria, evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT],
+                   model=Judge(), threshold=threshold, async_mode=True)
+    tcs = [LLMTestCase(name=name, input=inp, actual_output=out) for name, inp, out in items]
+    res = evaluate(test_cases=tcs, metrics=[metric], async_config=AsyncConfig(run_async=True, max_concurrent=6),
+                   display_config=DisplayConfig(show_indicator=False, print_results=False),
+                   cache_config=CacheConfig(write_cache=False, use_cache=False), error_config=ErrorConfig(ignore_errors=True))
+    scores = {}
+    for tr in res.test_results:
+        m = tr.metrics_data[0] if tr.metrics_data else None
+        scores[tr.name] = {"score": m.score if m else None, "success": bool(m.success) if m and m.score is not None else None,
+                           "error": (m.error if m else "no result")}
+    return scores, usage
+
+
 def load_cases(path, limit=0):
     rows = [json.loads(l) for l in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
     return rows[:limit] if limit else rows

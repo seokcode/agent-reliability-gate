@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import pathlib
-import threading
 
 from . import common as ac
 
@@ -47,14 +46,8 @@ def original_scores(raw: dict) -> dict[tuple, dict]:
 
 def rejudge(raw: dict, cases_path: str | pathlib.Path, judge: str, max_input_chars: int | None = None) -> dict:
     """Evidence scores of the raw file's outputs by `judge`. Real model calls (2 per output with GEval)."""
-    from deepeval import evaluate
-    from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig, ErrorConfig
-    from deepeval.metrics import GEval
-    from deepeval.models import DeepEvalBaseLLM
-    from deepeval.test_case import LLMTestCase, LLMTestCaseParams
-
     from . import prompts as _prompts
-    from .runner import judge_output
+    from .runner import score_evidence
 
     cap = max_input_chars if max_input_chars is not None else int(raw["config"].get("max_input_chars") or ac.DEFAULT_MAX_INPUT_CHARS)
     logs = {}
@@ -62,51 +55,14 @@ def rejudge(raw: dict, cases_path: str | pathlib.Path, judge: str, max_input_cha
         if line.strip():
             c = json.loads(line)
             logs[c["id"]] = c.get("evidence", "")
-    usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
-    lock = threading.Lock()
-
-    class Judge(DeepEvalBaseLLM):
-        def __init__(self):
-            self.model = judge
-
-        def load_model(self):
-            return None
-
-        def generate(self, prompt, schema=None):
-            r = ac.call_llm(judge, prompt, 0.0, 900, metadata={"trace_name": "arg-rejudge", "tags": ["arg", "rejudge"]})
-            with lock:
-                usage["calls"] += 1
-                usage["prompt_tokens"] += r["prompt_tokens"]
-                usage["completion_tokens"] += r["completion_tokens"]
-            return judge_output(r, schema, usage, lock)
-
-        async def a_generate(self, prompt, schema=None):
-            import asyncio
-            return await asyncio.to_thread(self.generate, prompt, schema)
-
-        def get_model_name(self):
-            return judge
-
     calls = _judge_calls(raw)
     missing = [c["case_id"] for c in calls if c["case_id"] not in logs]
     if missing:
         raise ValueError(f"raw 의 케이스가 cases 파일에 없다(다른 데이터셋?): {sorted(set(missing))[:5]}")
     jset = _prompts.resolve_judge()
     check_same_inputs(raw, ac.cases_digest(cases_path), jset.info().get("digest"))
-    metric = GEval(name="evidence", criteria=jset.evidence.text,
-                   evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT], model=Judge(), threshold=THRESHOLD,
-                   async_mode=True)
-    tcs = [LLMTestCase(name=f"{c['case_id']}#r{c['rep']}", input=ac.cap_input(logs[c["case_id"]], cap)[0], actual_output=c["text"])
-           for c in calls]
-    res = evaluate(test_cases=tcs, metrics=[metric], async_config=AsyncConfig(run_async=True, max_concurrent=6),
-                   display_config=DisplayConfig(show_indicator=False, print_results=False),
-                   cache_config=CacheConfig(write_cache=False, use_cache=False), error_config=ErrorConfig(ignore_errors=True))
-    scores = {}
-    for tr in res.test_results:
-        cid, rep = tr.name.rsplit("#r", 1)
-        m = tr.metrics_data[0] if tr.metrics_data else None
-        scores[f"{cid}#r{rep}"] = {"score": m.score if m else None, "success": bool(m.success) if m and m.score is not None else None,
-                                   "error": (m.error if m else "no result")}
+    items = [(f"{c['case_id']}#r{c['rep']}", ac.cap_input(logs[c["case_id"]], cap)[0], c["text"]) for c in calls]
+    scores, usage = score_evidence(items, judge, jset.evidence.text, THRESHOLD)
     if scores and all(v["score"] is None for v in scores.values()):
         first = next((v["error"] for v in scores.values() if v["error"]), "unknown")
         raise JudgeFailed(f"모든 판정 호출이 실패했다({len(scores)}건). 첫 오류: {str(first)[:200]}")
