@@ -1,0 +1,80 @@
+{
+ "version": "2.1.0",
+ "runs": [
+  {
+   "tool": {
+    "driver": {
+     "name": "CodeQL",
+     "semanticVersion": "2.20.0",
+     "rules": [
+      {
+       "id": "py/sql-injection",
+       "defaultConfiguration": {
+        "level": "error"
+       }
+      },
+      {
+       "id": "py/unused-import",
+       "defaultConfiguration": {
+        "level": "note"
+       }
+      }
+     ]
+    }
+   },
+   "invocations": [
+    {
+     "executionSuccessful": true
+    }
+   ],
+   "results": [
+    {
+     "ruleId": "py/sql-injection",
+     "message": {
+      "text": "This query depends on a user-provided value."
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/db.py",
+         "uriBaseId": "%SRCROOT%"
+        },
+        "region": {
+         "startLine": 30,
+         "startColumn": 3
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "primaryLocationLineHash": "abc:1"
+     }
+    },
+    {
+     "ruleId": "py/unused-import",
+     "message": {
+      "text": "Import of 'os' is not used."
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/a.py",
+         "uriBaseId": "%SRCROOT%"
+        },
+        "region": {
+         "startLine": 1,
+         "startColumn": 3
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "primaryLocationLineHash": "abc:1"
+     }
+    }
+   ]
+  }
+ ]
+}
