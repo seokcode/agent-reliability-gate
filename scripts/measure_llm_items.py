@@ -27,19 +27,23 @@ def summarize(calls: list[dict]) -> dict:
         for c in cs:
             per_case[(c["id"], c["label"])].append(c["verdict"])
         tp = fp = fn = tn = 0
-        flips = unparsed = 0
+        flips = unparsed = undecided = 0
         for (_, label), vs in per_case.items():
             parsed = [v for v in vs if v in ("yes", "no")]
             unparsed += len(vs) - len(parsed)
             flips += len(set(parsed)) > 1
-            maj = "yes" if sum(v == "yes" for v in parsed) * 2 > len(parsed) else "no"
+            yes = sum(v == "yes" for v in parsed)
+            if not parsed or yes * 2 == len(parsed):      # no usable verdict or a tie: not counted as either answer
+                undecided += 1
+                continue
+            maj = "yes" if yes * 2 > len(parsed) else "no"
             if label == "yes":
                 tp, fn = tp + (maj == "yes"), fn + (maj != "yes")
             else:
                 fp, tn = fp + (maj == "yes"), tn + (maj != "yes")
         out[item] = {"cases": len(per_case), "positives": tp + fn, "negatives": fp + tn, "tp": tp, "fp": fp, "fn": fn, "tn": tn,
                      "precision": tp / (tp + fp) if tp + fp else None, "recall": tp / (tp + fn) if tp + fn else None,
-                     "flip_cases": flips, "unparsed_calls": unparsed}
+                     "flip_cases": flips, "unparsed_calls": unparsed, "undecided_cases": undecided}
     return out
 
 

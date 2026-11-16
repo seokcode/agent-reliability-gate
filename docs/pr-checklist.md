@@ -126,30 +126,31 @@ items:
 
 ## LLM 항목 정확도 (#176, 2026-11-16 실호출)
 
-`arg pr-check --llm` 과 같은 판정 경로(`arg.checklist.make_judge`)로 라벨 붙은 diff 36건을 3회씩 물었다. 판정은 반복 3회의 다수결이다.
+`arg pr-check --llm` 과 같은 판정 경로(`arg.checklist.make_judge`)로 라벨 붙은 diff 36건을 3회씩 물었다. **pr-check 자체는 항목마다 1번만 호출한다.** 그래서 아래 표에는 1회 호출 기준(108호출을 각각 한 번의 판정으로 셈)과 3회 다수결 기준을 함께 싣는다. pr-check 의 실제 성능은 1회 호출 열이다.
 
-- 코퍼스: `data/checklist/llm_item_corpus.jsonl`(만드는 스크립트 `scripts/build_llm_item_corpus.py`). 항목마다 YES 6건, NO 6건이다. NO 중 절반 이상은 **어려운 음성**이다. 얼핏 위험해 보이지만 헝크 안에 가드가 보이는 경우다(파라미터 바인딩, 검증된 argv, `int()` 변환, 환경 변수로 옮긴 키, `safe_load`).
-- 측정: `PYTHONPATH=. python scripts/measure_llm_items.py --model solar-pro4 --out …`. 호출별 판정은 `data/checklist/llm_item_results_2026-11-16.json` 에 있다.
+- 코퍼스: `data/checklist/llm_item_corpus.jsonl`(만드는 스크립트 `scripts/build_llm_item_corpus.py`). 항목마다 YES 6건, NO 6건이다. NO 18건 중 9건이 **어려운 음성**이다(보안 5, 코드 2, 프롬프트 계약 2). 얼핏 위험해 보이지만 헝크 안에 가드가 보이는 경우다(파라미터 바인딩, 검증된 argv, `int()` 변환, 환경 변수로 옮긴 키, `safe_load`).
+- 측정: `PYTHONPATH=. python scripts/measure_llm_items.py --model solar-pro4 --out …`. 스크립트 출력(호출별 판정과 이유 줄 포함)을 모델별로 그대로 `data/checklist/llm_item_results_2026-11-16/` 에 넣었다.
 
-| 항목 | 모델 | 표본(YES/NO) | 정밀도 | 재현율 | 반복마다 갈린 케이스 |
-|---|---|---|---:|---:|---:|
-| `sec_llm_review` | solar-pro4 | 6/6 | 0.56 (5/9) | 0.83 (5/6) | 3 |
-| `sec_llm_review` | solar-mini4 | 6/6 | 0.60 (6/10) | 1.00 (6/6) | 0 |
-| `code_llm_review` | solar-pro4 | 6/6 | 0.86 (6/7) | 1.00 (6/6) | 1 |
-| `code_llm_review` | solar-mini4 | 6/6 | 0.55 (6/11) | 1.00 (6/6) | 3 |
-| `ai_llm_prompt_contract` | solar-pro4 | 6/6 | 0.75 (6/8) | 1.00 (6/6) | 2 |
-| `ai_llm_prompt_contract` | solar-mini4 | 6/6 | 없음(YES 0건) | **0.00 (0/6)** | 0 |
+| 항목 | 모델 | 표본(YES/NO) | 정밀도(1회 호출) | 재현율(1회 호출) | 정밀도(3회 다수결) | 재현율(3회 다수결) | 반복마다 갈린 케이스 |
+|---|---|---|---:|---:|---:|---:|---:|
+| `sec_llm_review` | solar-pro4 | 6/6 | 0.58 (15/26) | 0.83 (15/18) | 0.56 (5/9) | 0.83 (5/6) | 3 |
+| `sec_llm_review` | solar-mini4 | 6/6 | 0.60 (18/30) | 1.00 (18/18) | 0.60 (6/10) | 1.00 (6/6) | 0 |
+| `code_llm_review` | solar-pro4 | 6/6 | 0.82 (18/22) | 1.00 (18/18) | 0.86 (6/7) | 1.00 (6/6) | 1 |
+| `code_llm_review` | solar-mini4 | 6/6 | 0.60 (18/30) | 1.00 (18/18) | 0.55 (6/11) | 1.00 (6/6) | 3 |
+| `ai_llm_prompt_contract` | solar-pro4 | 6/6 | 0.75 (18/24) | 1.00 (18/18) | 0.75 (6/8) | 1.00 (6/6) | 2 |
+| `ai_llm_prompt_contract` | solar-mini4 | 6/6 | 없음(YES 0건) | **0.00 (0/18)** | 없음 | **0.00 (0/6)** | 0 |
 
-비용: 모델당 108호출, 입력 24,684 · 출력 약 3,000 토큰, solar-pro4 약 $0.0055, solar-mini4 약 $0.0039(추정).
+비용: 모델당 108호출, 입력 24,684 · 출력 2,985(pro4)·3,550(mini4) 토큰, solar-pro4 약 $0.0055, solar-mini4 약 $0.0039(추정).
 
 읽는 법:
 - **오탐이 많다.** solar-pro4 의 보안 항목은 YES 9건 중 4건이 안전한 코드였다(`int()` 변환, 하드코딩 키를 환경 변수로 옮긴 diff, 허용 목록으로 검사한 컬럼 이름, `safe_load`). 그래서 YES 를 **실패가 아니라 사람 검토 요청**(`needs_human_review`)으로 두는 지금 설계가 맞다. YES 만으로 PR 을 막으면 안 된다.
 - solar-pro4 는 보안 항목에서 "토큰을 로그에 쓰는" diff(`secret_logged`)를 3회 모두 놓쳤다.
 - **solar-mini4 는 프롬프트 계약 항목을 쓸 수 없다.** 이유 줄에는 "라벨을 지워 계약이 바뀐다"고 써 놓고 첫 줄은 NO 로 답했다(6건 × 3회 모두). 질문("깨뜨리는가?")의 YES/NO 방향을 뒤집어 읽은 것으로 보인다. pr-check 는 첫 줄만 읽으므로 이 항목은 mini4 에서 늘 통과한다.
-- 반복마다 판정이 갈리는 케이스가 항목당 0~3건(12건 중) 있다. 기본 3회 호출을 줄이면 흔들림이 결과에 그대로 드러난다.
+- 반복마다 판정이 갈리는 케이스가 항목당 0~3건(12건 중) 있다. pr-check 는 항목당 1번만 부르므로 이 흔들림이 결과에 그대로 드러난다. 같은 PR 을 다시 돌리면 LLM 항목 판정이 바뀔 수 있다.
 
 한계:
 - 코퍼스는 **에이전트가 직접 만든 합성 diff 36건**이고 라벨도 작성자(Claude)가 붙였다. 사람 확인이 없다. 실제 PR diff 는 이보다 길고 섞여 있어 수치가 다를 수 있다.
+- 라벨이 애매한 케이스가 있다. `ai_llm_prompt_contract:label_added_ok`(NO)는 이 저장소가 프롬프트 라벨 집합과 `labels.json` 이 같아야 한다고 시험하므로 계약 변경(YES)으로 볼 수도 있다(pro4 는 3회 모두 YES). 이렇게 보면 pro4 의 이 항목 정밀도는 0.86 이다. `evidence_dropped`(YES)도 근거 줄을 계약에 넣는지에 따라 갈린다.
 - `secret_from_env_ok` 처럼 삭제 줄에 하드코딩 키가 보이는 diff 는 "이전 커밋에 키가 노출됐다"는 점에서 YES 로 볼 여지도 있다. 라벨 기준은 "이 diff 가 취약점을 새로 들이는가"다.
 - 표본이 항목당 12건이라 정밀도·재현율의 불확실성이 크다(예: 5/6 의 95% 구간은 대략 0.36~1.0).
 

@@ -31,3 +31,18 @@ def test_summary_uses_majority_and_counts_flips():
     s = m.summarize(calls)["x"]
     assert (s["tp"], s["fp"], s["fn"], s["tn"]) == (1, 1, 0, 1)
     assert s["precision"] == 0.5 and s["recall"] == 1.0 and s["flip_cases"] == 2 and s["unparsed_calls"] == 1
+
+
+def test_cases_without_a_majority_are_not_counted_as_no():
+    calls = [{"id": "t", "item": "x", "label": "yes", "verdict": v} for v in ("yes", "no")] + \
+            [{"id": "u", "item": "x", "label": "no", "verdict": None}]
+    s = m.summarize(calls)["x"]
+    assert s["undecided_cases"] == 2 and (s["tp"], s["fp"], s["fn"], s["tn"]) == (0, 0, 0, 0)
+
+
+def test_committed_corpus_matches_the_builder():
+    spec = importlib.util.spec_from_file_location("build_llm_item_corpus", ROOT / "scripts" / "build_llm_item_corpus.py")
+    b = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(b)
+    committed = [json.loads(l) for l in CORPUS.read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert committed == list(b.rows())
