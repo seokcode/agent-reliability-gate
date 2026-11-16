@@ -157,6 +157,11 @@ def _flip(res, better_cases):
 
 def test_improvement_never_turns_pass_into_fail():
     # Review of #300: the conditional McNemar bound failed 24 identical cases + 1 improvement at delta 3.
+    for delta in (0.0, 3.0):
+        for k in range(0, 6):
+            assert ps.noninferiority([1.0] * 24, [1.0] * 24, delta, 1)["passed"]
+            base = [0.0] * k + [1.0] * (24 - k)
+            assert ps.noninferiority(base, [1.0] * 24, delta, 1)["passed"], (delta, k)
     p = _policy("paired_noninferiority")
     for k in range(0, 6):
         out = pol.decide(_flip(_synthetic(0, n=24), k), p)

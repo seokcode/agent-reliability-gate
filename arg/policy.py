@@ -256,7 +256,7 @@ def _paired_violation(rule: Rule, row: dict, res: dict, policy: Policy, detail: 
     detail[rule.metric] = {"noise_method": "paired_noninferiority", **r}
     if r["passed"]:
         return (None,)
-    return (f"{rule.metric} {r['change_pp']:+.1f}%p (비열등성 실패: {r['confidence']*100:g}% 단측 하한 {r['lower_pp']:+.1f}%p ≤ -{rule.threshold:g}%p, "
+    return (f"{rule.metric} {r['change_pp']:+.1f}%p (비열등성 실패: {r['confidence']*100:g}% 단측 하한 {r['lower_pp']:+.1f}%p < -{rule.threshold:g}%p, "
             f"방법 {r['method']}, 케이스 {r['n_cases']}건)",)
 
 
@@ -314,7 +314,7 @@ def markdown(result: dict) -> str:
         tag = "" if r["enforced"] else " _(참고: 승인 전이라 차단하지 않음)_"
         lines.append(f"- [{r['severity']}] `{r['rule']}`: {r['message']}{tag}")
     nm = result["policy"].get("noise_method", "within_noise")
-    lines.append(f"\n_흔들림 판정 방식: `{nm}`" + (" (케이스 단위 짝지은 비열등성, 하한 > -δ 이면 통과)" if nm == "paired_noninferiority" else "") + "_")
+    lines.append(f"\n_흔들림 판정 방식: `{nm}`" + (" (케이스 단위 짝지은 비열등성, 하한 ≥ -δ 이면 통과)" if nm == "paired_noninferiority" else "") + "_")
     for metric, d in (result.get("noninferiority") or {}).items():
         if d.get("fallback_reason"):
             lines.append(f"_`{metric}` 은 `within_noise` 로 되돌아가 판정했다: {d['fallback_reason']}_")

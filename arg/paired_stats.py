@@ -71,7 +71,7 @@ def noninferiority(base_rates, head_rates, delta_pp, repeats, confidence=DEFAULT
     """Non-inferiority verdict from per-case mean scores (aligned lists, fractions in [0, 1]).
 
     Returns a dict: method, n_cases, change_pp, lower_pp, passed (lower > -delta), plus mcnemar_p when applicable.
-    A zero-variance interval (every case identical) passes iff the observed change is >= -delta.
+    Pass iff the lower bound is >= -delta (an all-identical comparison has lower = change).
     """
     diffs = [h - b for b, h in zip(base_rates, head_rates)]
     n = len(diffs)
@@ -89,7 +89,7 @@ def noninferiority(base_rates, head_rates, delta_pp, repeats, confidence=DEFAULT
         worse = sum(1 for d in diffs if d < -EPS)
         better = sum(1 for d in diffs if d > EPS)
         out.update(n_worse=worse, n_better=better, mcnemar_p=mcnemar_exact(worse, better))
-    degenerate = max(diffs) - min(diffs) < EPS
-    passed = (change >= -delta_pp - EPS) if degenerate else (lower > -delta_pp)
+    # One rule for every case (no degenerate branch): with lower >= -delta an improvement can never flip pass to fail, even at delta 0
+    passed = lower >= -delta_pp - EPS
     out.update(lower_pp=lower, passed=passed)
     return out
