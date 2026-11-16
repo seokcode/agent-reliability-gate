@@ -70,24 +70,46 @@ jobs:
             --base out/base.json --head out/head.json --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --out out/gate.json --md out/comment.md
           echo "exit=$?" >> "$GITHUB_OUTPUT"
           cat out/comment.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-      - name: Post status and comment
+      - name: PR checklist with the regression result (A+B, #170)
+        id: check
+        if: always() && steps.gate.outcome != 'skipped'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set +e
+          AR=""; [ -f out/gate.json ] && AR="--arg-result out/gate.json"
+          # shellcheck disable=SC2086
+          python -m arg.cli pr-check --base "$BASE_SHA" --head "$HEAD_SHA" --root . --llm solar-pro4 $AR --out out/pr-check.json --md out/pr-check.md > /dev/null
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+          { cat out/comment.md 2>/dev/null; echo; echo "---"; echo; cat out/pr-check.md 2>/dev/null; } > out/combined.md
+          cat out/pr-check.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Post statuses and one combined comment
         if: always() && steps.gate.outcome != 'skipped'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          [ -f out/gate.json ] && python scripts/gate_status.py --gate out/gate.json --repo "${{ github.repository }}"
-          --sha "${{ github.event.pull_request.head.sha }}" --pr "${{ github.event.pull_request.number }}"
-          --comment-file out/comment.md --context "arg/pr-eval" --marker "<!-- arg-pr-eval -->"
-          --target-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -f out/gate.json ]; then
+            python scripts/gate_status.py --gate out/gate.json --repo "${{ github.repository }}" --sha "$HEAD_SHA" \
+              --pr "${{ github.event.pull_request.number }}" --comment-file out/combined.md --context "arg/pr-eval" \
+              --marker "<!-- arg-pr-eval -->" --target-url "$RUN_URL" || true
+          fi
+          if [ -f out/pr-check.json ]; then
+            python scripts/gate_status.py --gate out/pr-check.json --repo "${{ github.repository }}" --sha "$HEAD_SHA" \
+              --context "arg/pr-check" --target-url "$RUN_URL" || true
+          fi
       - name: Usage of this evaluation
         if: always()
         run: python -m arg.cli usage out --group model --format table >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       - name: Fail on fail / not_ready
-        if: steps.gate.outputs.exit != '0'
+        if: steps.gate.outputs.exit != '0' || steps.check.outputs.exit != '0'
         env:
           GATE_EXIT: ${{ steps.gate.outputs.exit }}
+          CHECK_EXIT: ${{ steps.check.outputs.exit }}
         run: |
-          if [ "$GATE_EXIT" = "1" ]; then echo "ARG decision blocks this PR (fail or not_ready)."; else echo "ARG evaluation error (exit $GATE_EXIT) — see the 'Decide on the ARG server' step."; fi
+          echo "regression gate exit=$GATE_EXIT, PR checklist exit=$CHECK_EXIT (1 = fail/not_ready, 2 = error)"
           exit 1
       - uses: actions/upload-artifact@v4
         if: always()
