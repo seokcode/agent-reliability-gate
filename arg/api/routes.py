@@ -735,6 +735,22 @@ def list_decisions(comparison_id: str, ctx: Ctx = Depends(project_access(Role.vi
     return [decision_out(d) for d in ctx.db.scalars(select(ReleaseDecision).where(ReleaseDecision.comparison_id == c.id).order_by(ReleaseDecision.created_at.desc()))]
 
 
+@router.get("/projects/{slug}/decisions/stats", tags=["decisions"])
+def decision_stats(since: str | None = None, until: str | None = None, ctx: Ctx = Depends(project_access(Role.viewer))):
+    """게이트 운영 지표 1단계(#169): 기간의 판정 비율, 차단 비율, not_ready·fail·warn 사유(강제된 것만)별 건수, 예외 승인 수."""
+    from .. import gate_stats as gs, usage as us
+    t_since, t_until = us.parse_iso(since) if since else None, us.parse_iso(until) if until else None
+    if (since and t_since is None) or (until and t_until is None):
+        raise HTTPException(422, "since/until 은 ISO 날짜(예: 2026-11-01)")
+    q = (select(ReleaseDecision).join(Comparison, Comparison.id == ReleaseDecision.comparison_id)
+         .where(Comparison.project_id == ctx.project.id))
+    recs = []
+    for d in ctx.db.scalars(q):
+        at = d.created_at if d.created_at is None or d.created_at.tzinfo else d.created_at.replace(tzinfo=dt.timezone.utc)
+        recs.append(gs.record_from_gate({"decision": d.decision.value, "reasons": d.reasons}, at, overridden=bool(d.overridden_by)))
+    return gs.summarize(recs, t_since, t_until)
+
+
 @router.get("/projects/{slug}/decisions", tags=["decisions"])
 def list_project_decisions(limit: int = 100, ctx: Ctx = Depends(project_access(Role.viewer))):
     """프로젝트의 최근 release 결정 목록(읽기 전용, 최신순). 대시보드가 비교마다 결정을 따로 불러오지 않게 한다(#15).
