@@ -552,7 +552,7 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
     warnings += pw
     gw = request.app.state.model_gateway
     if gw.configured and not gw.price_registered(model):
-        warnings.append(f"모델 {model} 의 가격이 등록되어 있지 않아 비용이 '미측정'으로 기록된다")
+        warnings.append(f"모델 {model} 의 가격이 게이트웨이에도 단가표(arg/prices.yaml)에도 없어 비용이 '미측정'으로 기록된다")
     ex = request.app.state.executor
     if execute:
         warnings += _budget_gate(ctx, ds, model, repeats, judge)

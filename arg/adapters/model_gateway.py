@@ -19,7 +19,7 @@ class ModelGateway(Protocol):
     configured: bool
 
     def healthy(self) -> bool: ...
-    def price_registered(self, model: str) -> bool: ...
+    def price_registered(self, model: str) -> bool: ...   # cost is knowable: gateway price (measured) or price table (estimated)
 
 
 class HttpModelGateway:
@@ -64,7 +64,9 @@ class HttpModelGateway:
             return False
 
     def price_registered(self, model: str) -> bool:
-        return bool(self.configured and _c.price_registered(model))
+        """비용을 알 수 있나: 게이트웨이 가격 등록(측정) 또는 설정 단가(arg/prices.yaml, 추정 #45).
+        Upstage 처럼 비용 헤더를 주지 않는 게이트웨이에서도 단가표에 있는 모델은 '미측정'이 아니다."""
+        return bool(self.configured and _c.price_known(model))
 
 
 class NullModelGateway:
