@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
-from . import smalldrop
+from . import paired_stats, smalldrop
 
 QUALITY_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance"}
 ALL_METRICS = QUALITY_METRICS | {"latency", "latency_trace", "tokens", "cost"}
@@ -53,6 +53,8 @@ class Policy:
     approval: dict
     raw: dict = field(default_factory=dict)
     budget: dict = field(default_factory=dict)       # 선택: head 실행 총 사용량 상한(max_run_tokens, max_run_cost_usd, severity)
+    noise_method: str = "within_noise"               # 선택(#189): within_noise(기본) | paired_noninferiority(케이스 단위 짝지은 비열등성 검정)
+    noninferiority: dict = field(default_factory=dict)   # 선택: confidence, resamples, seed (paired_noninferiority 일 때)
     small_drop: dict = field(default_factory=lambda: dict(smalldrop.DEFAULTS))   # 선택: 작은 하락을 warn 으로 낮추는 설정(arg/smalldrop.py). 없으면 꺼짐
 
     @property
@@ -111,8 +113,27 @@ def load(path_or_dict) -> Policy:
             raise PolicyError(f"budget.{k} 는 0 보다 큰 숫자여야 한다")
     if budget.get("severity", "fail") not in SEVERITIES:
         raise PolicyError(f"budget.severity 는 {SEVERITIES} 중 하나")
+    method, ni = _noise_cfg(data)
     return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data, dict(budget),
-                  smalldrop.normalize(data.get("small_drop")))
+                  method, ni, smalldrop.normalize(data.get("small_drop")))
+
+
+def _noise_cfg(data: dict) -> tuple[str, dict]:
+    """noise_method 와 noninferiority 설정을 검증한다. 없으면 기존 방식(within_noise)."""
+    method = data.get("noise_method", "within_noise")
+    if method not in paired_stats.METHODS:
+        raise PolicyError(f"noise_method 는 {paired_stats.METHODS} 중 하나")
+    ni = data.get("noninferiority") or {}
+    if not isinstance(ni, dict) or set(ni) - {"confidence", "resamples", "seed"}:
+        raise PolicyError("noninferiority 는 confidence, resamples, seed 만 가진 매핑이어야 한다")
+    cfg = {"confidence": paired_stats.DEFAULT_CONFIDENCE, "resamples": paired_stats.DEFAULT_RESAMPLES, "seed": paired_stats.DEFAULT_SEED, **ni}
+    if isinstance(cfg["confidence"], bool) or not isinstance(cfg["confidence"], (int, float)) or not 0.5 <= cfg["confidence"] <= 0.999:
+        raise PolicyError("noninferiority.confidence 는 0.5~0.999 범위의 숫자여야 한다")
+    if isinstance(cfg["resamples"], bool) or not isinstance(cfg["resamples"], int) or not 100 <= cfg["resamples"] <= 20000:
+        raise PolicyError("noninferiority.resamples 는 100~20000 범위의 정수여야 한다")
+    if isinstance(cfg["seed"], bool) or not isinstance(cfg["seed"], int):
+        raise PolicyError("noninferiority.seed 는 정수여야 한다")
+    return method, cfg
 
 
 def _row(res: dict, name: str):
@@ -141,6 +162,7 @@ def _violation(rule: Rule, row: dict):
 def decide(res: dict, policy: Policy) -> dict:
     """비교 결과 dict(compare.compare 출력)와 정책으로 결정을 만든다."""
     reasons: list[dict] = []
+    detail: dict = {}      # per-metric record of the paired non-inferiority result (#189)
 
     def add(rule, severity, message, enforced=True):
         reasons.append({"rule": rule, "severity": severity, "message": message, "enforced": enforced})
@@ -181,17 +203,61 @@ def decide(res: dict, policy: Policy) -> dict:
             add(f"metric.{rule.metric}", sev, f"{rule.metric} 변화량을 계산할 수 없다(base 값이 없거나 0). 통과로 보지 않는다",
                 enforced=approved or sev == "not_ready")
             continue
-        msg = _violation(rule, row)
+        paired = _paired_violation(rule, row, res, policy, detail)
+        msg = paired[0] if paired else _violation(rule, row)
+        msg = msg if paired else _note_unknown_noise(msg, rule, row)
         if msg:
             sev = rule.severity
-            if sev == "fail" and rule.threshold_key == "max_drop_pp":
+            if sev == "fail" and rule.threshold_key == "max_drop_pp" and not paired:
                 adj = smalldrop.adjust(rule.metric, row, rule.threshold, res.get("cases_diff"), policy.small_drop)
                 if adj:
                     sev, why = adj
                     msg = f"{msg} -> {why}"
             add(f"metric.{rule.metric}", sev, msg, enforced=approved)
     _budget_check(res, policy, reasons, approved)
-    return _finish(policy, reasons, approved)
+    out = _finish(policy, reasons, approved)
+    if detail:
+        out["noninferiority"] = detail
+    return out
+
+
+def _note_unknown_noise(msg, rule: Rule, row: dict):
+    """A change-based violation with unknown repeat noise says so, instead of silently skipping the noise check (#189).
+    Only for rows judged by within_noise (paired verdicts do not use the repeat stddev)."""
+    if not msg or row.get("noise_status") != "unknown":
+        return msg
+    if rule.threshold_key == "max_drop_pp":           # quality rows still apply the one-case floor (100/n)
+        return f"{msg} [편차 미상: 반복 편차를 몰라 케이스 1건 폭만 흔들림으로 봤다]"
+    if rule.threshold_key == "max_increase_pct":
+        return f"{msg} [편차 미상: 반복 편차를 몰라 흔들림 검사를 하지 못했다]"
+    return msg
+
+
+def _paired_violation(rule: Rule, row: dict, res: dict, policy: Policy, detail: dict):
+    """paired_noninferiority 정책의 품질 규칙 판정. 쓸 수 없으면 None(기존 within_noise 로 되돌아감).
+    쓸 수 있으면 (위반 설명 또는 None,) 튜플. 비열등성 δ 는 규칙의 max_drop_pp 를 쓴다."""
+    if policy.noise_method != "paired_noninferiority" or rule.threshold_key != "max_drop_pp" or rule.metric != "correctness":
+        return None
+    pairs = [(d["base_correct_rate"], d["head_correct_rate"]) for d in (res.get("cases_diff") or [])
+             if d.get("base_correct_rate") is not None and d.get("head_correct_rate") is not None]
+    chg = row.get("change")
+    if not pairs or chg is None:
+        detail[rule.metric] = {"noise_method": "within_noise", "fallback_reason": "케이스별 자료 없음" if not pairs else "요약 변화량 없음"}
+        return None
+    cfg = policy.noninferiority
+    repeats = (res.get("head") or {}).get("repeats") or 1
+    r = paired_stats.noninferiority([b for b, _ in pairs], [h for _, h in pairs], rule.threshold, repeats,
+                                    cfg["confidence"], cfg["resamples"], cfg["seed"])
+    if abs(r["change_pp"] - chg) > smalldrop.CONSISTENCY_PP:
+        # case-level data disagree with the summary metric: fall back, and record that we did
+        detail[rule.metric] = {"noise_method": "within_noise",
+                               "fallback_reason": f"케이스별 변화 {r['change_pp']:+.1f}%p 가 요약 {chg:+.1f}%p 와 {smalldrop.CONSISTENCY_PP:g}%p 넘게 다름"}
+        return None
+    detail[rule.metric] = {"noise_method": "paired_noninferiority", **r}
+    if r["passed"]:
+        return (None,)
+    return (f"{rule.metric} {r['change_pp']:+.1f}%p (비열등성 실패: {r['confidence']*100:g}% 단측 하한 {r['lower_pp']:+.1f}%p < -{rule.threshold:g}%p, "
+            f"방법 {r['method']}, 케이스 {r['n_cases']}건)",)
 
 
 def _budget_check(res: dict, policy: Policy, reasons: list, approved: bool) -> None:
@@ -236,7 +302,7 @@ def _finish(policy: Policy, reasons: list[dict], approved_dataset: bool = False,
         if PRECEDENCE[sev] > PRECEDENCE[decision]:
             decision = sev
     return {"decision": decision, "exit_code": EXIT_CODE[decision], "approved": approved,
-            "policy": {"name": policy.name, "version": policy.version}, "reasons": reasons}
+            "policy": {"name": policy.name, "version": policy.version, "noise_method": policy.noise_method}, "reasons": reasons}
 
 
 def markdown(result: dict) -> str:
@@ -247,6 +313,11 @@ def markdown(result: dict) -> str:
     for r in result["reasons"]:
         tag = "" if r["enforced"] else " _(참고: 승인 전이라 차단하지 않음)_"
         lines.append(f"- [{r['severity']}] `{r['rule']}`: {r['message']}{tag}")
+    nm = result["policy"].get("noise_method", "within_noise")
+    lines.append(f"\n_흔들림 판정 방식: `{nm}`" + (" (케이스 단위 짝지은 비열등성, 하한 ≥ -δ 이면 통과)" if nm == "paired_noninferiority" else "") + "_")
+    for metric, d in (result.get("noninferiority") or {}).items():
+        if d.get("fallback_reason"):
+            lines.append(f"_`{metric}` 은 `within_noise` 로 되돌아가 판정했다: {d['fallback_reason']}_")
     return "\n".join(lines)
 
 
