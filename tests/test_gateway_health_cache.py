@@ -59,3 +59,41 @@ def test_readyz_stays_fast_when_gateway_hangs(monkeypatch):
     t0 = time.monotonic()
     gw.healthy()
     assert first < 3 and time.monotonic() - t0 < 0.05
+
+
+# ---- #45: gateways without LiteLLM's /health/liveliness (e.g. Upstage direct) -------------------------------
+import urllib.error
+
+import pytest
+
+
+def _http_error(url, code):
+    return urllib.error.HTTPError(url, code, "x", {}, None)
+
+
+@pytest.mark.parametrize("models_code,expected", [(200, True), (401, True), (503, False)])
+def test_openai_compatible_gateway_without_liveliness_uses_models_endpoint(monkeypatch, models_code, expected):
+    seen = []
+
+    def fake(url, timeout):
+        seen.append(url)
+        if url.endswith("/health/liveliness"):
+            raise _http_error(url, 404)
+        if models_code == 200:
+            return _Resp()
+        raise _http_error(url, models_code)
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    gw = mg.HttpModelGateway("https://api.example.test", clock=lambda: 1.0)
+    assert gw.healthy() is expected
+    assert seen == ["https://api.example.test/health/liveliness", "https://api.example.test/v1/models"]
+
+
+def test_liveliness_server_error_does_not_fall_back(monkeypatch):
+    seen = []
+
+    def fake(url, timeout):
+        seen.append(url)
+        raise _http_error(url, 500)
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    assert mg.HttpModelGateway("https://gw.example.test", clock=lambda: 1.0).healthy() is False
+    assert len(seen) == 1

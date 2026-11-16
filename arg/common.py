@@ -168,6 +168,8 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
     return {"text": j["choices"][0]["message"]["content"] or "",
             "prompt_tokens": j["usage"]["prompt_tokens"], "completion_tokens": j["usage"]["completion_tokens"],
             "cost_header": float(cost) if cost not in (None, "") else None,
+            # 헤더가 없을 때만 설정 단가로 추정(#45). 측정값과 섞지 않도록 따로 둔다
+            "cost_estimate": estimate_cost(model, j["usage"]["prompt_tokens"], j["usage"]["completion_tokens"]) if cost in (None, "") else None,
             "finish_reason": j["choices"][0].get("finish_reason"),
             "latency_ms": (time.time() - t0) * 1000.0, "litellm_call_id": call_id,
             # 실제로 보낸 매개변수(400 학습으로 temperature 를 빼거나 max_tokens 이름을 바꾼 뒤의 값)와 응답한 모델 식별자(#191)
@@ -177,6 +179,43 @@ def call_llm(model, prompt, temperature=0.0, max_tokens=120, metadata=None):
 
 
 _price_cache = {}
+_PRICES_FILE = pathlib.Path(__file__).with_name("prices.yaml")
+_configured: dict | None = None
+
+
+def configured_prices() -> dict:
+    """설정된 단가표(#45, arg/prices.yaml 또는 ARG_PRICES_FILE). 게이트웨이가 비용 헤더를 주지 않을 때 추정에만 쓴다."""
+    global _configured
+    if _configured is None:
+        import yaml
+        path = pathlib.Path(cfg("ARG_PRICES_FILE") or _PRICES_FILE)
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        except FileNotFoundError:
+            data = {}
+        models = {}
+        for name, p in (data.get("models") or {}).items():
+            try:
+                i, o = float(p["input_per_1m"]), float(p["output_per_1m"])
+            except (KeyError, TypeError, ValueError):
+                continue                      # 형식이 틀린 항목은 '모름'으로 둔다(0원으로 보지 않는다)
+            if i >= 0 and o >= 0:
+                models[name] = {"input_per_1m": i, "output_per_1m": o}
+        _configured = models
+    return _configured
+
+
+def estimate_cost(model: str, prompt_tokens: int, completion_tokens: int) -> float | None:
+    """설정 단가로 계산한 추정 비용(USD). 단가가 없으면 None(모름)."""
+    p = configured_prices().get(model)
+    if p is None:
+        return None
+    return (prompt_tokens * p["input_per_1m"] + completion_tokens * p["output_per_1m"]) / 1_000_000
+
+
+def price_known(model: str) -> bool:
+    """비용을 알 수 있나: 게이트웨이 가격 등록(측정) 또는 설정 단가(추정)."""
+    return price_registered(model) or model in configured_prices()
 
 
 def price_registered(model):

@@ -1,0 +1,19 @@
+# Configured model prices (#45). Used only when the gateway does not return a cost header
+# (for example calling Upstage directly instead of through LiteLLM). Cost computed from these is
+# recorded as cost_status=estimated, cost_source=configured_price — never as measured.
+# USD per 1M tokens, excluding VAT. Update `checked` when you re-verify a price.
+# Override with ARG_PRICES_FILE=<path> (same format). Unknown models stay unknown (null), never 0.
+currency: USD
+models:
+  solar-pro4:
+    input_per_1m: 0.15
+    output_per_1m: 0.60
+    source: https://www.upstage.ai/pricing
+    checked: "2026-11-16"
+    note: list price from 2026-10-20 (launch discounts before that)
+  solar-mini4:
+    input_per_1m: 0.10
+    output_per_1m: 0.40
+    source: https://upstage.ai/blog/en/solar-mini-4
+    checked: "2026-11-16"
+    note: standard price; launch promotion ended 2026-10-23

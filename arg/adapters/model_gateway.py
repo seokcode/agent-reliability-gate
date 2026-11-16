@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+import urllib.error
 import urllib.request
 from typing import Callable, Protocol
 
@@ -38,13 +39,29 @@ class HttpModelGateway:
             now = self._clock()
             if self._cached and now - self._cached[0] < HEALTH_TTL_S:
                 return self._cached[1]
-            try:
-                with urllib.request.urlopen(self.base_url + "/health/liveliness", timeout=HEALTH_TIMEOUT_S) as r:
-                    ok = r.status == 200
-            except Exception:
-                ok = False
+            ok = self._probe()
             self._cached = (now, ok)
             return ok
+
+    def _probe(self) -> bool:
+        """LiteLLM 은 /health/liveliness. 그것이 없는 OpenAI 호환 게이트웨이(예: Upstage 직접, 404)는 /v1/models 가 응답하면
+        도달 가능으로 본다(#45). API 파드는 모델 키를 갖지 않으므로 401 도 '응답함'이다. 5xx·연결 실패는 비정상."""
+        try:
+            with urllib.request.urlopen(self.base_url + "/health/liveliness", timeout=HEALTH_TIMEOUT_S) as r:
+                if r.status == 200:
+                    return True
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                return False
+        except Exception:
+            return False
+        try:
+            with urllib.request.urlopen(self.base_url + "/v1/models", timeout=HEALTH_TIMEOUT_S) as r:
+                return r.status < 500
+        except urllib.error.HTTPError as e:
+            return e.code < 500
+        except Exception:
+            return False
 
     def price_registered(self, model: str) -> bool:
         return bool(self.configured and _c.price_registered(model))

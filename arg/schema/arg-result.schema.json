@@ -150,6 +150,7 @@
             "judge_cost_status": {
               "enum": [
                 "measured",
+                "estimated",
                 "unknown_price"
               ]
             },
