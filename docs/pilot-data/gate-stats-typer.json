@@ -1,0 +1,43 @@
+{
+ "n": 10,
+ "decisions": {
+  "pass": 6,
+  "warn": 4,
+  "fail": 0,
+  "not_ready": 0
+ },
+ "ratios": {
+  "pass": 0.6,
+  "warn": 0.4,
+  "fail": 0.0,
+  "not_ready": 0.0
+ },
+ "blocked_ratio": 0.0,
+ "overridden": 0,
+ "reasons": {
+  "not_ready": {},
+  "fail": {},
+  "warn": {
+   "code_source_without_tests": 3,
+   "ai_regression_evidence": 1
+  }
+ },
+ "not_run": {
+  "sec_llm_review": 10,
+  "code_llm_review": 10,
+  "ai_llm_prompt_contract": 10
+ },
+ "by_kind": {
+  "pr_check": 10
+ },
+ "outcomes": {
+  "correct": 0,
+  "false_positive": 0,
+  "false_negative": 0
+ },
+ "marked": 0,
+ "unmarked": 10,
+ "false_positive_rate": null,
+ "false_negative_rate": null,
+ "skipped_files": 0
+}
