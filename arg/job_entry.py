@@ -14,8 +14,10 @@ import json
 import re
 import os
 import pathlib
+import socket
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -43,6 +45,30 @@ def redact(msg: str, secrets: list[str]) -> str:
     return msg
 
 
+CONNECT_RETRY_DELAYS_S = (1, 2, 4, 8, 15)
+
+
+def _connect_failed(e: BaseException) -> bool:
+    """요청이 서버에 닿기 전에 실패했는가(연결 거부·DNS 미해결). 이때만 재시도해도 같은 요청이 두 번 처리되지 않는다."""
+    reason = getattr(e, "reason", None)
+    return isinstance(e, urllib.error.URLError) and not isinstance(e, urllib.error.HTTPError) \
+        and isinstance(reason, (ConnectionRefusedError, socket.gaierror))
+
+
+def _open(opener_open, req, timeout: int, sleep=time.sleep):
+    """막 뜬 Job 파드는 네트워크 정책이 적용되기 전 몇 초 동안 API 연결이 거부될 수 있다(#167 실측: 시작 1초 안에 거부).
+    연결 단계 실패만 짧게 재시도하고, 응답을 받은 뒤의 오류(HTTP 오류·타임아웃)는 그대로 올린다."""
+    for delay in (*CONNECT_RETRY_DELAYS_S, None):
+        try:
+            return opener_open(req, timeout=timeout)
+        except urllib.error.URLError as e:
+            if delay is None or not _connect_failed(e):
+                raise
+            print(f"API 연결 실패({type(e.reason).__name__}), {delay}초 뒤 다시 시도", file=sys.stderr)
+            sleep(delay)
+    raise AssertionError("unreachable")
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):          # 리디렉션을 따라가면 Authorization 이 다른 호스트로 복사된다
         return None
@@ -59,7 +85,7 @@ def fetch_from_api(api_url: str, token: str, project: str, dataset_id: str, dest
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     req = urllib.request.Request(url, headers={"User-Agent": "arg-job", "Authorization": f"Bearer {token}"})
     try:
-        with opener.open(req, timeout=60) as r:
+        with _open(opener.open, req, timeout=60) as r:
             data = r.read(MAX_DATASET_BYTES + 1)
     except (urllib.error.URLError, TimeoutError) as e:
         raise JobError(f"ARG 에서 데이터셋을 읽지 못했다: {type(e).__name__}")
@@ -123,7 +149,7 @@ def fetch_prompt_version(api_url: str, token: str, project: str, ref: str, dest_
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     req = urllib.request.Request(url, headers={"User-Agent": "arg-job", "Authorization": f"Bearer {token}"})
     try:
-        with opener.open(req, timeout=60) as r:
+        with _open(opener.open, req, timeout=60) as r:
             data = json.loads(r.read(1024 * 1024).decode("utf-8"))
     except urllib.error.HTTPError as e:
         raise JobError(f"ARG 프롬프트 저장소에서 {ref[:80]} 를 읽지 못했다(HTTP {e.code})")
@@ -146,7 +172,7 @@ def upload(api_url: str, token: str, project: str, run_id: str, body: dict, time
     req = urllib.request.Request(url, data=json.dumps(body, ensure_ascii=False).encode("utf-8"), method="POST",
                                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with _open(urllib.request.urlopen, req, timeout=timeout) as r:
             return r.status
     except urllib.error.HTTPError as e:
         return e.code

@@ -79,6 +79,28 @@ class LocalExecutor:
         return "running" if rc is None else ("succeeded" if rc == 0 else "failed")
 
 
+MAX_TOKENS_LIMIT = 32768
+
+
+def max_tokens_for(model: str, raw: str) -> int | None:
+    """차트 값 evalJob.maxTokens(모델 이름 → 출력 상한, JSON)에서 이 모델의 값을 찾는다(#167).
+    모델별로만 둔다: 전체 상한을 바꾸면 기존 실행과 생성 매개변수가 달라져 비교가 흔들린다. 형식이 틀리면 Job 생성을 막는다."""
+    if not raw.strip():
+        return None
+    try:
+        table = json.loads(raw)
+    except ValueError:
+        raise ValueError("ARG_EVAL_MAX_TOKENS 는 JSON 객체여야 한다(예: {\"syn-pro\": 1024})") from None
+    if not isinstance(table, dict):
+        raise ValueError("ARG_EVAL_MAX_TOKENS 는 JSON 객체여야 한다(예: {\"syn-pro\": 1024})")
+    v = table.get(model)
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= MAX_TOKENS_LIMIT:
+        raise ValueError(f"ARG_EVAL_MAX_TOKENS[{model!r}] 는 1~{MAX_TOKENS_LIMIT} 정수여야 한다")
+    return v
+
+
 def _dns_label(s: str, limit: int = 63) -> str:
     return re.sub(r"[^a-z0-9-]", "-", s.lower()).strip("-")[:limit].strip("-")
 
@@ -88,7 +110,7 @@ def build_job_manifest(req: RunRequest, *, image: str, namespace: str = "arg-eva
                        model_secret: tuple[str, str] | None = ("arg-eval-model-key", "key"),
                        service_account: str | None = None, timeout_seconds: int = 3600,
                        cpu_limit: str = "1", memory_limit: str = "1Gi", gateway_url: str | None = None,
-                       data_dir: str = "/opt/arg-data", cross_judge: str | None = None) -> dict:
+                       data_dir: str = "/opt/arg-data", cross_judge: str | None = None, max_tokens: int | None = None) -> dict:
     """일회성 평가 Job 매니페스트(순수 함수). 비밀값은 Secret 참조로만 들어가며 매니페스트에 값이 없다.
     data_dir: 평가 입력(labels.json·prompts/)이 있는 경로. eval 이미지가 /opt/arg-data 에 포함한다(#77). 예전 기본값 /work/data 는 빈 emptyDir 이라 모든 평가가 실패했다."""
     name = _dns_label(f"arg-eval-{req.run_id[:8]}-{req.run_id[-4:]}")
@@ -100,6 +122,9 @@ def build_job_manifest(req: RunRequest, *, image: str, namespace: str = "arg-eva
     if cross_judge:
         # 교차 판정 모델(#262). Job 은 API 파드 환경을 물려받지 않으므로 명시적으로 넘긴다. 없으면 arg run 기본값(gpt-6-luna)
         env.append({"name": "ARG_CROSS_JUDGE", "value": cross_judge})
+    if max_tokens:
+        # 에이전트 호출 출력 상한(#167). 없으면 Job 기본값 120. 추론 모델은 답 전에 추론 토큰을 써서 120 에 잘린다
+        env.append({"name": "ARG_MAX_TOKENS", "value": str(max_tokens)})
     if model_secret:
         # 모델 게이트웨이(LiteLLM) 호출 키. optional=False 라 Secret 이 없으면 Pod 가 CreateContainerConfigError 로 즉시 실패한다(#73).
         # 예전에는 optional=True 라 Job 이 뜬 뒤 모델 호출 시점에 401 로 늦게 실패해 원인을 알기 어려웠다.
@@ -170,7 +195,8 @@ class KubernetesExecutor:
         manifest = build_job_manifest(req, image=self.image, namespace=self.namespace, api_url=self.api_url,
                                       service_account=self.service_account, timeout_seconds=self.timeout_seconds,
                                       gateway_url=_c.cfg("ARG_GATEWAY_URL") or None, model_secret=self.model_secret,
-                                      cross_judge=_c.cfg("ARG_EVAL_CROSS_JUDGE") or None)
+                                      cross_judge=_c.cfg("ARG_EVAL_CROSS_JUDGE") or None,
+                                      max_tokens=max_tokens_for(req.model, _c.cfg("ARG_EVAL_MAX_TOKENS", "")))
         code, body = self._http("POST", self._jobs(), manifest)
         if code not in (200, 201):
             raise RuntimeError(f"Job 생성 실패: HTTP {code} {str(body.get('message', ''))[:200]}")

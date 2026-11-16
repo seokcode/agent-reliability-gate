@@ -65,3 +65,6 @@ ingress:
 # 같은 제공사 solar-mini4 로 둔다. 독립성이 약하다(docs/judges.md: 메인과 함께 틀림 69.4%) — 결과·웹에 '같은 제공사'로 표시된다.
 evalJob:
   crossJudge: solar-mini4
+  # 추론 모델은 답 전에 추론 토큰을 써서 기본 상한 120 에서 빈 응답이 된다(#167 실측: syn-pro 판정 120건 모두 실패)
+  maxTokens:
+    syn-pro: 1024
