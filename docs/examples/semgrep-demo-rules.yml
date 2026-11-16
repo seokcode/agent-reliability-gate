@@ -1,0 +1,12 @@
+# Local-only rules so the demo needs no registry access or login (semgrep --metrics off).
+rules:
+  - id: demo.subprocess-run
+    languages: [python]
+    severity: ERROR
+    message: subprocess.run call - review arguments for injection.
+    pattern: subprocess.run(...)
+  - id: demo.json-loads
+    languages: [python]
+    severity: WARNING
+    message: json.loads on external data - validate the shape.
+    pattern: json.loads(...)

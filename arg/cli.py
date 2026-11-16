@@ -775,6 +775,25 @@ def cmd_zap_diff(a):
     return {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}[res["decision"]]
 
 
+def cmd_sarif_compare(a):
+    """SARIF 2.1.0 보고서 두 개(base, head)를 비교해 PR 이 만든 변화로 판정한다(#171). fail/not_ready 는 종료 코드 1."""
+    from . import sarif as sf
+    try:
+        res = sf.compare(sf.load_report(a.base), sf.load_report(a.head), a.fail_on.upper(), a.warn_on.upper(), a.allow_drift)
+    except sf.SarifError as e:
+        print("arg sarif-compare:", e, file=sys.stderr)
+        return 2
+    md = sf.markdown(res)
+    if a.out:
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.md:
+        pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.md).write_text(md, encoding="utf-8")
+    print(md)
+    return {"pass": 0, "warn": 0, "fail": 1, "not_ready": 1}[res["decision"]]
+
+
 def cmd_web_check(a):
     """배포된 URL 의 응답 헤더를 점검한다(#154). 헤더 경고는 차단하지 않고(warn) 종료 코드 0, 요청 실패는 2."""
     from . import webcheck as wc
@@ -1220,6 +1239,12 @@ def main(argv=None):
     zd_.add_argument("--ignore-file", help='무시 목록 JSON {"ignore":[{"id","reason","expires"?}]} — 사유 필수, 만료되면 다시 센다')
     zd_.add_argument("--allow-drift", action="store_true", help="ZAP 버전·대상·점검 범위 불일치를 not_ready 로 보지 않는다(주의로만 표시)")
     zd_.add_argument("--out"); zd_.add_argument("--md"); zd_.set_defaults(fn=cmd_zap_diff)
+    sf_ = sub.add_parser("sarif-compare", help="SARIF 2.1.0 보고서(CodeQL·Semgrep 등) 두 개를 비교해 PR 이 만든 변화로 판정(#171, 스캐너는 외부 도구)")
+    sf_.add_argument("base"); sf_.add_argument("head")
+    sf_.add_argument("--fail-on", default="error", choices=["error", "warning", "note", "ERROR", "WARNING", "NOTE"], help="이 수준 이상의 새 지적이 있으면 FAIL(기본 error)")
+    sf_.add_argument("--warn-on", default="warning", choices=["error", "warning", "note", "ERROR", "WARNING", "NOTE"], help="이 수준 이상이면 WARN(기본 warning)")
+    sf_.add_argument("--allow-drift", action="store_true", help="도구 이름·버전 불일치를 not_ready 로 보지 않는다(실행 실패·결과 없음은 계속 차단)")
+    sf_.add_argument("--out"); sf_.add_argument("--md"); sf_.set_defaults(fn=cmd_sarif_compare)
     wcp = sub.add_parser("web-check", help="배포된 URL 의 응답 헤더 점검(#154, 모델 호출 없음)")
     wcp.add_argument("url"); wcp.add_argument("--allow-private", action="store_true", help="사설·루프백 주소 허용(로컬 시험용, 기본은 막음)")
     wcp.add_argument("--no-probe", action="store_true", help="이상 입력 요청(스택 트레이스 점검)을 보내지 않는다(요청 1회만)")
