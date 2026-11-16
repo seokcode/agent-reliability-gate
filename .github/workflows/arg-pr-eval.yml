@@ -42,7 +42,7 @@ jobs:
       - name: Check out the PR base next to the head
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
+        run: rm -rf "$RUNNER_TEMP/base" && git worktree prune && git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"   # self-hosted: workspace persists between runs
       - name: Run base (PR base commit)
         working-directory: ${{ runner.temp }}/base
         run: >-

@@ -39,7 +39,6 @@ data:
       echo "${GH_SHA}  /tmp/gh.tgz" | sha256sum -c -
       mkdir -p "$S/bin" && tar -xzf /tmp/gh.tgz -C /tmp && cp "/tmp/gh_${GH_V}_linux_amd64/bin/gh" "$S/bin/gh" && rm -rf /tmp/gh.tgz /tmp/gh_*
     fi
-    echo "$S/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" > /home/runner/.path    # job PATH
     if [ -f "$S/.runner" ]; then
       cp "$S/.runner" "$S/.credentials" "$S/.credentials_rsaparams" /home/runner/
     else
@@ -71,6 +70,7 @@ spec:
             - { name: RUNNER_URL, value: "https://github.com/seokcode/agent-reliability-gate" }
             - { name: RUNNER_NAME, value: "zadara-arg-ci-1" }
             - { name: RUNNER_ALLOW_RUNASROOT, value: "0" }
+            - { name: PATH, value: "/state/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }   # gh lives in /state/bin
           securityContext:
             runAsUser: 1001
             allowPrivilegeEscalation: false
