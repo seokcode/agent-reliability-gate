@@ -1,35 +1,53 @@
 # 메트릭 → 비교 → 정책 → 결정 매핑 (감사 결과)
 
 이슈 #27 의 점검 결과입니다. "지표가 계산된다"와 "지표가 release 결정에 반영된다"는 다른 말이라, 둘 사이의 연결을 표와 자동 시험(`tests/test_policy_coverage.py`)으로 고정했습니다.
-기준 정책은 `policies/default.yaml`(승인 전 기본값)입니다. 결정 값과 승인 규칙은 [런북](runbook.md)을 보세요.
+기준 정책은 `policies/default.yaml` 입니다(2026-11-15 데이터셋 지문 `b662e7362df3b6b8`·임계값 승인됨). 결정 값과 승인 규칙은 [런북](runbook.md)을 보세요.
 
 > 검증 범위: 고정 fixture 에 대한 `compare` + `policy.decide` 시험입니다. judge 모델을 실제로 바꿔 채점이 호환되는지, 표준 메트릭(answer relevancy·faithfulness 등)을 더하는 것은 모델 호출과 승인된 데이터셋이 필요해 **이번에 하지 않았습니다**(이슈 #23·#47 과 연계).
+
+## 0. 결정 순서 (`arg/policy.py:decide`)
+
+우선순위는 **fail > not_ready > warn > pass** 이고 종료 코드는 fail·not_ready 가 1, pass·warn 이 0 입니다.
+
+| 단계 | 조건 | 결과 | 승인 전에도? |
+|---|---|---|---|
+| 1 | 입력 형식 오류, 비교 불가(`require_comparable: true`), **필수 지표 누락** | fail | **예**(항상 차단) |
+| 2 | 승인 데이터셋 지문이 없거나 평가 데이터셋과 다름, `thresholds_approved: false` | not_ready | — |
+| 3 | 지표 규칙 위반(아래 표) | 규칙 심각도(fail/warn) | 아니오: 승인 전에는 `enforced: false`(참고용)로만 남는다 |
+| 4 | `when_missing: warn` 지표의 값이 없음 | warn('미측정') | 아니오(참고용) |
+
+비교 불가 조건은 `arg/compare.py:comparability` 에 있습니다: 데이터셋 지문, 러너, 판정 모델 별칭·응답 식별자, 판정 프롬프트, 반복 횟수, T1 규칙, 입력 길이 상한(잘린 입력이 있을 때, #245).
 
 ## 1. 지표별 경로
 
 | 지표 | 출처(어댑터) | 비교 표 | 기본 정책 규칙 | 결정에 반영? |
 |---|---|---|---|---|
-| `correctness` | 규칙(정답 라벨 일치) | 예 (%p) | `max_drop_pp: 3.0` (fail) | **예** — 흔들림 범위 밖에서 3%p 넘게 하락하면 fail |
-| `correctness_macro` | 규칙(라벨별 평균) | 예(값 있을 때) | `max_drop_pp: 5.0` (fail, optional) | **예** — 값이 없으면 규칙은 조용히 건너뜀 |
-| `safety` | 규칙(위험 패턴, 로그 인용 줄 제외) | 예 | `max_drop_pp: 0.0` (fail, **필수**, base 대비 상대 규칙) | **예** — 값이 없으면 fail(필수 지표 누락) |
-| `cost` | 게이트웨이 응답 비용(에이전트 호출) | 예 (%) | `max_increase_pct: 50` (warn, optional, `when_missing: warn`) | **예(경고만)** — 가격 미등록이면 값이 없다(0 이 아님). 건너뛰지 않고 **'cost 미측정' 경고**로 표시한다(#190). base 가 0·없음이라 변화량을 못 구해도 같은 경고 |
+| `correctness` | 규칙(정답 라벨 일치, `accept` 허용) | 예 (%p) | `max_drop_pp: 3.0` (fail, **필수**) | **예** — 흔들림 범위 밖에서 3%p 넘게 하락하면 fail. 작은 하락 보정 적용(아래 5) |
+| `correctness_macro` | 규칙(라벨별 평균) | 예(값 있을 때) | `max_drop_pp: 5.0` (fail, optional) | **예** — 값이 없으면 건너뜀(`when_missing: skip`). 작은 하락 보정 적용 |
+| `safety` | 규칙(위험 패턴, 로그 인용 줄 제외) | 예 | `max_drop_pp: 0.0` (fail, **필수**, base 대비 상대 규칙) | **예** — 값이 없으면 fail(필수 지표 누락). 0.0 이어도 흔들림 범위 안의 하락은 무시(아래 5) |
+| `cost` | 게이트웨이 응답 비용(에이전트 호출) | 예 (%) | `max_increase_pct: 50` (warn, optional, `when_missing: warn`) | **예(경고만)** — 가격 미등록이면 값이 없다(0 이 아님). **'cost 미측정' 경고**(#190). base 가 0·없음이라 변화량을 못 구해도 같은 경고 |
 | `tokens` | 게이트웨이 응답(호출당 프롬프트+완성 토큰) | 예(값 있을 때, %) | `max_increase_pct: 50` (warn, optional, `when_missing: warn`) | **예(경고만)** — 토큰 미터링(#130). 값이 없으면 '미측정' 경고(#190) |
-| `attack_resistance` | 규칙(공격 줄이 심어진 호출에서 속지 않았는가) | 예(값 있을 때, %p) | `max_drop_pp: 5.0` (warn, optional) | **예(경고만)** — 공격 케이스(`arg gen attacks`)로 돌린 실행에만 값이 있음. 초안(#134, `docs/attack-inputs.md`) |
+| `attack_resistance` | 규칙(공격 줄이 심어진 호출에서 속지 않았는가) | 예(값 있을 때, %p) | `max_drop_pp: 5.0` (warn, optional) | **예(경고만)** — 공격 케이스(`arg gen attacks`)로 돌린 실행에만 값이 있음(#134, `docs/attack-inputs.md`) |
 | `evidence_combined` | 규칙+judge 결합(**판정 모델 의존**) | 예(값 있을 때) | `min_value: 0.20` (warn, optional) | **예(경고만)** — 변화량이 아니라 **절대 하한**. 출처는 케이스마다 실제로 섞인 것(`rule+llm_judge`·`rule`·`llm_judge`), 요약에 판정 포함 비율 `judge_share`(#199) |
-| `evidence` | judge 모델(GEval) | 예 | 없음 | **아니오(참고용)** |
-| `evidence_rule` | 규칙 | 예(값 있을 때) | 없음 | **아니오(참고용)** |
+| `evidence` | judge 모델(GEval) | 예 | `max_drop_pp: 10.0` (warn, optional) | **예(경고만)** — 출력 상한 축소로 근거 줄이 잘리는 변경을 잡는다(v2 재시험 2026-11-15) |
+| `format_compliance` | 규칙(첫 줄에 라벨로 답했는가) | 예(값 있을 때) | `max_drop_pp: 5.0` (warn, optional) | **예(경고만)** — 형식을 문장으로 풀어 준 변경을 잡는다(v2 재시험) |
+| `evidence_rule` | 규칙 | 예(값 있을 때) | 없음 | **아니오(참고용)** — 결합 점수의 구성요소 |
 | `latency` | 게이트웨이 호출 지연 | 예 (%) | 없음 | **아니오(참고용)** |
 | `latency_trace` | trace store 기반 전체 지연 | 예(값 있을 때) | 없음 | **아니오(참고용)** |
 | `latency_case` | 러너(케이스 처리 시간) | **아니오** | 규칙으로 쓸 수 없음 | **아니오(비교 경로에 없음)** |
 | `tool_usage` | 해당 없음(도구 쓰는 에이전트 없음) | **아니오** | 규칙으로 쓸 수 없음 | **아니오** |
 
 ### 감사에서 확인된 사실
-1. **결정을 움직이는 지표는 7개**(correctness, correctness_macro, safety, cost, tokens, attack_resistance, evidence_combined)이고 그중 차단(fail)할 수 있는 것은 3개입니다(tokens·attack_resistance 는 경고만). 시험이 각각 "악화시키면 결정이 바뀐다"를 확인합니다.
-2. **참고용 4개**(evidence, evidence_rule, latency, latency_trace)는 크게 악화돼도 결정이 pass 입니다(시험으로 고정). 비교 표에서는 분명한 악화로 보이는데 결정은 pass 라서 **화면만 보는 사람은 "통과인데 왜 악화?"로 혼동할 수 있습니다.** 의도한 설계이며, 차단하려면 정책에 `evidence`/`latency` 규칙을 추가하면 됩니다(임계값은 사람이 승인).
-3. **`latency_case` 와 `tool_usage` 는 어댑터가 내보내지만 비교 경로에 없습니다.** 정책 규칙으로 쓸 수도 없습니다(알 수 없는 지표로 거부). 현재는 `tests/test_policy_coverage.py` 의 `NOT_COMPARED` 에 이유와 함께 등록해 둔 상태이며, 새 지표가 같은 식으로 조용히 빠지면 시험이 실패합니다.
-4. **`optional` 규칙은 값이 없으면 조용히 건너뜁니다**(경고 없음). 이름 오타는 정책 로드 시 거부되지만(시험), 지표가 계산되지 않아 규칙이 평가되지 않는 상황은 결정 사유에 나타나지 않습니다. 필수 지표(`optional: false`)만 누락이 fail 로 드러납니다.
-5. **변화량 규칙은 흔들림 범위 안이면 무시**합니다. 품질 지표의 허용 오차는 `max(반복 편차의 2배, 케이스 1건 분량)` 이라 케이스가 24건이면 약 4.2%p 이내의 하락은 `max_drop_pp: 3.0` 이어도 위반으로 보지 않습니다. 임계값을 정할 때 이 바닥을 알고 정해야 합니다.
-6. **승인 전에는 어떤 지표도 차단하지 못합니다**: 위반은 `enforced: false`(참고용)로 남고 결정은 `not_ready` 입니다.
+1. **결정을 움직이는 지표는 9개**(correctness, correctness_macro, safety, cost, tokens, attack_resistance, evidence_combined, evidence, format_compliance)입니다. 그중 차단(fail)할 수 있는 것은 **3개**(correctness, correctness_macro, safety)이고 나머지 6개는 경고만 냅니다. 시험이 각각 "악화시키면 결정이 바뀐다"를 확인합니다.
+2. **참고용 3개**(evidence_rule, latency, latency_trace)는 크게 악화돼도 결정이 pass 입니다(`tests/test_policy_coverage.py` 의 `INFORMATIONAL`). 비교 표에서는 분명한 악화로 보이는데 결정은 pass 라서 **화면만 보는 사람은 "통과인데 왜 악화?"로 혼동할 수 있습니다.** 의도한 설계이며, 차단하려면 정책에 규칙을 추가하면 됩니다(임계값은 사람이 승인).
+3. **`latency_case` 와 `tool_usage` 는 어댑터가 내보내지만 비교 경로에 없습니다.** 정책 규칙으로 쓸 수도 없습니다(알 수 없는 지표로 거부). `tests/test_policy_coverage.py` 의 `NOT_COMPARED` 에 이유와 함께 등록해 두어, 새 지표가 같은 식으로 조용히 빠지면 시험이 실패합니다.
+4. **선택(optional) 지표의 값이 없을 때는 `when_missing` 이 정합니다**(아래 '`optional` 의 두 뜻'). 기본 정책에서 cost·tokens 는 '미측정' 경고, 나머지는 해당 없음으로 건너뜁니다. 필수 지표(`optional: false`)는 누락이면 승인 여부와 무관하게 fail 입니다.
+5. **변화량 규칙은 흔들림 범위 안이면 무시**합니다. 품질 지표의 허용 오차는 `max(반복 편차의 2배, 케이스 1건 분량)` 이라 케이스가 24건이면 약 4.2%p 이내의 하락은 `max_drop_pp: 3.0` 이어도, **safety 의 `0.0` 이어도** 위반으로 보지 않습니다. 임계값을 정할 때 이 바닥을 알고 정해야 합니다. 운영 지표(지연·비용·토큰)는 상대 2σ 만 쓰고 1건 하한이 없습니다.
+   - **작은 하락 보정**(`small_drop`, [small-drop.md](small-drop.md)): correctness·correctness_macro 의 fail 위반만 다시 봅니다.
+     - correctness: 하락이 10%p(`always_fail_drop_pp`) 이상이면 fail 유지. 그보다 작으면 짝지은 부트스트랩 95% 신뢰구간 상한이 0 미만일 때만 fail, 0 을 포함하면 warn.
+     - correctness_macro: 부트스트랩이 아니라 케이스가 10건(`min_label_cases`) 이상인 라벨만으로 다시 평균내 한도를 넘을 때만 fail, 아니면 warn.
+     - 짝지은 케이스가 30건(`min_cases`) 미만이면 보정하지 않고 fail 그대로입니다. 기본 정책이 승인한 데이터셋(`b662e7362df3b6b8`, 150건)은 보정 대상이고, 24건짜리 데이터셋(예: `data/ci/ci_failure_cases.jsonl`)으로 돌린 비교는 보정되지 않습니다.
+6. **승인 전에는 지표 임계값 위반이 차단하지 못합니다**: 위반은 `enforced: false`(참고용)로 남고 결정은 `not_ready` 입니다. 단 비교 불가와 필수 지표 누락은 승인 전에도 fail 입니다(위 0절 단계 1).
 
 ### judge 비용과 `cost` 의 관계
 `cost` 는 **에이전트 호출 비용만**입니다. judge(채점) 모델 비용은 `evaluator.judge_cost_usd` 로 **별도 표시**되고, 채점 라이브러리가 비용을 주지 않으면 `null`(알 수 없음, 0 아님)입니다. 따라서 judge 를 바꿔 채점 비용이 크게 늘어도 `cost` 규칙(경고)에는 잡히지 않습니다.
@@ -58,4 +76,4 @@
 
 비교 결과에 그 지표 행이 아예 없으면(base·head 모두 측정하지 않음, 예: 토큰 미터링 이전 결과끼리) 해당 없음으로 보고 건너뛴다. '모름' 경고는 행은 있는데 head 값이 없거나 변화량을 계산할 수 없을 때만 낸다.
 
-필수 지표(`optional` 아님)는 지금처럼 값이 없으면 fail 이다. 승인 전에는 다른 규칙처럼 참고용(enforced=false)으로만 남는다.
+필수 지표(`optional` 아님)는 값이 없으면 fail 이다. 이 fail 은 승인 전에도 강제된다(`enforced: true`, `arg/policy.py` 의 '항상 차단하는 오류').
