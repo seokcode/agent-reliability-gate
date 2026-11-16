@@ -985,11 +985,17 @@ def cmd_rejudge(a):
     from . import rejudge as rj
     _stdout()
     raw = json.loads(pathlib.Path(a.raw).read_text(encoding="utf-8"))
-    out = rj.rejudge(raw, a.cases, a.judge)
+    try:
+        out = rj.rejudge(raw, a.cases, a.judge)
+    except (ValueError, rj.JudgeFailed) as e:
+        print(f"다시 채점하지 않음: {e}", file=sys.stderr)
+        return 2
     _w(a.out, out)
     ag = rj.agreement(raw, out)
+    errors = sum(1 for v in out["scores"].values() if v["score"] is None)
     print(json.dumps({"judge": a.judge, "original_judge": out["original_judge"], **{k: ag[k] for k in ("n", "agreement", "kappa", "mean_abs_score_diff")},
-                      "judge_calls": out["usage"]["calls"]}, ensure_ascii=False))
+                      "judge_calls": out["usage"]["calls"], "truncated": out["usage"].get("truncated", 0), "unscored": errors},
+                     ensure_ascii=False))
     return 0
 
 

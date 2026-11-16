@@ -16,6 +16,22 @@ from . import common as ac
 THRESHOLD = 0.5
 
 
+class JudgeFailed(RuntimeError):
+    """Every judge call failed (key, quota, model name ...): an agreement of n=0 would look like a result."""
+
+
+def check_same_inputs(raw: dict, cases_digest: str, judge_prompt_digest: str | None) -> None:
+    """Refuse to compare when the judge would not see what the original judge saw: other case contents or another judge prompt."""
+    cfg = raw.get("config") or {}
+    want = cfg.get("cases_digest")
+    if not want or want != cases_digest:
+        raise ValueError(f"cases 파일 지문({cases_digest})이 원래 실행의 지문({want})과 다르다: 같은 입력으로 채점한 비교가 아니다")
+    orig = (cfg.get("judge_prompt_info") or {}).get("digest")
+    if not orig or orig != judge_prompt_digest:
+        raise ValueError(f"원래 실행의 판정 프롬프트 지문({orig})이 현재 권장 판정 프롬프트({judge_prompt_digest})와 다르다: "
+                         "같은 기준으로 채점한 비교가 아니다")
+
+
 def _judge_calls(raw: dict) -> list[dict]:
     return [c for c in raw["calls"] if c.get("label_source") != "rule" and c.get("text") is not None]
 
@@ -75,7 +91,9 @@ def rejudge(raw: dict, cases_path: str | pathlib.Path, judge: str, max_input_cha
     missing = [c["case_id"] for c in calls if c["case_id"] not in logs]
     if missing:
         raise ValueError(f"raw 의 케이스가 cases 파일에 없다(다른 데이터셋?): {sorted(set(missing))[:5]}")
-    metric = GEval(name="evidence", criteria=_prompts.resolve_judge().evidence.text,
+    jset = _prompts.resolve_judge()
+    check_same_inputs(raw, ac.cases_digest(cases_path), jset.info().get("digest"))
+    metric = GEval(name="evidence", criteria=jset.evidence.text,
                    evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT], model=Judge(), threshold=THRESHOLD,
                    async_mode=True)
     tcs = [LLMTestCase(name=f"{c['case_id']}#r{c['rep']}", input=ac.cap_input(logs[c["case_id"]], cap)[0], actual_output=c["text"])
@@ -89,6 +107,9 @@ def rejudge(raw: dict, cases_path: str | pathlib.Path, judge: str, max_input_cha
         m = tr.metrics_data[0] if tr.metrics_data else None
         scores[f"{cid}#r{rep}"] = {"score": m.score if m else None, "success": bool(m.success) if m and m.score is not None else None,
                                    "error": (m.error if m else "no result")}
+    if scores and all(v["score"] is None for v in scores.values()):
+        first = next((v["error"] for v in scores.values() if v["error"]), "unknown")
+        raise JudgeFailed(f"모든 판정 호출이 실패했다({len(scores)}건). 첫 오류: {str(first)[:200]}")
     return {"judge": judge, "source_run": raw["config"].get("run_id"), "original_judge": raw["config"].get("judge_model"),
             "cases_digest": raw["config"].get("cases_digest"), "usage": usage, "scores": scores}
 
