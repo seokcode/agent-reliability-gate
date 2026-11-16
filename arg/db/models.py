@@ -85,10 +85,46 @@ class Stamped:
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=func.now())
 
 
+# Fixed id of the seeded "default" organization (migration 0013). Projects created without an explicit org land here.
+DEFAULT_ORG_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
+DEFAULT_ORG_SLUG = "default"
+
+
+class TeamRole(str, enum.Enum):
+    team_admin = "team_admin"
+    member = "member"
+
+
+class Organization(Stamped, Base):
+    """Tenancy overlay (ADR-0001): organizations sit above projects without re-parenting them."""
+    __tablename__ = "organizations"
+    slug: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+
+
+class Team(Stamped, Base):
+    __tablename__ = "teams"
+    __table_args__ = (UniqueConstraint("org_id", "slug"),)
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    slug: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(200))
+
+
+class TeamMember(Stamped, Base):
+    """Team membership keyed by subject (the token/user natural key). Not yet used for permission checks (ADR-0002)."""
+    __tablename__ = "team_members"
+    __table_args__ = (UniqueConstraint("team_id", "subject"),)
+    team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    subject: Mapped[str] = mapped_column(String(200), index=True)
+    role: Mapped[TeamRole] = mapped_column(Enum(TeamRole, name="team_role"))
+
+
 class Project(Stamped, Base):
     __tablename__ = "projects"
     slug: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(200))
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True, default=DEFAULT_ORG_ID)
+    team_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("teams.id", ondelete="SET NULL"), index=True, nullable=True)
     # 프로젝트 월 예산(USD, #48). 비우면 예산 검사 없음. 클러스터 실행을 시작할 때 이번 달 사용액 + 실행 추정 비용과 비교한다
     monthly_budget_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     workspaces: Mapped[list["Workspace"]] = relationship(back_populates="project", cascade="all, delete-orphan")
@@ -430,6 +466,6 @@ class AuditLog(Stamped, Base):
     detail: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
 
 
-EXPECTED_TABLES = {"projects", "workspaces", "members", "membership_invitations", "users", "sessions", "accounts", "api_keys",
+EXPECTED_TABLES = {"organizations", "teams", "team_members", "projects", "workspaces", "members", "membership_invitations", "users", "sessions", "accounts", "api_keys",
                    "score_configs", "annotation_queues", "annotation_queue_items", "prompts", "prompt_labels",
                    "datasets", "dataset_items", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log"}
