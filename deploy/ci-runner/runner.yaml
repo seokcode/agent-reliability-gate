@@ -70,6 +70,8 @@ spec:
             - { name: RUNNER_URL, value: "https://github.com/seokcode/agent-reliability-gate" }
             - { name: RUNNER_NAME, value: "zadara-arg-ci-1" }
             - { name: RUNNER_ALLOW_RUNASROOT, value: "0" }
+            - { name: RUNNER_TOOL_CACHE, value: /opt/hostedtoolcache }    # same path as GitHub-hosted: setup-python builds are linked against it
+            - { name: AGENT_TOOLSDIRECTORY, value: /opt/hostedtoolcache }
             - { name: PATH, value: "/state/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }   # gh lives in /state/bin
           securityContext:
             runAsUser: 1001
