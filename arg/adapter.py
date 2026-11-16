@@ -329,7 +329,9 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                               **{k: ju[src] for k, src in (("judge_response_models", "response_models"), ("judge_sent_params", "sent_params"),
                                                            ("judge_applied_tweaks", "applied_tweaks")) if src in ju},
                               **_cross_fields(cfg, calls, raw.get("judge_cross_usage")),
-                              **({"t1_rules": list(cfg["t1_rules"]), "t1_rule_calls": int(cfg.get("t1_rule_calls", 0))} if cfg.get("t1_rules") else {})},
+                              **({"t1_rules": list(cfg["t1_rules"]), "t1_rule_calls": int(cfg.get("t1_rule_calls", 0))} if cfg.get("t1_rules") else {}),
+                              # 에이전트·판정 입력 길이 상한(#206). 예전 raw 에는 없어 키를 만들지 않는다(#245)
+                              **({"max_input_chars": int(cfg["max_input_chars"])} if cfg.get("max_input_chars") is not None else {})},
                 "repeats": cfg["repeats"], **({"tags": cfg["tags"]} if cfg.get("tags") else {})},
         "cases": cases, "summary": dict(summary, metrics=[m for m in summary["metrics"] if m])}
 
