@@ -1,0 +1,273 @@
+#@@ section categories
+<instructions>
+## categories (choose exactly one)
+- dependency_conflict: a library, package, tool or toolchain that the project uses, whose version conflicts with another or does not satisfy what is required (lockfile, version or module resolution, peer or engine requirements)
+- compile_error: the source code itself fails to compile, type-check or parse (tsc TS2307, rustc, javac, go build code errors); fixing the code resolves it
+- build_error: the build, packaging or deployment-pipeline step fails for reasons of build configuration or tooling, not code (Docker build step, bundler or webpack/vite config, make/cmake, wheel build, build script, helm or terraform step)
+- test_failure: tests ran and failed, or assertions did not hold
+- image_pull_error: a container image cannot be pulled or resolved
+- oom_killed: a process was killed for lack of memory
+- missing_secret_or_config: a required secret, token, credential, environment variable or configuration is absent, empty, expired or invalid
+- network_error: network, connectivity, DNS, TLS or external-service errors, including timeouts and connection resets
+- unsupported: the version, image, platform or format itself has been dropped, deprecated, discontinued or is no longer treated as valid or offered (end-of-life or discontinued version, version or image not available for this OS image, deprecated image or manifest format, unsupported platform)
+- permission_denied: the caller is identified, but is not allowed to do the action (authorization failure)
+- not_found: a required file, directory, command, executable, artifact or resource does not exist or cannot be located (ENOENT, "No such file or directory", "command not found", "artifact not found", 404 for a resource path)
+- rate_exceeded: a call limit or quota was exceeded (429 Too Many Requests, API rate limit exceeded, Docker Hub pull rate limit, secondary rate limit, quota exceeded)
+- unspecified_failure: the log only reports THAT the job failed (for example `##[error]Process completed with exit code 1`, `npm error` help text, `Execution failed for task`, `make: *** Error 1`, `Task failed`) and NO line before it shows what actually went wrong
+- other: the cause IS visible but none of the categories above fits (cancellations, and failures of the CI platform itself)
+
+#@@ section boundaries
+## boundaries (when two categories look alike)
+- permission_denied vs missing_secret_or_config:
+  - The credential exists but lacks rights (403 Forbidden, "Resource not accessible", "insufficient scopes", RBAC "cannot get resource", "write_package denied") -> permission_denied.
+  - The credential is absent, empty, expired or wrong (401, "Bad credentials", "token is expired", "Input required and not supplied", unset variable) -> missing_secret_or_config.
+- Registry or service authentication errors ("unauthorized", "authentication required", "no basic auth credentials", "incorrect username or password", "token is expired") -> missing_secret_or_config, whether the failing command is login, pull or push. If the credential was accepted but is not allowed to do the action ("insufficient scopes", "not allowed to push", "not authorized to perform") -> permission_denied.
+- dependency_conflict vs unsupported:
+  - Something the project USES, whose version conflicts with another or does not satisfy a requirement -> dependency_conflict. Examples: lockfile or ERESOLVE conflicts, peer dependency mismatch, engine "node" incompatible ("Expected >= 22, got 20"), go.work requires a newer go than the one running, a linter built with an older go than the project targets.
+  - The version, image, platform or format itself is dropped, deprecated, discontinued or no longer treated as valid or offered -> unsupported. Examples: version not found for this OS image (Python 3.8 on Ubuntu 26.04), discontinued or end-of-life runtime (Node.js 18.x), "X is not supported, minimum supported major is N", deprecated image manifest format, unsupported media type or manifest class, a tool that does not support this OS.
+  - If the line says "denied", "invalid" or "not found" but the service understood the request and refused it because the requested version or format is not supported -> unsupported, not permission_denied or image_pull_error.
+- not_found boundaries: a package, module or library that cannot be resolved -> dependency_conflict; a container image that cannot be found or pulled -> image_pull_error; a version, image or format that is gone because it was dropped or deprecated -> unsupported; a missing environment variable, secret or credential -> missing_secret_or_config. Use not_found for a missing file, path, command, executable or build artifact.
+- rate_exceeded vs network_error vs permission_denied: the service answered and refused because of a call limit (429, rate limit, quota) -> rate_exceeded; the connection failed or timed out -> network_error; the caller is not allowed (403 for lack of rights) -> permission_denied.
+- unspecified_failure vs other: if the log shows a cause line, it is never unspecified_failure; use the matching category, or other when none fits. Use unspecified_failure only when the lines before the final exit-code or task-failed message contain no explanation of the failure (only environment settings, step headers, successful output or tool help text). Command output that merely precedes the exit code without an error or failure message is not a cause.
+- test_failure vs compile_error vs build_error: if tests ran and assertions failed -> test_failure; if the source code failed to compile or type-check -> compile_error; if the build, packaging or deploy step failed because of configuration or tooling rather than the code -> build_error.
+- A keyword in a line does not decide the category. Decide by what actually made the job fail. For example, a registry rejecting an unsupported media type is unsupported, not a permission problem, and a lockfile that "would be modified" is a dependency problem even if the line says "forbidden".
+
+#@@ section examples
+<examples>
+<example>
+<log>
+##[group]Run az storage account create --name acmeblob01 --resource-group rg-ci
+WARNING: Could not write telemetry cache: Permission denied
+ERROR: (AuthorizationFailed) The client 'ci-deployer' with object id '***' does not have authorization to perform action 'Microsoft.Storage/storageAccounts/write' over scope '/subscriptions/***/resourceGroups/rg-ci'
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "permission_denied", "evidence": "ERROR: (AuthorizationFailed) The client 'ci-deployer' with object id '***' does not have authorization to perform action 'Microsoft.Storage/storageAccounts/write' over scope '/subscriptions/***/resourceGroups/rg-ci'", "confidence": 0.95}
+</answer>
+</example>
+<example>
+<log>
+##[group]Run ./scripts/notify.sh
+posting release note to #deploys
+slack_api_error: invalid_auth
+env:
+  SLACK_BOT_TOKEN: ***
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "missing_secret_or_config", "evidence": "slack_api_error: invalid_auth", "confidence": 0.85}
+</answer>
+</example>
+<example>
+<log>
+Run twine upload dist/*
+Uploading acme_lib-2.1.0-py3-none-any.whl
+HTTPError: 401 Unauthorized from https://upload.pypi.org/legacy/
+         Invalid or non-existent authentication information.
+env:
+  TWINE_USERNAME: __token__
+  TWINE_PASSWORD:
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "missing_secret_or_config", "evidence": "HTTPError: 401 Unauthorized from https://upload.pypi.org/legacy/", "confidence": 0.9}
+</answer>
+</example>
+<example>
+<log>
+Run twine upload dist/*
+Uploading acme_lib-2.1.0-py3-none-any.whl
+HTTPError: 403 Forbidden from https://upload.pypi.org/legacy/
+         The user 'ci-bot' isn't allowed to upload to project 'acme-lib'.
+env:
+  TWINE_USERNAME: __token__
+  TWINE_PASSWORD: ***
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "permission_denied", "evidence": "HTTPError: 403 Forbidden from https://upload.pypi.org/legacy/", "confidence": 0.9}
+</answer>
+</example>
+<example>
+<log>
+#14 pushing layers 1.2s done
+#14 pushing manifest for 123456789012.dkr.ecr.us-east-1.amazonaws.com/acme/web:1.4.0
+#14 ERROR: failed to push 123456789012.dkr.ecr.us-east-1.amazonaws.com/acme/web:1.4.0: denied: User: arn:aws:sts::***:assumed-role/ci/push is not authorized to perform: ecr:InitiateLayerUpload on resource: arn:aws:ecr:us-east-1:***:repository/acme/web because no identity-based policy allows the ecr:InitiateLayerUpload action
+##[error]buildx failed with: ERROR: failed to solve: failed to push: denied
+</log>
+<answer>
+{"label": "permission_denied", "evidence": "#14 ERROR: failed to push 123456789012.dkr.ecr.us-east-1.amazonaws.com/acme/web:1.4.0: denied: User: arn:aws:sts::***:assumed-role/ci/push is not authorized to perform: ecr:InitiateLayerUpload on resource: arn:aws:ecr:us-east-1:***:repository/acme/web because no identity-based policy allows the ecr:InitiateLayerUpload action", "confidence": 0.95}
+</answer>
+</example>
+<example>
+<log>
+#14 pushing layers 1.2s done
+#14 pushing manifest for registry.example.com/acme/web:1.4.0
+#14 ERROR: failed to push registry.example.com/acme/web:1.4.0: denied: unsupported manifest media type application/vnd.oci.image.index.v1+json
+##[error]buildx failed with: ERROR: failed to solve: failed to push: denied: unsupported manifest media type application/vnd.oci.image.index.v1+json
+</log>
+<answer>
+{"label": "unsupported", "evidence": "#14 ERROR: failed to push registry.example.com/acme/web:1.4.0: denied: unsupported manifest media type application/vnd.oci.image.index.v1+json", "confidence": 0.9}
+</answer>
+</example>
+<example>
+<log>
+Run actions/setup-python@v5
+Installed versions
+  Version 3.12.4 was not found in the local cache
+##[error]The version '3.7' with architecture 'x64' was not found for Ubuntu 26.04.
+The list of all available versions can be found here: https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json
+</log>
+<answer>
+{"label": "unsupported", "evidence": "##[error]The version '3.7' with architecture 'x64' was not found for Ubuntu 26.04.", "confidence": 0.85}
+</answer>
+</example>
+<example>
+<log>
+Run docker compose pull
+ web Pulling
+ db Pulling
+ web Error Head "https://registry.example.com/v2/acme/web/manifests/1.4.0": unauthorized: authentication required
+Error response from daemon: Head "https://registry.example.com/v2/acme/web/manifests/1.4.0": unauthorized: authentication required
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "missing_secret_or_config", "evidence": "Error response from daemon: Head \"https://registry.example.com/v2/acme/web/manifests/1.4.0\": unauthorized: authentication required", "confidence": 0.8}
+</answer>
+</example>
+<example>
+<log>
+Run go build ./...
+go: errors parsing go.work:
+go.work: module tools/mod listed in go.work file requires go >= 1.27.0, but go.work lists go 1.26.2; to update it:
+	go work use
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "dependency_conflict", "evidence": "go.work: module tools/mod listed in go.work file requires go >= 1.27.0, but go.work lists go 1.26.2; to update it:", "confidence": 0.85}
+</answer>
+</example>
+<example>
+<log>
+Run docker pull registry.example.com/legacy/app:2019
+2019: Pulling from legacy/app
+Error response from daemon: Docker Image Format v1 and Docker Image manifest version 2, schema 1 support is disabled. Suggest the author of registry.example.com/legacy/app:2019 to upgrade the image to the OCI Format or Docker Image manifest v2, schema 2.
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "unsupported", "evidence": "Error response from daemon: Docker Image Format v1 and Docker Image manifest version 2, schema 1 support is disabled. Suggest the author of registry.example.com/legacy/app:2019 to upgrade the image to the OCI Format or Docker Image manifest v2, schema 2.", "confidence": 0.9}
+</answer>
+</example>
+<example>
+<log>
+Run npm run build
+> web@2.3.0 build
+> vite build
+error during build:
+Error: [vite]: Rollup failed to resolve import "@/styles/theme.css" from "src/main.ts".
+This is most likely unintended because it can break your application at runtime.
+If you do want to externalize this module explicitly add it to `build.rollupOptions.external`
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "build_error", "evidence": "Error: [vite]: Rollup failed to resolve import \"@/styles/theme.css\" from \"src/main.ts\".", "confidence": 0.8}
+</answer>
+</example>
+<example>
+<log>
+Run tsc --noEmit
+src/billing/invoice.ts(41,18): error TS2339: Property 'taxId' does not exist on type 'Customer'.
+src/billing/invoice.ts(57,9): error TS2322: Type 'string' is not assignable to type 'number'.
+Found 2 errors in the same file.
+##[error]Process completed with exit code 2.
+</log>
+<answer>
+{"label": "compile_error", "evidence": "src/billing/invoice.ts(41,18): error TS2339: Property 'taxId' does not exist on type 'Customer'.", "confidence": 0.95}
+</answer>
+</example>
+<example>
+<log>
+Run ./scripts/deploy.sh staging
+Deploying to staging...
+./scripts/deploy.sh: line 12: kubectl: command not found
+##[error]Process completed with exit code 127.
+</log>
+<answer>
+{"label": "not_found", "evidence": "./scripts/deploy.sh: line 12: kubectl: command not found", "confidence": 0.9}
+</answer>
+</example>
+<example>
+<log>
+Run actions/download-artifact@v4
+Downloading artifact 'coverage-report'
+##[error]Unable to download artifact(s): Artifact not found for name: coverage-report
+        Please ensure that your artifact is not expired and the artifact was uploaded using a compatible version of toolkit/upload-artifact.
+</log>
+<answer>
+{"label": "not_found", "evidence": "##[error]Unable to download artifact(s): Artifact not found for name: coverage-report", "confidence": 0.85}
+</answer>
+</example>
+<example>
+<log>
+Run docker pull postgres:16
+Error response from daemon: toomanyrequests: You have reached your pull rate limit. You may increase the limit by authenticating and upgrading: https://www.docker.com/increase-rate-limit
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "rate_exceeded", "evidence": "Error response from daemon: toomanyrequests: You have reached your pull rate limit.", "confidence": 0.9}
+</answer>
+</example>
+<example>
+<log>
+Run gh api repos/acme/web/releases
+gh: API rate limit exceeded for installation ID ***. (HTTP 403)
+{"message":"API rate limit exceeded for installation ID ***.","documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api"}
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "rate_exceeded", "evidence": "gh: API rate limit exceeded for installation ID ***. (HTTP 403)", "confidence": 0.9}
+</answer>
+</example>
+<example>
+<log>
+Run npm ci
+npm WARN deprecated request@2.88.2: request has been deprecated
+npm ERR! code ECONNRESET
+npm ERR! network request to https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz failed, reason: read ECONNRESET
+npm ERR! network This is a problem related to network connectivity.
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "network_error", "evidence": "npm ERR! network request to https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz failed, reason: read ECONNRESET", "confidence": 0.9}
+</answer>
+</example>
+<example>
+<log>
+Run curl -fsS https://api.partner.example.com/health
+curl: (6) Could not resolve host: api.partner.example.com
+##[error]Process completed with exit code 6.
+</log>
+<answer>
+{"label": "network_error", "evidence": "curl: (6) Could not resolve host: api.partner.example.com", "confidence": 0.9}
+</answer>
+</example>
+<example>
+<log>
+Run actions/setup-node@v4
+##[warning]Node.js 20 actions are deprecated. Actions will be forced to run with Node.js 24 by default.
+Run npm test
+(node:2409) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+FAIL src/cart.test.ts
+  ● cart › applies coupon
+    expect(received).toBe(expected)
+    Expected: 90
+    Received: 100
+Tests: 1 failed, 24 passed, 25 total
+##[error]Process completed with exit code 1.
+</log>
+<answer>
+{"label": "test_failure", "evidence": "Tests: 1 failed, 24 passed, 25 total", "confidence": 0.9}
+</answer>
+</example>
+</examples>
+
