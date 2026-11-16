@@ -92,7 +92,7 @@ def load_weights() -> dict:
     """보정된 가중치. 파일이 없으면 판정만(w_rule=0) 쓰던 이전 동작과 같다."""
     if WEIGHTS_PATH.exists():
         return json.loads(WEIGHTS_PATH.read_text(encoding="utf-8"))
-    return {"w_rule": 0.0, "w_judge": 1.0, "weak_threshold": 0.20, "judge_policy": "always", "version": "default"}
+    return {"w_rule": 0.0, "w_judge": 1.0, "weak_threshold": 0.20, "version": "default"}
 
 
 def combine(rule_score, judge_score, w=None):
@@ -104,17 +104,6 @@ def combine(rule_score, judge_score, w=None):
         return None
     tot = sum(wt for wt, _ in parts)
     return sum(wt * v for wt, v in parts) / tot
-
-
-def needs_judge(rule_score, w=None) -> bool:
-    """판정을 부를지 정한다. 'always'면 항상, 'inconclusive'면 규칙이 결론을 못 낸 때(없음/일부만 일치)만."""
-    w = w or load_weights()
-    pol = w.get("judge_policy", "always")
-    if pol == "always":
-        return True
-    if pol == "never":
-        return False
-    return rule_score is None or 0.0 < rule_score < 1.0
 
 
 def is_weak(score, w=None):
