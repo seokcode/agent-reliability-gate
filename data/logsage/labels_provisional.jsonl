@@ -1,0 +1,94 @@
+{"id": "logsage-AutoGPT-pair_2", "label": "compile_error", "status": "provisional", "labelers": {"claude": "compile_error", "syn-pro": "compile_error"}, "agreed": true, "note": ""}
+{"id": "logsage-LLMs-from-scratch-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "compile_error", "syn-pro": "other"}, "agreed": false, "note": "Ruff lint check reported the notebook file as invalid JSON; check-tool findings count as other under C안."}
+{"id": "logsage-LLMs-from-scratch-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "compile_error", "syn-pro": "other"}, "agreed": false, "note": "Ruff lint check reported the notebook file as invalid JSON; check-tool findings count as other under C안."}
+{"id": "logsage-PowerShell-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-bruno-pair_1", "label": "compile_error", "status": "provisional", "labelers": {"claude": "compile_error", "syn-pro": "compile_error"}, "agreed": true, "note": ""}
+{"id": "logsage-bubbletea-pair_1", "label": "unspecified_failure", "status": "provisional", "labelers": {"claude": "unspecified_failure", "syn-pro": "other"}, "agreed": false, "note": "Excerpt has only setup output and a cache warning; no error or cause line."}
+{"id": "logsage-bubbletea-pair_2", "label": "unspecified_failure", "status": "provisional", "labelers": {"claude": "unspecified_failure", "syn-pro": "unspecified_failure"}, "agreed": true, "note": ""}
+{"id": "logsage-bubbletea-pair_4", "label": "dependency_conflict", "status": "provisional", "labelers": {"claude": "dependency_conflict", "syn-pro": "dependency_conflict"}, "agreed": true, "note": ""}
+{"id": "logsage-certbot-pair_1", "label": "missing_secret_or_config", "status": "provisional", "labelers": {"claude": "missing_secret_or_config", "syn-pro": "missing_secret_or_config"}, "agreed": true, "note": ""}
+{"id": "logsage-certbot-pair_2", "label": "missing_secret_or_config", "status": "provisional", "labelers": {"claude": "missing_secret_or_config", "syn-pro": "missing_secret_or_config"}, "agreed": true, "note": ""}
+{"id": "logsage-certbot-pair_3", "label": "missing_secret_or_config", "status": "provisional", "labelers": {"claude": "missing_secret_or_config", "syn-pro": "missing_secret_or_config"}, "agreed": true, "note": ""}
+{"id": "logsage-certbot-pair_4", "label": "missing_secret_or_config", "status": "provisional", "labelers": {"claude": "missing_secret_or_config", "syn-pro": "missing_secret_or_config"}, "agreed": true, "note": ""}
+{"id": "logsage-cockroach-pair_3", "label": "not_found", "status": "provisional", "labelers": {"claude": "not_found", "syn-pro": "not_found"}, "agreed": true, "note": ""}
+{"id": "logsage-code-server-pair_1", "label": "compile_error", "status": "provisional", "labelers": {"claude": "compile_error", "syn-pro": "compile_error"}, "agreed": true, "note": ""}
+{"id": "logsage-code-server-pair_2", "label": "compile_error", "status": "provisional", "labelers": {"claude": "compile_error", "syn-pro": "compile_error"}, "agreed": true, "note": ""}
+{"id": "logsage-code-server-pair_3", "label": "compile_error", "status": "provisional", "labelers": {"claude": "compile_error", "syn-pro": "compile_error"}, "agreed": true, "note": ""}
+{"id": "logsage-commander.js-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-commander.js-pair_2", "label": "dependency_conflict", "status": "provisional", "labelers": {"claude": "dependency_conflict", "syn-pro": "dependency_conflict"}, "agreed": true, "note": ""}
+{"id": "logsage-commander.js-pair_3", "label": "dependency_conflict", "status": "provisional", "labelers": {"claude": "dependency_conflict", "syn-pro": "dependency_conflict"}, "agreed": true, "note": ""}
+{"id": "logsage-commander.js-pair_4", "label": "dependency_conflict", "status": "provisional", "labelers": {"claude": "dependency_conflict", "syn-pro": "dependency_conflict"}, "agreed": true, "note": ""}
+{"id": "logsage-cypress-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-cypress-pair_2", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-cypress-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-cypress-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-dify-pair_1", "label": "not_found", "status": "provisional", "labelers": {"claude": "not_found", "syn-pro": "build_error"}, "agreed": false, "note": "The pnpm command is not installed on the runner, so the step exited with 127."}
+{"id": "logsage-dify-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-django-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-docling-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-elasticsearch-pair_1", "label": "network_error", "status": "provisional", "labelers": {"claude": "network_error", "syn-pro": "network_error"}, "agreed": true, "note": ""}
+{"id": "logsage-elasticsearch-pair_2", "label": "network_error", "status": "provisional", "labelers": {"claude": "network_error", "syn-pro": "network_error"}, "agreed": true, "note": ""}
+{"id": "logsage-fabric-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "unspecified_failure"}, "agreed": false, "note": "The script printed that the patterns folder had no changes, then exited 1 on purpose."}
+{"id": "logsage-fabric-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-fuels-ts-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-fuels-ts-pair_2", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-fzf-pair_1", "label": "dependency_conflict", "status": "provisional", "labelers": {"claude": "dependency_conflict", "syn-pro": "unsupported"}, "agreed": false, "note": "The downloaded golang.org/x/sys version needs a newer Go than the toolchain, so every package failed to build."}
+{"id": "logsage-gpt4all-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-gpt4all-pair_2", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-gpt4all-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-gpt4all-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-grafana-pair_1", "label": "unspecified_failure", "status": "provisional", "labelers": {"claude": "unspecified_failure", "syn-pro": "unspecified_failure"}, "agreed": true, "note": ""}
+{"id": "logsage-htmx-pair_2", "label": "network_error", "status": "provisional", "labelers": {"claude": "network_error", "syn-pro": "network_error"}, "agreed": true, "note": ""}
+{"id": "logsage-ink-kit-pair_1", "label": "compile_error", "status": "provisional", "labelers": {"claude": "compile_error", "syn-pro": "compile_error"}, "agreed": true, "note": ""}
+{"id": "logsage-ink-kit-pair_2", "label": "compile_error", "status": "provisional", "labelers": {"claude": "compile_error", "syn-pro": "compile_error"}, "agreed": true, "note": ""}
+{"id": "logsage-ink-kit-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-julia-pair_2", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-julia-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-laravel-pair_1", "label": "not_found", "status": "provisional", "labelers": {"claude": "not_found", "syn-pro": "not_found"}, "agreed": true, "note": ""}
+{"id": "logsage-laravel-pair_2", "label": "not_found", "status": "provisional", "labelers": {"claude": "not_found", "syn-pro": "build_error"}, "agreed": false, "note": "The post-build check could not find manifest.json at the expected path; Vite wrote it under .vite."}
+{"id": "logsage-laravel-pair_3", "label": "not_found", "status": "provisional", "labelers": {"claude": "not_found", "syn-pro": "build_error"}, "agreed": false, "note": "The post-build check could not find manifest.json at the expected path; Vite wrote it under .vite."}
+{"id": "logsage-laravel-pair_4", "label": "not_found", "status": "provisional", "labelers": {"claude": "not_found", "syn-pro": "not_found"}, "agreed": true, "note": ""}
+{"id": "logsage-lx-music-desktop-pair_1", "label": "dependency_conflict", "status": "provisional", "labelers": {"claude": "dependency_conflict", "syn-pro": "dependency_conflict"}, "agreed": true, "note": ""}
+{"id": "logsage-markitdown-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-meilisearch-pair_1", "label": "missing_secret_or_config", "status": "provisional", "labelers": {"claude": "missing_secret_or_config", "syn-pro": "missing_secret_or_config"}, "agreed": true, "note": ""}
+{"id": "logsage-meilisearch-pair_2", "label": "missing_secret_or_config", "status": "provisional", "labelers": {"claude": "missing_secret_or_config", "syn-pro": "missing_secret_or_config"}, "agreed": true, "note": ""}
+{"id": "logsage-mongoose-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-nvm-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-nvm-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-open-webui-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "unspecified_failure"}, "agreed": false, "note": "The black format check reformatted one file and the resulting diff failed the job."}
+{"id": "logsage-open-webui-pair_2", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "unspecified_failure"}, "agreed": false, "note": "The black format check reformatted one file and the resulting diff failed the job."}
+{"id": "logsage-pandas-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-pandas-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-pixijs-pair_2", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-prettier-pair_1", "label": "compile_error", "status": "provisional", "labelers": {"claude": "compile_error", "syn-pro": "compile_error"}, "agreed": true, "note": ""}
+{"id": "logsage-prettier-pair_2", "label": "dependency_conflict", "status": "provisional", "labelers": {"claude": "dependency_conflict", "syn-pro": "dependency_conflict"}, "agreed": true, "note": ""}
+{"id": "logsage-prettier-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-spark-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-spark-pair_2", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-spark-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-spark-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-stable-diffusion-webui-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-stable-diffusion-webui-pair_2", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-stable-diffusion-webui-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-stable-diffusion-webui-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-starship-pair_1", "label": "not_found", "status": "provisional", "labelers": {"claude": "not_found", "syn-pro": "not_found"}, "agreed": true, "note": ""}
+{"id": "logsage-starship-pair_2", "label": "not_found", "status": "provisional", "labelers": {"claude": "not_found", "syn-pro": "not_found"}, "agreed": true, "note": ""}
+{"id": "logsage-starship-pair_3", "label": "not_found", "status": "provisional", "labelers": {"claude": "not_found", "syn-pro": "not_found"}, "agreed": true, "note": ""}
+{"id": "logsage-starship-pair_4", "label": "not_found", "status": "provisional", "labelers": {"claude": "not_found", "syn-pro": "not_found"}, "agreed": true, "note": ""}
+{"id": "logsage-stats-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-stats-pair_2", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-stats-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "test_failure"}, "agreed": false, "note": "The i18n check script reported a translation key missing from the pl locale."}
+{"id": "logsage-stats-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "test_failure"}, "agreed": false, "note": "The i18n check script reported a translation key missing from the pl locale."}
+{"id": "logsage-styled-components-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "dependency_conflict"}, "agreed": false, "note": "Prettier found a style issue in one file; the yarn peer-dependency messages were only warnings."}
+{"id": "logsage-supabase-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-supabase-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-terminal-pair_1", "label": "permission_denied", "status": "provisional", "labelers": {"claude": "permission_denied", "syn-pro": "permission_denied"}, "agreed": true, "note": ""}
+{"id": "logsage-terminal-pair_2", "label": "permission_denied", "status": "provisional", "labelers": {"claude": "permission_denied", "syn-pro": "permission_denied"}, "agreed": true, "note": ""}
+{"id": "logsage-terminal-pair_3", "label": "permission_denied", "status": "provisional", "labelers": {"claude": "permission_denied", "syn-pro": "permission_denied"}, "agreed": true, "note": ""}
+{"id": "logsage-terminal-pair_4", "label": "permission_denied", "status": "provisional", "labelers": {"claude": "permission_denied", "syn-pro": "permission_denied"}, "agreed": true, "note": ""}
+{"id": "logsage-vault-pair_2", "label": "unspecified_failure", "status": "provisional", "labelers": {"claude": "unspecified_failure", "syn-pro": "unspecified_failure"}, "agreed": true, "note": ""}
+{"id": "logsage-vault-pair_3", "label": "unspecified_failure", "status": "provisional", "labelers": {"claude": "unspecified_failure", "syn-pro": "unspecified_failure"}, "agreed": true, "note": ""}
+{"id": "logsage-wtfpython-pair_2", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-wtfpython-pair_3", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-wtfpython-pair_4", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
+{"id": "logsage-youtube-dl-pair_1", "label": "other", "status": "provisional", "labelers": {"claude": "other", "syn-pro": "other"}, "agreed": true, "note": ""}
