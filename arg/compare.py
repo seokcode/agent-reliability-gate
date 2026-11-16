@@ -99,7 +99,7 @@ def delta_row(name, bm, hm, n_cases):
     base, head = (bm or {}).get("mean"), (hm or {}).get("mean")
     if base is None or head is None:
         return {"name": name, "base": base, "head": head, "change": None, "change_kind": "abs", "within_noise": None,
-                "noise_method": "within_noise", "noise_status": "unknown"}
+                "noise_status": "unknown"}
     sb, sh = (bm.get("stddev") or 0.0), (hm.get("stddev") or 0.0)
     known_std = bm.get("stddev") is not None and hm.get("stddev") is not None
     if name in QUALITY:
@@ -107,13 +107,13 @@ def delta_row(name, bm, hm, n_cases):
         floor = 100.0 / n_cases if n_cases else 0.0          # 케이스 1건이 바꾸는 폭(%p)
         noise = max(2.0 * max(sb, sh) * 100.0, floor)
         return {"name": name, "base": base, "head": head, "change": change, "change_kind": "pp",
-                "within_noise": abs(change) <= noise, "noise_method": "within_noise",
+                "within_noise": abs(change) <= noise,
                 "noise_status": _noise_status(known_std)}
     change = (head - base) / base * 100.0 if base else None
     noise = 2.0 * max(sb, sh) / base * 100.0 if (base and known_std) else None
     return {"name": name, "base": base, "head": head, "change": change, "change_kind": "pct",
             "within_noise": (abs(change) <= noise) if (change is not None and noise is not None) else None,
-            "noise_method": "within_noise", "noise_status": _noise_status(known_std)}
+            "noise_status": _noise_status(known_std)}
 
 
 def cases_diff(b, h):

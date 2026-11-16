@@ -4,7 +4,7 @@ Both runs use the same cases, so the analysis is paired and the cluster is the c
 with all of its repeats (we receive one mean per case, which is exactly the cluster summary).
 Decision rule: pass if the one-sided lower confidence bound of (head - base) is strictly above -delta.
 - repeats > 1 (or non-binary scores): percentile cluster bootstrap over per-case mean differences.
-- repeats == 1 with 0/1 scores: exact McNemar p-value plus an exact conditional (Clopper-Pearson) lower bound
+- repeats == 1 with 0/1 scores: the exact McNemar p-value is added for reference; the decision still uses the bootstrap bound
   on the discordant pairs.
 """
 from __future__ import annotations
@@ -80,14 +80,15 @@ def noninferiority(base_rates, head_rates, delta_pp, repeats, confidence=DEFAULT
     change = 100.0 * sum(diffs) / n
     binary = all(abs(v) < EPS or abs(v - 1.0) < EPS for v in (*base_rates, *head_rates))
     out = {"n_cases": n, "change_pp": change, "confidence": confidence, "delta_pp": delta_pp}
+    # Decision bound is always the paired cluster bootstrap: with a fixed seed, making any case better can only raise every
+    # resampled mean, so the verdict is monotone in improvements. The McNemar bound conditional on the discordant count is
+    # not (one extra improvement could turn pass into fail), so McNemar is reported as a supplementary p-value only (#300 review).
+    lower = 100.0 * bootstrap_lower_bound(diffs, confidence, resamples, seed)
+    out.update(method="paired_cluster_bootstrap", resamples=resamples, seed=seed)
     if repeats == 1 and binary:
         worse = sum(1 for d in diffs if d < -EPS)
         better = sum(1 for d in diffs if d > EPS)
-        lower = 100.0 * mcnemar_lower_bound(worse, better, n, confidence)
-        out.update(method="mcnemar_exact", n_worse=worse, n_better=better, mcnemar_p=mcnemar_exact(worse, better))
-    else:
-        lower = 100.0 * bootstrap_lower_bound(diffs, confidence, resamples, seed)
-        out.update(method="paired_cluster_bootstrap", resamples=resamples, seed=seed)
+        out.update(n_worse=worse, n_better=better, mcnemar_p=mcnemar_exact(worse, better))
     degenerate = max(diffs) - min(diffs) < EPS
     passed = (change >= -delta_pp - EPS) if degenerate else (lower > -delta_pp)
     out.update(lower_pp=lower, passed=passed)

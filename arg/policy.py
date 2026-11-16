@@ -205,7 +205,7 @@ def decide(res: dict, policy: Policy) -> dict:
             continue
         paired = _paired_violation(rule, row, res, policy, detail)
         msg = paired[0] if paired else _violation(rule, row)
-        msg = _note_unknown_noise(msg, rule, row)
+        msg = msg if paired else _note_unknown_noise(msg, rule, row)
         if msg:
             sev = rule.severity
             if sev == "fail" and rule.threshold_key == "max_drop_pp" and not paired:
@@ -222,8 +222,13 @@ def decide(res: dict, policy: Policy) -> dict:
 
 
 def _note_unknown_noise(msg, rule: Rule, row: dict):
-    """A change-based violation with unknown repeat noise says so, instead of silently skipping the noise check (#189)."""
-    if msg and rule.threshold_key in ("max_drop_pp", "max_increase_pct") and row.get("noise_status") == "unknown" and row.get("noise_method", "within_noise") == "within_noise":
+    """A change-based violation with unknown repeat noise says so, instead of silently skipping the noise check (#189).
+    Only for rows judged by within_noise (paired verdicts do not use the repeat stddev)."""
+    if not msg or row.get("noise_status") != "unknown":
+        return msg
+    if rule.threshold_key == "max_drop_pp":           # quality rows still apply the one-case floor (100/n)
+        return f"{msg} [편차 미상: 반복 편차를 몰라 케이스 1건 폭만 흔들림으로 봤다]"
+    if rule.threshold_key == "max_increase_pct":
         return f"{msg} [편차 미상: 반복 편차를 몰라 흔들림 검사를 하지 못했다]"
     return msg
 
@@ -237,13 +242,17 @@ def _paired_violation(rule: Rule, row: dict, res: dict, policy: Policy, detail: 
              if d.get("base_correct_rate") is not None and d.get("head_correct_rate") is not None]
     chg = row.get("change")
     if not pairs or chg is None:
+        detail[rule.metric] = {"noise_method": "within_noise", "fallback_reason": "케이스별 자료 없음" if not pairs else "요약 변화량 없음"}
         return None
     cfg = policy.noninferiority
     repeats = (res.get("head") or {}).get("repeats") or 1
     r = paired_stats.noninferiority([b for b, _ in pairs], [h for _, h in pairs], rule.threshold, repeats,
                                     cfg["confidence"], cfg["resamples"], cfg["seed"])
     if abs(r["change_pp"] - chg) > smalldrop.CONSISTENCY_PP:
-        return None                       # case-level data disagree with the summary metric
+        # case-level data disagree with the summary metric: fall back, and record that we did
+        detail[rule.metric] = {"noise_method": "within_noise",
+                               "fallback_reason": f"케이스별 변화 {r['change_pp']:+.1f}%p 가 요약 {chg:+.1f}%p 와 {smalldrop.CONSISTENCY_PP:g}%p 넘게 다름"}
+        return None
     detail[rule.metric] = {"noise_method": "paired_noninferiority", **r}
     if r["passed"]:
         return (None,)
@@ -306,6 +315,9 @@ def markdown(result: dict) -> str:
         lines.append(f"- [{r['severity']}] `{r['rule']}`: {r['message']}{tag}")
     nm = result["policy"].get("noise_method", "within_noise")
     lines.append(f"\n_흔들림 판정 방식: `{nm}`" + (" (케이스 단위 짝지은 비열등성, 하한 > -δ 이면 통과)" if nm == "paired_noninferiority" else "") + "_")
+    for metric, d in (result.get("noninferiority") or {}).items():
+        if d.get("fallback_reason"):
+            lines.append(f"_`{metric}` 은 `within_noise` 로 되돌아가 판정했다: {d['fallback_reason']}_")
     return "\n".join(lines)
 
 
