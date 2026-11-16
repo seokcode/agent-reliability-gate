@@ -1,0 +1,93 @@
+# ARG PR checklist (B branch, #170/#178): code quality, security, image hygiene, web hardening, supply chain.
+# Runs on every PR. PRs that touch prompts/labels/arg/policies are handled by arg-pr-eval.yml, which runs this same
+# checklist together with the regression comparison and posts ONE combined comment — this job steps aside there.
+# - Rule items need no secret. LLM items use secrets.ARG_GATEWAY_KEY (skipped for fork PRs -> reported as not_run).
+# - If dependency files or Dockerfiles change, Trivy scans base and head with the SAME vulnerability DB and the
+#   difference is fed to the checklist (supply_chain_vuln_delta).
+# - Status `arg/pr-check` + one upserted comment. The job fails on fail / not_ready.
+name: arg-pr-check
+on:
+  pull_request:
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+concurrency:
+  group: arg-pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Which branch of ARG handles this PR
+        id: route
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          deps=false
+          if echo "$changed" | grep -qE '(^|/)(requirements[^/]*\.(txt|lock)|pyproject\.toml|package(-lock)?\.json|Dockerfile[^/]*)$'; then
+            deps=true; echo "deps=true" >> "$GITHUB_OUTPUT"
+          fi
+          # arg-pr-eval.yml posts the combined A+B comment for these PRs; it does not run the vulnerability diff,
+          # so this job still runs when dependencies changed.
+          if [ "$IS_FORK" != "true" ] && [ "$deps" = false ] && echo "$changed" | grep -qE '^(data/ci/prompts/|data/ci/labels\.json$|arg/|policies/|\.github/workflows/arg-pr-eval\.yml$)'; then
+            echo "eval=true" >> "$GITHUB_OUTPUT"; echo "arg-pr-eval.yml posts the combined A+B result for this PR."
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.route.outputs.eval != 'true'
+        with:
+          python-version: "3.12"
+      - name: Install (pinned dependencies)
+        if: steps.route.outputs.eval != 'true'
+        run: pip install -r requirements.lock && pip install -e . --no-deps
+      - name: Vulnerability diff (same DB for base and head)
+        if: steps.route.outputs.eval != 'true' && steps.route.outputs.deps == 'true'
+        run: |
+          curl -sSfL -o /tmp/trivy.deb "https://github.com/aquasecurity/trivy/releases/download/v0.76.1/trivy_0.76.1_Linux-64bit.deb"
+          # pinned release; checksum taken from trivy_0.76.1_checksums.txt (verified 2026-11-16)
+          echo "3350f4fac96ed099590c4a353bddb226f86311a0a2e7a8c626c162790d947f10  /tmp/trivy.deb" | sha256sum -c -
+          sudo dpkg -i /tmp/trivy.deb >/dev/null
+          git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
+          mkdir -p out
+          T=$(command -v trivy)
+          python -m arg.cli scan --trivy "$T" --target "$GITHUB_WORKSPACE" --cache-dir "$RUNNER_TEMP/trivy-db" --out out/scan-head.json
+          python -m arg.cli scan --trivy "$T" --target "$RUNNER_TEMP/base" --cache-dir "$RUNNER_TEMP/trivy-db" --skip-db-update --out out/scan-base.json
+          python -m arg.cli scan-compare out/scan-base.json out/scan-head.json --fail-on CRITICAL --warn-on HIGH --out out/scan.json --md out/scan.md || true
+      - name: PR checklist
+        if: steps.route.outputs.eval != 'true'
+        id: check
+        env:
+          ARG_GATEWAY_URL: https://api.upstage.ai
+          ARG_GATEWAY_KEY: ${{ secrets.ARG_GATEWAY_KEY }}
+        run: |
+          set +e
+          mkdir -p out
+          LLM=""; [ "$IS_FORK" != "true" ] && [ -n "$ARG_GATEWAY_KEY" ] && LLM="--llm solar-pro4"
+          SCAN=""; [ -f out/scan.json ] && SCAN="--scan-result out/scan.json"
+          # shellcheck disable=SC2086
+          python -m arg.cli pr-check --base "$BASE_SHA" --head "$HEAD_SHA" --root . $LLM $SCAN --out out/pr-check.json --md out/comment.md > /dev/null
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+          cat out/comment.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Post status and comment
+        if: always() && steps.check.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          FORK=""; [ "$IS_FORK" = "true" ] && FORK="--fork";
+          python scripts/gate_status.py --gate out/pr-check.json --repo "${{ github.repository }}" --sha "$HEAD_SHA"
+          --pr "${{ github.event.pull_request.number }}" --comment-file out/comment.md --context "arg/pr-check"
+          --marker "<!-- arg-pr-check -->" --target-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" $FORK || true
+      - name: Fail on fail / not_ready
+        if: steps.check.outputs.exit != '' && steps.check.outputs.exit != '0'
+        env:
+          CHECK_EXIT: ${{ steps.check.outputs.exit }}
+        run: |
+          if [ "$CHECK_EXIT" = "1" ]; then echo "PR checklist blocks this PR (fail or not_ready)."; else echo "PR checklist error (exit $CHECK_EXIT)."; fi
+          exit 1
