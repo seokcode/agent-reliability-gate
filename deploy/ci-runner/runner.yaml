@@ -32,6 +32,14 @@ data:
     set -euo pipefail
     cd /home/runner
     S=/state
+    # gh CLI (workflows post statuses/comments with it); pinned release, checksum verified, kept on the PVC
+    GH_V=2.104.0; GH_SHA=98cb101ad87dbbd3f6b2f2bfcbd43197ccd07643140121d8a9cfaa91eadbc24e
+    if [ ! -x "$S/bin/gh" ]; then
+      curl -sSfL -o /tmp/gh.tgz "https://github.com/cli/cli/releases/download/v${GH_V}/gh_${GH_V}_linux_amd64.tar.gz"
+      echo "${GH_SHA}  /tmp/gh.tgz" | sha256sum -c -
+      mkdir -p "$S/bin" && tar -xzf /tmp/gh.tgz -C /tmp && cp "/tmp/gh_${GH_V}_linux_amd64/bin/gh" "$S/bin/gh" && rm -rf /tmp/gh.tgz /tmp/gh_*
+    fi
+    echo "$S/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" > /home/runner/.path    # job PATH
     if [ -f "$S/.runner" ]; then
       cp "$S/.runner" "$S/.credentials" "$S/.credentials_rsaparams" /home/runner/
     else

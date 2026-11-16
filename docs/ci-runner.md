@@ -4,7 +4,7 @@ GitHub 호스티드 러너(`ubuntu-latest`)를 쓰지 않는다. 모든 워크�
 
 ## 구성 (`deploy/ci-runner/runner.yaml`)
 - 네임스페이스 `arg-ci`, 러너 1개(`zadara-arg-ci-1`). 작업은 한 번에 하나씩 돈다.
-- 러너 컨테이너: `ghcr.io/actions/actions-runner`, uid 1001, 권한 상승 없음, Kubernetes API 토큰 없음, Docker 없음.
+- 러너 컨테이너: `ghcr.io/actions/actions-runner`(gh CLI 는 시작 스크립트가 고정 버전·체크섬 확인 후 PVC 에 설치), uid 1001, 권한 상승 없음, Kubernetes API 토큰 없음, Docker 없음.
 - PostgreSQL 17 사이드카(127.0.0.1:5432): `tests.yml` 의 PostgreSQL 시험용. 예전 `services:` 컨테이너를 대신한다.
 - 자원 상한: 러너 CPU 1 · 메모리 1.5Gi · 작업 디스크 4Gi, PostgreSQL CPU 0.5 · 384Mi. 운영 API·웹과 같은 노드라 상한을 넘기지 않게 했다.
 - 네트워크: 들어오는 연결 없음. 나가는 연결은 인터넷과 클러스터 DNS 만. 클러스터 내부 서비스(`arg-api.arg-data.svc`), DB VM, k8s API 는 막혀 있다(2026-11-16 파드 안에서 확인). PR 평가는 공개 주소 `https://121.78.39.187.nip.io` 로 ARG 서버에 올린다.
