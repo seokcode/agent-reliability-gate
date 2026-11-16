@@ -14,7 +14,7 @@ permissions:
   contents: read
 jobs:
   web-check:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, arg-ci]
     timeout-minutes: 5
     env:
       TARGET_URL: ${{ inputs.url || vars.ARG_API_URL }}

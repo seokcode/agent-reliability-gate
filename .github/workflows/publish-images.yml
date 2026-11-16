@@ -4,6 +4,8 @@
 # 게시 후 digest 를 Trivy 로 스캔(HIGH/CRITICAL 차단)하고, cosign keyless 로 서명하고, syft SBOM 을 attestation 으로 첨부한다.
 # 마지막으로 deploy 잡이 self-hosted runner(라벨 arg-deploy)에서 서명 검증 후 helm 으로 배포한다(#33). deploy 는 기본 꺼짐(vars.ARG_DEPLOY_ENABLED).
 # 아직 실행해 본 적 없음(UNVERIFIED): 이 저장소에서 처음 쓰이는 워크플로이며 GHCR 쓰기 권한(packages: write)과 서명용 id-token: write 가 필요하다.
+# 2026-11-16: GitHub 호스티드 러너를 쓰지 않는다. 빌드 잡(docker buildx)은 self-hosted 러너 파드에 Docker 가 없어 돌지 않으므로 이 워크플로는 꺼 두고,
+# 이미지는 deploy/registryless/push-images.sh 로 노드에 직접 넣는다(docs/ci-runner.md).
 name: publish-images
 on:
   push:
@@ -18,7 +20,7 @@ permissions:
   contents: read
 jobs:
   release-gate:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, arg-ci]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,7 +38,7 @@ jobs:
         run: make release-gate
   publish:
     needs: release-gate
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, arg-ci]
     permissions:
       contents: read
       packages: write

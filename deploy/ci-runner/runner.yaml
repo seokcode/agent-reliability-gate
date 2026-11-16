@@ -1,0 +1,128 @@
+# Self-hosted GitHub Actions runner for this repository, on the Zadara k3s node (replaces GitHub-hosted runners).
+# - Namespace arg-ci, label `arg-ci`. One runner: jobs run one at a time.
+# - PostgreSQL 17 runs as a sidecar on 127.0.0.1:5432 (replaces the `services:` container of tests.yml; pods have no Docker).
+# - No Kubernetes API token, no privilege escalation, no Docker socket. Egress: internet only (cluster/private ranges blocked).
+# - Registration: Secret `arg-ci-runner-reg` key `token` (from `gh api -X POST repos/OWNER/REPO/actions/runners/registration-token`,
+#   valid 1 hour) is used only on first start. Runner credentials are then kept on the PVC, so restarts do not need a new token.
+# See docs/ci-runner.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: arg-ci
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: arg-ci-runner, namespace: arg-ci }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: arg-ci-runner-state, namespace: arg-ci }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: arg-ci-runner-entry, namespace: arg-ci }
+data:
+  entry.sh: |
+    #!/bin/bash
+    # Restore runner credentials from the PVC, or register once with the short-lived token.
+    set -euo pipefail
+    cd /home/runner
+    S=/state
+    # gh CLI (workflows post statuses/comments with it); pinned release, checksum verified, kept on the PVC
+    GH_V=2.104.0; GH_SHA=98cb101ad87dbbd3f6b2f2bfcbd43197ccd07643140121d8a9cfaa91eadbc24e
+    if [ ! -x "$S/bin/gh" ]; then
+      curl -sSfL -o /tmp/gh.tgz "https://github.com/cli/cli/releases/download/v${GH_V}/gh_${GH_V}_linux_amd64.tar.gz"
+      echo "${GH_SHA}  /tmp/gh.tgz" | sha256sum -c -
+      mkdir -p "$S/bin" && tar -xzf /tmp/gh.tgz -C /tmp && cp "/tmp/gh_${GH_V}_linux_amd64/bin/gh" "$S/bin/gh" && rm -rf /tmp/gh.tgz /tmp/gh_*
+    fi
+    if [ -f "$S/.runner" ]; then
+      cp "$S/.runner" "$S/.credentials" "$S/.credentials_rsaparams" /home/runner/
+    else
+      if [ ! -s /reg/token ]; then echo "no registration token and no saved credentials" >&2; exit 1; fi
+      ./config.sh --unattended --replace --url "$RUNNER_URL" --token "$(cat /reg/token)" \
+        --name "$RUNNER_NAME" --labels arg-ci --work /work --disableupdate
+      cp .runner .credentials .credentials_rsaparams "$S/"
+    fi
+    exec ./run.sh
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: arg-ci-runner, namespace: arg-ci }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: arg-ci-runner } }
+  template:
+    metadata: { labels: { app: arg-ci-runner } }
+    spec:
+      serviceAccountName: arg-ci-runner
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: runner
+          image: ghcr.io/actions/actions-runner:2.338.2
+          command: ["/bin/bash", "/entry/entry.sh"]
+          env:
+            - { name: RUNNER_URL, value: "https://github.com/seokcode/agent-reliability-gate" }
+            - { name: RUNNER_NAME, value: "zadara-arg-ci-1" }
+            - { name: RUNNER_ALLOW_RUNASROOT, value: "0" }
+            - { name: RUNNER_TOOL_CACHE, value: /opt/hostedtoolcache }    # same path as GitHub-hosted: setup-python builds are linked against it
+            - { name: AGENT_TOOLSDIRECTORY, value: /opt/hostedtoolcache }
+            - { name: PATH, value: "/state/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }   # gh lives in /state/bin
+          securityContext:
+            runAsUser: 1001
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1536Mi, ephemeral-storage: 4Gi }
+          volumeMounts:
+            - { name: entry, mountPath: /entry }
+            - { name: reg, mountPath: /reg, readOnly: true }
+            - { name: state, mountPath: /state }
+            - { name: work, mountPath: /work }
+            - { name: toolcache, mountPath: /opt/hostedtoolcache }
+        - name: postgres
+          image: postgres:17
+          env:
+            - { name: POSTGRES_USER, value: arg }
+            - { name: POSTGRES_PASSWORD, value: ci-only-throwaway }    # test-only DB inside this pod, not reachable from outside
+            - { name: POSTGRES_DB, value: arg }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          args: ["-c", "listen_addresses=127.0.0.1"]
+          securityContext: { runAsUser: 999, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 384Mi }
+          volumeMounts:
+            - { name: pgdata, mountPath: /var/lib/postgresql/data }
+            - { name: pgrun, mountPath: /var/run/postgresql }
+      volumes:
+        - { name: entry, configMap: { name: arg-ci-runner-entry, defaultMode: 0555 } }
+        - { name: reg, secret: { secretName: arg-ci-runner-reg, optional: true } }
+        - { name: state, persistentVolumeClaim: { claimName: arg-ci-runner-state } }
+        - { name: work, emptyDir: { sizeLimit: 4Gi } }
+        - { name: toolcache, emptyDir: { sizeLimit: 2Gi } }
+        - { name: pgdata, emptyDir: { sizeLimit: 1Gi } }
+        - { name: pgrun, emptyDir: {} }
+---
+# No ingress. Egress only to the internet (GitHub, package indexes, model gateway, the public ARG URL) and cluster DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: arg-ci-runner, namespace: arg-ci }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10]

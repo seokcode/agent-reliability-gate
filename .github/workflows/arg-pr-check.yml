@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, arg-ci]
     timeout-minutes: 25
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -53,8 +53,8 @@ jobs:
           curl -sSfL -o /tmp/trivy.deb "https://github.com/aquasecurity/trivy/releases/download/v0.76.1/trivy_0.76.1_Linux-64bit.deb"
           # pinned release; checksum taken from trivy_0.76.1_checksums.txt (verified 2026-11-16)
           echo "3350f4fac96ed099590c4a353bddb226f86311a0a2e7a8c626c162790d947f10  /tmp/trivy.deb" | sha256sum -c -
-          sudo dpkg -i /tmp/trivy.deb >/dev/null
-          git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
+          dpkg-deb -x /tmp/trivy.deb "$RUNNER_TEMP/trivy" && export PATH="$RUNNER_TEMP/trivy/usr/bin:$PATH"   # no sudo on the self-hosted runner
+          rm -rf "$RUNNER_TEMP/base" && git worktree prune && git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"   # self-hosted: workspace persists between runs
           mkdir -p out
           T=$(command -v trivy)
           python -m arg.cli scan --trivy "$T" --target "$GITHUB_WORKSPACE" --cache-dir "$RUNNER_TEMP/trivy-db" --out out/scan-head.json
