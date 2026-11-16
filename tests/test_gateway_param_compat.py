@@ -120,7 +120,10 @@ def test_parallel_workers_all_succeed_even_when_another_thread_already_learned(m
 
     H.rules, H.calls, H.always_400 = {"strict": {"temperature"}}, [], None
     c._LEARNED.clear()
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+
+    class Srv(ThreadingHTTPServer):
+        request_queue_size = 32                   # 기본 backlog 5 로는 동시 6 연결 중 하나가 macOS 에서 reset 된다(시험 서버 문제)
+    srv = Srv(("127.0.0.1", 0), Slow)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     monkeypatch.setenv("ARG_GATEWAY_URL", f"http://127.0.0.1:{srv.server_port}")
     monkeypatch.setenv("ARG_GATEWAY_KEY", "k")
