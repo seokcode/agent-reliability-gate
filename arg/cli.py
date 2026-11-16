@@ -980,6 +980,28 @@ def cmd_ci_gate(a):
     return res["exit_code"]
 
 
+def cmd_rejudge(a):
+    """저장된 에이전트 출력을 다른 판정 모델로 다시 채점(#187). 에이전트는 다시 부르지 않는다(판정 호출만 비용 발생)."""
+    from . import rejudge as rj
+    _stdout()
+    raw = json.loads(pathlib.Path(a.raw).read_text(encoding="utf-8"))
+    out = rj.rejudge(raw, a.cases, a.judge)
+    _w(a.out, out)
+    ag = rj.agreement(raw, out)
+    print(json.dumps({"judge": a.judge, "original_judge": out["original_judge"], **{k: ag[k] for k in ("n", "agreement", "kappa", "mean_abs_score_diff")},
+                      "judge_calls": out["usage"]["calls"]}, ensure_ascii=False))
+    return 0
+
+
+def cmd_judge_agreement(a):
+    """두 판정 결과(raw 또는 rejudge 출력)의 일치도: 일치율, Cohen kappa, 평균 점수 차(#187)."""
+    from . import rejudge as rj
+    _stdout()
+    docs = [json.loads(pathlib.Path(p).read_text(encoding="utf-8")) for p in (a.left, a.right)]
+    print(json.dumps(rj.agreement(*docs), ensure_ascii=False, indent=1))
+    return 0
+
+
 def cmd_gate_stats(a):
     """게이트 운영 지표(#169): arg gate --out / arg pr-check --out JSON 들의 판정 비율과 사유별 건수. 파일만 읽는다."""
     from . import gate_stats as gs, usage as us
@@ -1186,6 +1208,13 @@ def main(argv=None):
     cig.add_argument("--base", required=True); cig.add_argument("--head", required=True)
     cig.add_argument("--base-sha"); cig.add_argument("--head-sha"); cig.add_argument("--out"); cig.add_argument("--md")
     cig.set_defaults(fn=cmd_ci_gate)
+    rjd = sub.add_parser("rejudge", help="저장된 출력(raw)을 다른 판정 모델로 다시 채점(#187, 판정 호출 비용 발생)")
+    rjd.add_argument("--raw", required=True); rjd.add_argument("--cases", required=True); rjd.add_argument("--judge", required=True)
+    rjd.add_argument("--out", required=True)
+    rjd.set_defaults(fn=cmd_rejudge)
+    jag = sub.add_parser("judge-agreement", help="두 판정 결과(raw 또는 rejudge 출력)의 일치도·Cohen kappa(#187)")
+    jag.add_argument("left"); jag.add_argument("right")
+    jag.set_defaults(fn=cmd_judge_agreement)
     gst = sub.add_parser("gate-stats", help="판정 결과 파일들의 판정 비율·not_ready·fail·not_run 사유별 건수(#169, 읽기 전용)")
     gst.add_argument("paths", nargs="*", help="arg gate --out / arg pr-check --out JSON 파일 또는 폴더(--api 를 주면 생략)")
     gst.add_argument("--api", help="ARG 서버 주소: 서버의 결정 기록으로 집계(오탐·미탐 표시 포함, #183)"); gst.add_argument("--project")
