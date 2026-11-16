@@ -89,6 +89,8 @@ class Project(Stamped, Base):
     __tablename__ = "projects"
     slug: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(200))
+    # 프로젝트 월 예산(USD, #48). 비우면 예산 검사 없음. 클러스터 실행을 시작할 때 이번 달 사용액 + 실행 추정 비용과 비교한다
+    monthly_budget_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     workspaces: Mapped[list["Workspace"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     members: Mapped[list["Member"]] = relationship(back_populates="project", cascade="all, delete-orphan")
 
@@ -384,6 +386,8 @@ class EvaluationRun(Stamped, Base):
     job_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     external: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))   # CI 가 돌리고 결과만 올리는 실행(실행기 호출 없음)
     requested_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # 실행을 요청한 API 키(#24). 세션·파일 토큰으로 요청했으면 비어 있다. 키를 지워도 실행 기록은 남는다
+    api_key_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True, index=True)
     started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     result_summary: Mapped[dict | None] = mapped_column(JsonType, nullable=True)   # 정규화 결과 요약만

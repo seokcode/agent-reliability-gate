@@ -32,6 +32,7 @@ class Principal:
     subject: str
     platform_admin: bool = False
     via_db_key: bool = False
+    api_key_id: str | None = None     # DB API 키로 인증했으면 그 키 id(#24, 실행별 키 귀속)
 
 
 class AuthBackend(Protocol):
@@ -111,7 +112,7 @@ class DbTokenBackend:
                 if key.expires_at is not None and _ensure_aware(key.expires_at) <= now:
                     return None
                 self._touch(db, key, now)
-                return Principal(key.subject, platform_admin=False, via_db_key=True)
+                return Principal(key.subject, platform_admin=False, via_db_key=True, api_key_id=str(key.id))
         except Exception:
             return None     # fail-closed
 

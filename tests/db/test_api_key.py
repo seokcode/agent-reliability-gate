@@ -48,7 +48,8 @@ def test_valid_key_authenticates_and_is_not_admin(sf):
     _make_key(sf, token_hash)
     p = DbTokenBackend(sf).authenticate(token)
     # DB 키는 platform_admin 을 절대 부여하지 않고, via_db_key=True 로 표시한다(키 재발급 차단용).
-    assert p == Principal("ci-bot", platform_admin=False, via_db_key=True)
+    assert (p.subject, p.platform_admin, p.via_db_key) == ("ci-bot", False, True)
+    assert p.api_key_id                                   # 키 id 를 실행 귀속에 쓴다(#24)
 
 
 def test_unknown_token_returns_none(sf):

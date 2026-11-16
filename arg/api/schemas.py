@@ -50,6 +50,12 @@ class ApprovalIn(BaseModel):
     evidence: str = Field(min_length=3, max_length=2000, description="승인·보정 근거(링크나 문서). 비워 둘 수 없다")
 
 
+class BudgetIn(BaseModel):
+    """프로젝트 월 예산(#48). null 이면 예산 없음."""
+    monthly_budget_usd: float | None = Field(default=None, ge=0, le=1_000_000)
+    reason: str = Field(min_length=3, max_length=500, description="설정 근거(감사 기록에 남는다)")
+
+
 class ApiKeyIn(BaseModel):
     """API 키 발급 요청(#60). subject 는 선택 — 비관리자는 생략(자기 자신)만 허용된다."""
     name: str = Field(min_length=1, max_length=80, description="키 식별용 메모(비밀 아님)")
