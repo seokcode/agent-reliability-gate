@@ -1,0 +1,31 @@
+repo	pr	decision	files	added	removed	evaluated	not_run	warn_items
+aiohttp	14361	pass	4	4	4	16/30	3	
+aiohttp	14365	pass	2	11	4	16/30	3	
+aiohttp	14366	pass	1	8	8	16/30	3	
+aiohttp	14369	pass	9	279	74	16/30	3	
+aiohttp	14370	pass	9	279	74	16/30	3	
+aiohttp	14371	pass	6	90	8	16/30	3	
+aiohttp	14372	pass	3	3	3	16/30	3	
+aiohttp	14375	pass	2	2	1	16/30	3	
+aiohttp	14376	pass	2	2	1	16/30	3	
+aiohttp	14377	pass	2	2	1	16/30	3	
+fastapi	16735	warn	2	3	1	16/30	3	code_source_without_tests
+fastapi	16736	pass	21	312	110	16/30	3	
+fastapi	16737	pass	16	78	605	16/30	3	
+fastapi	16738	warn	2	3	1	16/30	3	code_source_without_tests
+fastapi	16739	pass	3	621	2	16/30	3	
+fastapi	16740	warn	2	4	2	16/30	3	code_source_without_tests
+fastapi	16746	warn	9	1180	9	16/30	3	code_large_change
+fastapi	16747	warn	2	3	1	16/30	3	code_source_without_tests
+fastapi	16775	warn	2	3	1	16/30	3	code_source_without_tests
+fastapi	16776	pass	1	1	1	16/30	3	
+typer	2007	warn	2	3	1	16/30	3	code_source_without_tests
+typer	2008	pass	2	28	11	16/30	3	
+typer	2009	pass	2	6	6	16/30	3	
+typer	2010	warn	460	480	487	17/30	3	ai_regression_evidence
+typer	2011	pass	2	173	86	16/30	3	
+typer	2012	warn	1	0	128	16/30	3	code_source_without_tests
+typer	2013	pass	2	2	1	16/30	3	
+typer	2014	pass	1	9	1	16/30	3	
+typer	2015	warn	2	3	1	16/30	3	code_source_without_tests
+typer	2019	pass	1	4	1	16/30	3	
