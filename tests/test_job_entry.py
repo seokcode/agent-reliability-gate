@@ -262,3 +262,78 @@ def test_job_env_carries_the_prompt_source_only_for_registry_prompts():
                                  dataset_version="1", dataset_digest="d", dataset_source_uri=None, dataset_id="d1", **kw)
     assert _job_env(mk(prompt_source="registry"), "http://a", None, {})["ARG_PROMPT_SOURCE"] == "registry"
     assert "ARG_PROMPT_SOURCE" not in _job_env(mk(), "http://a", None, {})
+
+
+class _FakeOpen:
+    """Fails with the given errors in order, then returns 'ok'."""
+
+    def __init__(self, errors):
+        self.errors, self.calls = list(errors), 0
+
+    def __call__(self, req, timeout):
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return "ok"
+
+
+def test_open_retries_connection_refused_until_api_reachable():
+    # A freshly started Job pod can be refused for a few seconds before network policy applies (#167).
+    import urllib.error
+    slept = []
+    fake = _FakeOpen([urllib.error.URLError(ConnectionRefusedError(111, "refused"))] * 2)
+    assert je._open(fake, object(), timeout=5, sleep=slept.append) == "ok"
+    assert fake.calls == 3 and slept == [1, 2]
+
+
+@pytest.mark.parametrize("err", [
+    "http_500",
+    "timeout",
+])
+def test_open_does_not_retry_after_request_reached_server(err):
+    # HTTP errors and timeouts may mean the server already processed the POST; retrying could double-submit.
+    import io
+    import urllib.error
+    e = (urllib.error.HTTPError("http://x", 500, "boom", {}, io.BytesIO(b"")) if err == "http_500"
+         else urllib.error.URLError(TimeoutError("timed out")))
+    fake, slept = _FakeOpen([e]), []
+    with pytest.raises(urllib.error.URLError):
+        je._open(fake, object(), timeout=5, sleep=slept.append)
+    assert fake.calls == 1 and slept == []
+
+
+def test_open_gives_up_after_all_retries():
+    import urllib.error
+    slept = []
+    fake = _FakeOpen([urllib.error.URLError(ConnectionRefusedError(111, "refused"))] * 10)
+    with pytest.raises(urllib.error.URLError):
+        je._open(fake, object(), timeout=5, sleep=slept.append)
+    assert fake.calls == len(je.CONNECT_RETRY_DELAYS_S) + 1 and slept == list(je.CONNECT_RETRY_DELAYS_S)
+
+
+def test_open_retries_unresolved_dns_name():
+    import socket
+    import urllib.error
+    slept = []
+    fake = _FakeOpen([urllib.error.URLError(socket.gaierror(-2, "Name or service not known"))])
+    assert je._open(fake, object(), timeout=5, sleep=slept.append) == "ok"
+    assert fake.calls == 2 and slept == [1]
+
+
+def test_upload_retries_a_refused_connection_and_posts_once(monkeypatch):
+    import urllib.error
+
+    class Resp:
+        status = 201
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    fake = _FakeOpen([urllib.error.URLError(ConnectionRefusedError(111, "refused"))])
+    monkeypatch.setattr(je.urllib.request, "urlopen", lambda req, timeout: (fake(req, timeout), Resp())[1])
+    monkeypatch.setattr(je.time, "sleep", lambda s: None)
+    assert je.upload("http://api", "tok", "p1", "r1", {"status": "failed"}) == 201
+    assert fake.calls == 2

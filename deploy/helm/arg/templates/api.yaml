@@ -85,6 +85,10 @@ spec:
             - name: ARG_EVAL_CROSS_JUDGE
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.evalJob.maxTokens }}
+            - name: ARG_EVAL_MAX_TOKENS
+              value: {{ toJson . | quote }}
+            {{- end }}
             {{- if eq .Values.api.executor "k8s" }}
             - name: ARG_EVAL_IMAGE
               value: {{ include "arg.image" (dict "img" .Values.image.eval "root" .) | quote }}
