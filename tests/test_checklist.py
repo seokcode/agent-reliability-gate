@@ -386,3 +386,15 @@ def test_builtin_rules_accept_paths_and_exclude_paths(tmp_path):
     assert item(run_on(d, checklist=ck.load(p)), "sec_unsafe_patterns")["status"] == "pass"
     p.write_text(base % "paths: ['**/*.sh']", encoding="utf-8")
     assert item(run_on(d, checklist=ck.load(p)), "sec_unsafe_patterns")["status"] == "pass"
+
+
+def test_pr_check_llm_cost_uses_configured_price_estimate(monkeypatch):
+    """#45 follow-up: without a gateway cost header, pr-check's LLM cost is the configured-price estimate, marked as such."""
+    from arg import common as ac
+    monkeypatch.setattr(ac, "call_llm", lambda *a, **k: {"text": "NO\nok", "prompt_tokens": 1000, "completion_tokens": 10,
+                                                         "cost_header": None, "cost_estimate": 0.00016})
+    monkeypatch.setattr(ac, "price_registered", lambda m: False)
+    judge = ck.make_judge("solar-pro4")
+    res = run_on(mkdiff("a.py", ["y = 1"]), judge=judge)
+    assert res["usage"]["cost_status"] == "estimated" and res["usage"]["cost_usd"] > 0
+    assert "(설정 단가 추정)" in ck.markdown(res)

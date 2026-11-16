@@ -362,10 +362,13 @@ def make_judge(model: str, max_chars: int = 12000):
         r = ac.call_llm(model, _PROMPT.format(question=item["question"], diff=excerpt), 0.0, 120)
         usage["calls"] += 1
         usage["prompt_tokens"] += r["prompt_tokens"]; usage["completion_tokens"] += r["completion_tokens"]
-        if r["cost_header"] is None or not ac.price_registered(model):
-            usage["cost_known"] = False
-        else:
+        if r["cost_header"] is not None and ac.price_registered(model):
             usage["cost"] += r["cost_header"]
+        elif r.get("cost_estimate") is not None:          # 헤더 없음: 설정 단가 추정(#45)
+            usage["cost"] += r["cost_estimate"]
+            usage["cost_estimated"] = True
+        else:
+            usage["cost_known"] = False
         verdict, reason = parse_verdict(r["text"])
         return verdict, reason, truncated
     judge.usage = usage
@@ -478,7 +481,7 @@ def run(files, checklist=None, judge=None, arg_result=None, root=None, scan_resu
     if judge is not None and hasattr(judge, "usage"):
         u = judge.usage
         out["usage"] = {"calls": u["calls"], "prompt_tokens": u["prompt_tokens"], "completion_tokens": u["completion_tokens"],
-                        "cost_usd": round(u["cost"], 8) if u["cost_known"] else None, "cost_status": "measured" if u["cost_known"] else "unknown_price"}
+                        "cost_usd": round(u["cost"], 8) if u["cost_known"] else None, "cost_status": ("estimated" if u.get("cost_estimated") else "measured") if u["cost_known"] else "unknown_price"}
     return out
 
 
@@ -524,6 +527,6 @@ def markdown(res: dict, max_findings: int = 5) -> str:
         L += ["", f"**미실행 항목(통과가 아님):** {', '.join('`'+x+'`' for x in c['not_run'])} — LLM 판정(`--llm 모델`)이 필요하다."]
     if res.get("usage"):
         u = res["usage"]
-        L += ["", f"_LLM 판정: {u['calls']}회, 토큰 {u['prompt_tokens'] + u['completion_tokens']}, 비용 {('$' + str(u['cost_usd'])) if u['cost_usd'] is not None else '모름(가격 미등록)'}._"]
+        L += ["", f"_LLM 판정: {u['calls']}회, 토큰 {u['prompt_tokens'] + u['completion_tokens']}, 비용 {(('약 $' if u.get('cost_status') == 'estimated' else '$') + str(u['cost_usd'])) if u['cost_usd'] is not None else '모름(가격 미등록)'}{' (설정 단가 추정)' if u.get('cost_status') == 'estimated' else ''}._"]
     L += ["", "_알려진 패턴만 점검합니다. **통과가 안전을 뜻하지 않습니다.** 보안 항목의 OWASP 분류 이름은 근사 매핑이며 공식 매핑이 아닙니다._"]
     return "\n".join(L)
