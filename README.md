@@ -1,5 +1,7 @@
 # ARG — Agent Reliability Gate
 
+> **처음이면**: 실데이터 검증 결과와 사용법을 한 문서로 정리한 [docs/final-validation-and-usage.md](docs/final-validation-and-usage.md) 부터 읽는다.
+
 ARG는 네 영역으로 구성되는 오픈소스 제품입니다: **ARG Web**, **ARG API**, **ARG DB**, **Monitoring**.
 
 - **ARG Web**: 자체 프런트엔드입니다. 브라우저는 ARG API만 호출합니다.
