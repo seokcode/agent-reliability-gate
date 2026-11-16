@@ -14,7 +14,7 @@
 - not_found: a required file, directory, command, executable, artifact or resource does not exist or cannot be located (ENOENT, "No such file or directory", "command not found", "artifact not found", 404 for a resource path)
 - rate_exceeded: a call limit or quota was exceeded (429 Too Many Requests, API rate limit exceeded, Docker Hub pull rate limit, secondary rate limit, quota exceeded)
 - unspecified_failure: the log only reports THAT the job failed (for example `##[error]Process completed with exit code 1`, `npm error` help text, `Execution failed for task`, `make: *** Error 1`, `Task failed`) and NO line before it shows what actually went wrong
-- other: the cause IS visible but none of the categories above fits
+- other: the cause IS visible but none of the categories above fits (cancellations, and failures of the CI platform itself)
 
 #@@ section boundaries
 ## boundaries (when two categories look alike)

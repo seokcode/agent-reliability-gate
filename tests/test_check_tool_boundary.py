@@ -18,10 +18,21 @@ def test_classify_prompt_states_the_check_tool_convention_in_all_three_places():
     assert '"label": "other", "evidence": "2 files would be reformatted' in t
 
 
-def test_before_override_removes_exactly_the_convention():
-    b = BEFORE.read_text(encoding="utf-8")
-    assert "fail on purpose" not in b and "ON PURPOSE" not in b and "would be reformatted" not in b
-    assert "#@@ section boundaries" in b and "permission_denied vs missing_secret_or_config" in b   # rest of the section kept
+def test_before_override_differs_from_the_template_only_in_the_convention():
+    # The "before" arm must change nothing but the three convention spots, or the measurement mixes in other variables.
+    import difflib
+    from arg import prompts
+    base = prompts.resolve("classify-p1")
+    before = prompts.resolve("classify-p1", prompts.read_override(BEFORE))
+    assert before.digest == "0fbf40e0adb8d354" and sorted(before.changed) == ["boundaries", "categories", "examples"]
+    removed = [l[1:] for l in difflib.unified_diff(base.text.splitlines(), before.text.splitlines(), lineterm="", n=0)
+               if l.startswith("-") and not l.startswith("---")]
+    added = [l[1:] for l in difflib.unified_diff(base.text.splitlines(), before.text.splitlines(), lineterm="", n=0)
+             if l.startswith("+") and not l.startswith("+++")]
+    assert added == ["- other: the cause IS visible but none of the categories above fits (cancellations, and failures of the CI platform itself)"]
+    assert any("fails ON PURPOSE" in l for l in removed) and any("would be reformatted" in l for l in removed)
+    assert all(("ON PURPOSE" in l or "fail on purpose" in l or l.startswith(("<", "{", "WARNING", "Run ruff", "Would reformat", "2 files", "##[error]")))
+               for l in removed)
 
 
 def test_boundary_set_uses_known_labels_and_has_controls():
@@ -33,6 +44,7 @@ def test_boundary_set_uses_known_labels_and_has_controls():
     assert checks and all(r["expected_root_cause"] == "other" for r in checks)
     assert controls and all(r["expected_root_cause"] != "other" for r in controls)
     assert ac.cases_digest(CASES)                                     # loads as a dataset
+    assert (CASES.parent / "labels.json").read_text(encoding="utf-8") == (ROOT / "data" / "ci" / "labels.json").read_text(encoding="utf-8")
 
 
 def test_other_alone_is_not_escalated_but_other_with_repeat_disagreement_ranks_high():

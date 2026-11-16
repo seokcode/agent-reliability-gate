@@ -93,16 +93,16 @@
 - 이 규약은 분류 프롬프트 `classify-p1`(`arg/prompts/templates/classify_p1.txt`)의 세 곳에 들어 있다: `other` 정의의 괄호, boundaries 의 "A tool that fails ON PURPOSE …" 줄, 서식 검사 예시(`2 files would be reformatted`). `tests/test_check_tool_boundary.py` 가 세 곳이 빠지지 않았는지 확인한다.
 
 ### `other` 가 나오면 게이트는 어떻게 하나
-- `other` 는 고위험 라벨(`router.HIGH_RISK`: `permission_denied`, `missing_secret_or_config`)이 아니라서 **그 자체로는 사람 검토로 보내지 않는다.** `other` 가 합의 라벨의 약 20%라 모두 보내면 검토 큐가 넘친다.
+- `other` 는 고위험 라벨(`router.HIGH_RISK`: `permission_denied`, `missing_secret_or_config`)이 아니라서 **그 자체로는 사람 검토로 보내지 않는다.** 2026-11-13 확장 측정(공개 CI 로그 150건, 이슈 #202 본문)에서 `other` 가 합의 라벨의 약 20%였다. 모두 보내면 검토 큐가 넘친다.
 - 사람 검토 우선순위(`arg/review.py`, 가중치 `arg/human_priority_weights.json`)에서 `predicted_other` 는 **-0.28** 이다. 실제 로그 536건에서 `other` 예측은 오답이 적었다. 반복 불일치(+0.62)와 겹치면 0.34 로 여전히 위쪽에 오고, 혼자면 순위가 내려간다. 그래서 "`other` 이면서 반복마다 라벨이 갈린 케이스"만 사실상 사람에게 간다. 가중치는 바꾸지 않았다.
 - 정답 비교(correctness)에서는 다른 라벨과 똑같이 채점한다.
 
 ### 규약을 프롬프트에 넣기 전후 (실호출, 2026-11-16)
-`data/boundary/check_tool_failures.jsonl` 16건(검사 도구 실패 10 + 비슷해 보이는 진짜 실패 대조군 6), 반복 3회, 판정 없음. "전"은 위 세 곳만 뺀 덮어쓰기(`data/boundary/prompts/before_202.txt`, 프롬프트 지문 `d41e07aa06cd9b11`), "후"는 현재 기본 템플릿(`931174f922c65894`)이다.
+`data/boundary/check_tool_failures.jsonl` 16건(검사 도구 실패 10 + 비슷해 보이는 진짜 실패 대조군 6), 반복 3회, 판정 없음. "전"은 위 세 곳만 뺀 덮어쓰기(`data/boundary/prompts/before_202.txt`, 프롬프트 지문 `0fbf40e0adb8d354`, 기본 템플릿과의 차이가 이 세 곳뿐인 것은 테스트가 확인한다), "후"는 현재 기본 템플릿(`931174f922c65894`)이다.
 
 | 모델 | 검사 실패 → `other` (전 → 후) | 대조군 정답 (전 → 후) | 검사 실패를 무엇으로 잘못 봤나(전) | (후) |
 |---|---|---|---|---|
-| solar-pro4 | 5/30 → **27/30** | 18/18 → 17/18 | dependency_conflict 15, compile_error 5, build_error 4, test_failure 1 | dependency_conflict 3(`go mod tidy` 검사) |
+| solar-pro4 | 3/30 → **27/30** | 18/18 → 17/18 | dependency_conflict 15, compile_error 6, build_error 4, test_failure 2 | dependency_conflict 3(`go mod tidy` 검사) |
 | solar-mini4 | 0/30 → **26/30** | 18/18 → 18/18 | unspecified_failure 16, compile_error 6, dependency_conflict 6, test_failure 2 | dependency_conflict 3(`go mod tidy`), compile_error 1(eslint) |
 
 - **모델 간 편향이 줄었다.** 규약이 없을 때 pro4 는 `dependency_conflict` 로, mini4 는 `unspecified_failure` 로 쏠려 같은 입력에서 서로 다른 오답을 냈다. 규약을 넣은 뒤 두 모델은 같은 케이스(`go mod tidy` 검사) 하나만 똑같이 틀린다. 정확도 차이가 모델 능력이 아니라 규약 해석 차이였다는 이슈의 의심을 뒷받침한다.
@@ -112,7 +112,7 @@
 ### 한계
 - 세트는 공개 도구 출력 형식을 본떠 **직접 만든 16건**이다(`status: provisional`). 이슈가 말한 정답 후보 33건(공개 CI 로그, 팀 폴더)은 이 저장소에 없어 쓰지 못했다.
 - 반복 3회, 모델 2개. 케이스가 적어 비율의 불확실성이 크다.
-- 측정 결과 파일은 저장소에 넣지 않았다.
+- 호출별 라벨과 요약은 `data/boundary/results_2026-11-16.json` 에 있다(합성 로그라 원문 문제 없음, 응답 본문은 넣지 않았다).
 
 ## unspecified_failure 와 other, 다른 라벨의 구분
 
