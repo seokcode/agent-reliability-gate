@@ -176,7 +176,55 @@ def test_out_json_is_accepted_by_pr_check_scan_evidence():
     from arg import checklist
     files = [type("F", (), {"path": "requirements.txt", "status": "modified"})()]
     st = {"dependency_globs": ["requirements.txt"]}
-    ok = checklist._scan_evidence(files, st, cmp("semgrep_base", "semgrep_base"))
-    bad = checklist._scan_evidence(files, st, cmp("semgrep_base", "semgrep_head_failed"))
-    fail = checklist._scan_evidence(files, st, cmp("semgrep_base", "semgrep_head_new_error"))
-    assert ok[0] == "pass" and bad[0] == "fail" and fail[3] == "fail"
+    # A code-SAST (Semgrep) pass is not evidence that dependencies were scanned (fail-closed, review of #275)
+    sast_ok = checklist._scan_evidence(files, st, cmp("semgrep_base", "semgrep_base"))
+    assert sast_ok[0] == "fail" and "의존성" in sast_ok[2]
+    # The same JSON shape from an SCA scanner (Trivy emitting SARIF) is accepted
+    trivy = cmp("semgrep_base", "semgrep_base")
+    trivy["head"]["scanner"]["name"] = "Trivy"
+    assert checklist._scan_evidence(files, st, trivy)[0] == "pass"
+
+
+# ---- review of #275: CodeQL-style rule lookup, unknown levels, level escalation
+def _codeql(results, ext_rules):
+    return {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "CodeQL", "semanticVersion": "2.20.0", "rules": []},
+                                                    "extensions": [{"name": "codeql/python-queries", "rules": ext_rules}]},
+                                           "invocations": [{"executionSuccessful": True}], "results": results}]}
+
+
+def _res(rule_id, index=None, comp=0, line=10, level=None):
+    r = {"ruleId": rule_id, "message": {"text": f"{rule_id} at {line}"},
+         "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app.py"}, "region": {"startLine": line}}}]}
+    if index is not None:
+        r["rule"] = {"id": rule_id, "index": index, "toolComponent": {"index": comp}}
+    if level:
+        r["level"] = level
+    return r
+
+
+def test_codeql_extension_rules_set_the_level():
+    rules = [{"id": "py/sql-injection", "defaultConfiguration": {"level": "error"}}]
+    base = sf.load_report(_codeql([], rules))
+    head = sf.load_report(_codeql([_res("py/sql-injection", index=0)], rules))
+    assert head["findings"][0]["level"] == "ERROR"
+    assert sf.compare(base, head)["decision"] == "fail"
+
+
+def test_unresolvable_rule_level_is_not_ready_not_warning():
+    rules = [{"id": "py/other", "defaultConfiguration": {"level": "note"}}]
+    base = sf.load_report(_codeql([], rules))
+    head = sf.load_report(_codeql([_res("py/missing", index=7)], rules))
+    res = sf.compare(base, head)
+    assert head["findings"][0]["level"] == "UNKNOWN" and res["decision"] == "not_ready"
+
+
+def test_level_escalation_at_the_same_place_is_a_new_finding():
+    base = sf.load_report(_codeql([_res("r1", level="warning")], []))
+    head = sf.load_report(_codeql([_res("r1", level="error")], []))
+    assert sf.compare(base, head)["decision"] == "fail"
+
+
+def test_missing_invocations_is_noted():
+    d = _codeql([], [])
+    del d["runs"][0]["invocations"]
+    assert any("invocations" in n for n in sf.load_report(d)["notes"])

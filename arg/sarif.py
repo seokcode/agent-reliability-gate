@@ -23,8 +23,8 @@ import re
 from collections import Counter
 from typing import Any
 
-LEVELS = ("ERROR", "WARNING", "NOTE", "NONE")
-RISK = {"ERROR": 3, "WARNING": 2, "NOTE": 1, "NONE": 0}
+LEVELS = ("UNKNOWN", "ERROR", "WARNING", "NOTE", "NONE")
+RISK = {"UNKNOWN": 4, "ERROR": 3, "WARNING": 2, "NOTE": 1, "NONE": 0}   # UNKNOWN: 규칙을 찾지 못해 수준을 모름 -> 새로 생기면 not_ready
 SARIF_VERSION = "2.1.0"
 _WS = re.compile(r"\s+")
 
@@ -46,10 +46,32 @@ def _norm_path(uri: str) -> str:
     return u
 
 
-def _level(res: dict, rules: dict[str, dict]) -> str:
-    lv = res.get("level") or ((rules.get(str(res.get("ruleId") or "")) or {}).get("defaultConfiguration") or {}).get("level") or "warning"
-    lv = str(lv).upper()
-    return lv if lv in RISK else "WARNING"      # SARIF 기본값은 warning
+UNKNOWN = "UNKNOWN"
+
+
+def _rule_for(res: dict, rules: dict) -> dict | None:
+    """결과가 가리키는 규칙. CodeQL 처럼 규칙이 tool.extensions[].rules 에 있고 결과가 rule.index/toolComponent 로 가리키는 경우도 찾는다."""
+    ref = res.get("rule") if isinstance(res.get("rule"), dict) else {}
+    comp = ref.get("toolComponent") if isinstance(ref.get("toolComponent"), dict) else {}
+    idx, cidx = ref.get("index"), comp.get("index")
+    if isinstance(idx, int):
+        hit = rules["by_index"].get(("ext", cidx, idx) if isinstance(cidx, int) else ("driver", None, idx))
+        if hit is not None:
+            return hit
+    rid = str(res.get("ruleId") or ref.get("id") or "")
+    return rules["by_id"].get(rid)
+
+
+def _level(res: dict, rules: dict) -> str:
+    """result.level > 규칙 defaultConfiguration.level > SARIF 기본값 warning. 규칙을 찾지 못하면 UNKNOWN(낮은 쪽으로 가정하지 않는다)."""
+    if res.get("level"):
+        lv = str(res["level"]).upper()
+        return lv if lv in RISK else UNKNOWN
+    rule = _rule_for(res, rules)
+    if rule is None:
+        return UNKNOWN if rules["by_id"] or rules["by_index"] or res.get("rule") else "WARNING"
+    lv = str(((rule.get("defaultConfiguration") or {}).get("level")) or "warning").upper()
+    return lv if lv in RISK else UNKNOWN
 
 
 def _location(res: dict) -> tuple[str, int]:
@@ -60,8 +82,22 @@ def _location(res: dict) -> tuple[str, int]:
     return uri, int(line) if isinstance(line, int) else 0
 
 
-def _run_rules(run: dict) -> dict[str, dict]:
-    return {str(r.get("id")): r for r in ((run.get("tool") or {}).get("driver") or {}).get("rules") or [] if isinstance(r, dict) and r.get("id")}
+def _run_rules(run: dict) -> dict:
+    """driver.rules 와 extensions[].rules 를 id 와 (위치, 확장 번호, 순번)으로 색인한다."""
+    tool = run.get("tool") or {}
+    by_id, by_index = {}, {}
+    for i, r in enumerate((tool.get("driver") or {}).get("rules") or []):
+        if isinstance(r, dict):
+            by_index[("driver", None, i)] = r
+            if r.get("id"):
+                by_id.setdefault(str(r["id"]), r)
+    for c, ext in enumerate(tool.get("extensions") or []):
+        for i, r in enumerate((ext or {}).get("rules") or [] if isinstance(ext, dict) else []):
+            if isinstance(r, dict):
+                by_index[("ext", c, i)] = r
+                if r.get("id"):
+                    by_id.setdefault(str(r["id"]), r)
+    return {"by_id": by_id, "by_index": by_index}
 
 
 # ------------------------------------------------------------------ 보고서 읽기
@@ -84,6 +120,8 @@ def load_report(src: Any) -> dict:
         if not isinstance(driver, dict) or not driver.get("name"):
             raise SarifError(f"runs[{i}].tool.driver.name 이 없다 — SARIF 형식이 아니다")
         tools.append((str(driver["name"]), str(driver.get("semanticVersion") or driver.get("version") or "")))
+        if not run.get("invocations"):
+            notes.append(f"runs[{i}] 에 invocations 가 없어 실행 성공 여부를 알 수 없다(결과만으로 판단)")
         for inv in run.get("invocations") or []:
             if isinstance(inv, dict) and inv.get("executionSuccessful") is False:
                 problems.append(f"runs[{i}] 의 invocation 이 실패로 기록됨(executionSuccessful=false)")
@@ -102,17 +140,17 @@ def load_report(src: Any) -> dict:
             findings.append({"rule": str(r.get("ruleId") or (r.get("rule") or {}).get("id") or ""), "level": _level(r, rules), "file": file, "line": line,
                              "msg_hash": _msg_hash(text), "message": _WS.sub(" ", text).strip()[:160]})
     names = sorted({t[0] for t in tools})
-    versions = sorted({t[1] for t in tools})
-    return {"scanner": {"name": "+".join(names), "version": "+".join(versions) or None}, "runs": len(d["runs"]), "runs_without_results": missing,
+    pairs = sorted({f"{n}@{v}" for n, v in tools})          # run 이 여럿이면 도구별 버전 짝을 유지한다
+    return {"scanner": {"name": "+".join(names), "version": "+".join(pairs) or None}, "runs": len(d["runs"]), "runs_without_results": missing,
             "execution_problems": problems, "notes": notes, "findings": findings}
 
 
 def _key(f: dict) -> tuple:
-    return (f["rule"], f["file"], f["line"], f["msg_hash"])
+    return (f["rule"], f["file"], f["line"], f["msg_hash"], f["level"])     # 같은 자리라도 수준이 오르면 새 지적이다
 
 
 def _loose(f: dict) -> tuple:
-    return (f["rule"], f["file"], f["msg_hash"])
+    return (f["rule"], f["file"], f["msg_hash"], f["level"])
 
 
 def summarize(findings: list[dict]) -> dict:
@@ -122,7 +160,7 @@ def summarize(findings: list[dict]) -> dict:
 # ------------------------------------------------------------------ 비교·판정
 def compare(base: dict, head: dict, fail_on: str = "ERROR", warn_on: str = "WARNING", allow_drift: bool = False) -> dict:
     for name, val in (("fail_on", fail_on), ("warn_on", warn_on)):
-        if val not in RISK or val == "NONE":
+        if val not in RISK or val in ("NONE", "UNKNOWN"):
             raise SarifError(f"{name} 은 ERROR·WARNING·NOTE 중 하나")
     blockers: list[str] = []
     notes: list[str] = []
@@ -177,6 +215,9 @@ def compare(base: dict, head: dict, fail_on: str = "ERROR", warn_on: str = "WARN
     cnt = lambda xs: {lv: sum(1 for f in xs if f["level"] == lv) for lv in LEVELS}
     n_ge = lambda lv: sum(1 for f in new_f if RISK[f["level"]] >= RISK[lv])
 
+    unknown_new = sum(1 for f in new_f if f["level"] == "UNKNOWN")
+    if unknown_new:
+        blockers.append(f"수준을 알 수 없는 새 지적 {unknown_new}건 — 결과가 가리키는 규칙을 찾지 못했다(낮은 수준으로 가정하지 않는다)")
     if blockers:
         decision = "not_ready"
     elif n_ge(fail_on):

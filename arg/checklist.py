@@ -390,6 +390,9 @@ def _agent_regression(files, st, arg_result):
     return "fail", fl, f"회귀 비교 판정 {d} (승인 전이거나 비교할 수 없음)", None
 
 
+_SCA_SCANNERS = ("trivy", "grype", "osv-scanner", "dependency-check", "snyk")   # 의존성·이미지 취약점 스캐너(이름의 일부로 비교)
+
+
 def _scan_evidence(files, st, scan_result):
     """의존성·Dockerfile 이 바뀐 PR 은 취약점 스캔 비교 결과(arg scan-compare --out)가 있어야 한다. 없으면 경고, 있으면 그 판정을 반영한다."""
     touched = [f for f in files if f.status != "deleted" and match(f.path, st["dependency_globs"])]
@@ -398,6 +401,10 @@ def _scan_evidence(files, st, scan_result):
         if not touched:
             return "na", [], "의존성·이미지 파일 변경 없음", None
         return "fail", fl, "취약점 스캔 비교 결과(--scan-result)가 없다 — arg scan 으로 base/head 를 스캔하고 arg scan-compare --out 을 먼저 돌릴 것", None
+    scanner = str((((scan_result.get("head") or {}).get("scanner")) or {}).get("name") or "").lower()
+    if not any(x in scanner for x in _SCA_SCANNERS):
+        # 코드 SAST(Semgrep·CodeQL 등)의 pass 는 의존성·이미지를 스캔했다는 근거가 아니다(fail-closed, #275 리뷰)
+        return "fail", fl, f"의존성·이미지 취약점 스캐너 결과가 아니다(스캐너: {scanner or '모름'}) — arg scan(Trivy) → arg scan-compare 결과를 줄 것", None
     d = scan_result.get("decision")
     new = (scan_result.get("delta") or {}).get("new_by_severity") or {}
     detail = ", ".join(f"{k} {v}" for k, v in new.items() if v) or "새 취약점 없음"

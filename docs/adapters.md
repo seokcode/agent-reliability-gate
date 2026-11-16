@@ -12,7 +12,7 @@ ARG 는 탐지 도구를 직접 키우지 않는다. 성숙한 외부 도구가 
 1. **입력은 이미 만든 보고서 파일 두 개**(base, head). 어댑터는 스캐너를 실행하지 않는다.
 2. **정규화 키로 비교**한다. 점수가 아니라 새로 생김 / 없어짐 / 변화 없음을 센다. 기존 결함은 PR 책임이 아니다.
 3. **판정은 pass · warn · fail · not_ready** 네 가지. 종료 코드는 pass·warn=0, fail·not_ready=1, 입력 오류=2.
-4. **출력 JSON 은 `decision`, `reasons`, `delta.new_by_severity` 를 가진다.** 그래서 `arg pr-check --scan-result <out.json>` 이 어댑터 종류와 관계없이 읽는다(`warn`·`not_ready` 도 pr-check 에서는 통과가 아니다).
+4. **출력 JSON 은 `decision`, `reasons`, `delta.new_by_severity` 를 가진다.** `arg pr-check --scan-result <out.json>` 이 읽는다. 단 `supply_chain_vuln_delta`(의존성·이미지 변경 근거)는 **의존성·이미지 취약점 스캐너**(Trivy·Grype·OSV-Scanner 등) 결과만 근거로 받는다 — 코드 SAST(Semgrep·CodeQL)의 pass 는 의존성을 스캔했다는 뜻이 아니라서 fail 로 본다(`warn`·`not_ready` 도 pr-check 에서는 통과가 아니다).
 5. **스캔이 없거나 실패했으면 절대 pass 가 아니다.**
 
 ### 공통 not_ready 규칙
@@ -27,10 +27,11 @@ ARG 는 탐지 도구를 직접 키우지 않는다. 성숙한 외부 도구가 
 ## `arg sarif-compare`
 ```bash
 arg sarif-compare base.sarif head.sarif [--fail-on error] [--warn-on warning] [--allow-drift] --out out/sarif.json --md out/sarif.md
-arg pr-check ... --scan-result out/sarif.json     # 의존성·Dockerfile 변경 PR 의 근거로 쓸 때
+arg pr-check ... --scan-result out/sarif.json     # 의존성 근거로는 Trivy 등 SCA 가 만든 SARIF 만 인정된다
 ```
 - 판정: `--fail-on`(기본 error) 이상의 **새** 지적이면 fail, `--warn-on`(기본 warning) 이상이면 warn, 아니면 pass.
-- 수준: `result.level`, 없으면 규칙의 `defaultConfiguration.level`(CodeQL 이 이쪽), 그것도 없으면 SARIF 기본값 warning.
+- 수준: `result.level`, 없으면 결과가 가리키는 규칙의 `defaultConfiguration.level` — 규칙은 `tool.driver.rules` 와 `tool.extensions[].rules`(CodeQL 쿼리 팩)에서 `rule.index`·`toolComponent.index` 또는 `ruleId` 로 찾는다(CodeQL 형태는 합성 fixture 로만 시험했다). 규칙에 수준이 없으면 SARIF 기본값 warning. **규칙을 찾지 못하면 UNKNOWN** 이고, UNKNOWN 인 새 지적이 있으면 `not_ready`(낮은 수준으로 가정하지 않는다).
+- 같은 자리의 지적이라도 수준이 오르면(warning → error) 새 지적으로 센다. run 이 여럿이면 도구별 `이름@버전` 짝으로 비교한다. `invocations` 가 없으면 실행 성공 여부를 모른다는 주의를 남긴다.
 - 정규화 키: (규칙 id, 파일, 시작 줄, 메시지 해시). 경로는 `file://`·`./`·역슬래시를 정리한다.
 - **줄 이동**: 코드가 밀려 줄만 바뀐 지적은 (규칙 id, 파일, 메시지 해시)가 같은 새/없어짐 쌍으로 보고 변화에서 뺀다. 개수는 `delta.moved_count` 로 보인다.
 - 메시지 본문은 해시와 160자 발췌만 보관한다.
