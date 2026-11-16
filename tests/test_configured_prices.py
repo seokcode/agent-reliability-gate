@@ -5,21 +5,21 @@ import pathlib
 
 import pytest
 
-from arg import adapter, common as ac, compare as cp
+from arg import adapter, common as ac, compare as cp, prices
 
 FX = pathlib.Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture(autouse=True)
 def _fresh_prices(monkeypatch):
-    monkeypatch.setattr(ac, "_configured", None)
+    monkeypatch.setattr(prices, "_configured", None)
     yield
-    ac._configured = None
+    prices._configured = None
 
 
 def test_bundled_table_has_upstage_models_with_source():
     import yaml
-    data = yaml.safe_load((pathlib.Path(ac.__file__).with_name("prices.yaml")).read_text(encoding="utf-8"))
+    data = yaml.safe_load((pathlib.Path(prices.__file__).with_name("prices.yaml")).read_text(encoding="utf-8"))
     for m in ("solar-pro4", "solar-mini4"):
         assert data["models"][m]["source"].startswith("https://") and data["models"][m]["checked"]
 

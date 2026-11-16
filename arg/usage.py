@@ -14,7 +14,7 @@ import pathlib
 
 from .mdutil import md_cell
 
-GROUPS = ("team", "agent", "model")
+GROUPS = ("team", "agent", "model", "requester", "api_key")   # requester·api_key 는 API(DB)에서만 채워진다(#22, #24). 파일 결과는 '(없음)'
 PERIODS = ("day", "week", "month")
 
 
@@ -83,6 +83,7 @@ def _run_record(d, f) -> dict:
     from . import judge_usage as ju    # 판정 사용량 = 메인 + 교차(정책 예산·비교 보고서와 같은 정의)
     return {"file": str(f), "run_id": r["run_id"], "ref": r["ref"], "created_at": _parse_ts(r.get("created_at")),
             "team": tags.get("team") or "(없음)", "agent": tags.get("agent") or "(없음)", "model": r["agent"]["model"],
+            "requester": "(없음)", "api_key": "(없음)",
             "calls": n_calls, "prompt_tokens": pt, "completion_tokens": ct, "agent_tokens": agent_tokens,
             "judge_tokens": ju.judge_tokens(ev), "agent_cost": u.get("total_cost"),
             "judge_cost": ju.judge_cost(ev), "judge_calls": ju.judge_calls(ev)}

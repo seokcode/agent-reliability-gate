@@ -3,6 +3,7 @@ upstream(LiteLLM·Langfuse·DeepEval)은 app.state 의 adapter 로만 접근한�
 from __future__ import annotations
 
 import copy
+import os
 import datetime as dt
 import json
 import secrets
@@ -30,7 +31,7 @@ from . import audit
 from .auth import _ensure_aware, _hash, generate_token, has_role
 from .deps import Ctx, get_db, get_principal, project_access
 from .results import slim
-from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, ComparisonIn, DatasetIn, DatasetItemIn, DecisionIn,
+from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, BudgetIn, ComparisonIn, DatasetIn, DatasetItemIn, DecisionIn,
                       InvitationAcceptIn, InvitationIn, MemberIn, OverrideIn, PolicyIn, ProjectIn, PromptIn, PromptLabelIn,
                       QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn, RunResultIn, ScoreConfigIn)
 
@@ -62,7 +63,7 @@ def _get(db: Session, model, id_: uuid.UUID, project: Project, what: str):
 
 # ----------------------------------------------------------------------------- 직렬화
 def project_out(p: Project) -> dict:
-    return {"id": str(p.id), "slug": p.slug, "name": p.name, "created_at": _iso(p.created_at)}
+    return {"id": str(p.id), "slug": p.slug, "name": p.name, "created_at": _iso(p.created_at), "monthly_budget_usd": p.monthly_budget_usd}
 
 
 def _effective_digest(d: Dataset) -> str:
@@ -148,6 +149,27 @@ def list_projects(principal=Depends(get_principal), db: Session = Depends(get_db
 @router.get("/projects/{slug}", tags=["projects"])
 def get_project(ctx: Ctx = Depends(project_access(Role.viewer))):
     return {**project_out(ctx.project), "my_role": ctx.role.value}
+
+
+@router.put("/projects/{slug}/budget", tags=["projects"])
+def set_budget(body: BudgetIn, ctx: Ctx = Depends(project_access(Role.admin))):
+    """프로젝트 월 예산 설정·해제(#48). 클러스터 실행 시작 전에 이번 달 사용액 + 추정 비용과 비교한다. 매월 1일(UTC) 새 기간."""
+    old = ctx.project.monthly_budget_usd
+    ctx.project.monthly_budget_usd = body.monthly_budget_usd
+    audit.record(ctx.db, ctx.principal.subject, "project.budget", "project", ctx.project.id, ctx.project.id,
+                 {"old": old, "new": body.monthly_budget_usd, "reason": body.reason})
+    ctx.db.commit()
+    return project_out(ctx.project)
+
+
+@router.get("/projects/{slug}/budget", tags=["projects"])
+def get_budget(ctx: Ctx = Depends(project_access(Role.viewer))):
+    """이번 달 예산 사용 현황(읽기 전용)."""
+    from .. import project_budget as pb
+    spent, unknown = _month_spend(ctx)
+    return {"monthly_budget_usd": ctx.project.monthly_budget_usd, "period_start": _iso(pb.month_start(_now())),
+            "spent_usd": round(spent, 6), "unknown_cost_runs": unknown,
+            "note": "에이전트 + 판정 비용(측정 또는 설정 단가 추정). 진행 중인 클러스터 실행은 추정치로 포함. 외부(CI) 실행은 제외"}
 
 
 @router.get("/projects/{slug}/members", tags=["projects"])
@@ -415,7 +437,8 @@ def project_usage(group: str = "team,agent", since: str | None = None, until: st
         runs, skipped = [], 0
         for r in ctx.db.scalars(q):
             try:
-                runs.append(us.run_record(r.result_summary, f"run:{r.id}"))
+                runs.append({**us.run_record(r.result_summary, f"run:{r.id}"), "requester": r.requested_by or "(없음)",
+                             "api_key": str(r.api_key_id) if r.api_key_id else "(키 아님)"})
             except (KeyError, TypeError, AttributeError):
                 skipped += 1
         rows = us.aggregate(runs, group_by, t_since, t_until)
@@ -459,6 +482,64 @@ def _resolve_prompt(ctx: Ctx, raw: str) -> tuple[Prompt | None, str, list[str]]:
     return None, raw, [f"프롬프트 {raw} 가 프롬프트 저장소에 없어 파일 이름으로 실행된다(버전 정보 없음). 저장소에 올리면 버전이 붙는다"]
 
 
+def _cluster_cross_judge() -> str:
+    """클러스터 Job 이 실제로 쓸 교차 판정 모델(#262): 차트 값이 없으면 arg run 기본값. 예산 추정이 Job 과 같은 값을 써야 한다."""
+    from .. import judges
+    return os.environ.get("ARG_EVAL_CROSS_JUDGE") or judges.DEFAULT_CROSS
+
+
+def _month_spend(ctx: Ctx) -> tuple[float, int]:
+    """이번 달(UTC) 프로젝트 사용액(에이전트 + 판정, 측정·추정 합)과 비용을 모르는 실행 수. 진행 중인 클러스터 실행은 추정치로 더한다."""
+    from .. import project_budget as pb, usage as us
+    start = pb.month_start(_now())
+    spent, unknown = 0.0, 0
+    q = select(EvaluationRun).where(EvaluationRun.project_id == ctx.project.id, EvaluationRun.created_at >= start,
+                                    EvaluationRun.external.is_(False))
+    for r in ctx.db.scalars(q):
+        if r.status in (RunStatus.queued, RunStatus.running):
+            d = ctx.db.get(Dataset, r.dataset_id) if r.dataset_id else None
+            est = pb.estimate_run(d.n_cases, r.repeats, r.model, r.judge, _cluster_cross_judge()) if d else None
+            if est is None:
+                unknown += 1
+            else:
+                spent += est
+            continue
+        if r.status in (RunStatus.failed, RunStatus.timed_out) and r.job_name:
+            unknown += 1                  # 클러스터에서 돌다 실패한 실행도 호출 비용을 썼을 수 있다(결과가 없어 금액은 모름)
+            continue
+        if r.status != RunStatus.succeeded or not r.result_summary:
+            continue
+        try:
+            rec = us.run_record(r.result_summary, f"run:{r.id}")
+        except (KeyError, TypeError, AttributeError):
+            unknown += 1
+            continue
+        if rec["agent_cost"] is None or rec["judge_cost"] is None:
+            unknown += 1
+        else:
+            spent += rec["agent_cost"] + rec["judge_cost"]
+    return spent, unknown
+
+
+def _budget_gate(ctx: Ctx, ds: Dataset, model: str, repeats: int, judge: str | None) -> list[str]:
+    """프로젝트 월 예산(#48). 넘을 것으로 추정되면 실행을 만들지 않고 422(거부도 감사 기록). 예산이 없으면 아무것도 하지 않는다."""
+    if ctx.project.monthly_budget_usd is None:
+        return []
+    from .. import project_budget as pb
+    spent, unknown = _month_spend(ctx)
+    est = pb.estimate_run(ds.n_cases, repeats, model, judge, _cluster_cross_judge())
+    res = pb.check(ctx.project.monthly_budget_usd, spent, unknown, est)
+    if not res.allowed:
+        audit.record(ctx.db, ctx.principal.subject, "run.budget_refused", "project", ctx.project.id, ctx.project.id,
+                     {"reason": res.reason, "estimate_usd": est, "spent_usd": round(spent, 6), "budget_usd": ctx.project.monthly_budget_usd})
+        ctx.db.commit()
+        raise HTTPException(422, res.reason)
+    w = [f"월 예산 ${ctx.project.monthly_budget_usd:g}: 이번 달 사용 ${spent:.4f} + 이 실행 추정 ${est:.4f}"]
+    if unknown:
+        w.append(f"이번 달 실행 {unknown}건은 비용을 몰라 예산 합계에서 빠졌다(가격 미설정 모델·예전 결과)")
+    return w
+
+
 def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, model: str, prompt_id: str, repeats: int, judge: str | None,
                action: str, extra: dict | None = None, execute: bool = True) -> tuple[EvaluationRun, list[str]]:
     """실행 레코드를 만들고 실행기에 넘긴다(제출·재시도 공용). 실행기 오류는 요청을 실패시키지 않고 레코드에 남긴다.
@@ -470,10 +551,13 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
     if gw.configured and not gw.price_registered(model):
         warnings.append(f"모델 {model} 의 가격이 등록되어 있지 않아 비용이 '미측정'으로 기록된다")
     ex = request.app.state.executor
+    if execute:
+        warnings += _budget_gate(ctx, ds, model, repeats, judge)
     run = EvaluationRun(project_id=ctx.project.id, dataset_id=ds.id, policy_id=policy_id, ref=RunRef(ref), model=model,
                         prompt_id=prompt_id, prompt_version_id=prompt_row.id if prompt_row else None, repeats=repeats, judge=judge, status=RunStatus.queued,
                         executor=(Executor(ex.name) if ex.name in {e.value for e in Executor} else Executor.ci) if execute else Executor.ci,
-                        external=not execute, requested_by=ctx.principal.subject)
+                        external=not execute, requested_by=ctx.principal.subject,
+                        api_key_id=uuid.UUID(ctx.principal.api_key_id) if ctx.principal.api_key_id else None)
     ctx.db.add(run)
     ctx.db.flush()
     if not execute:
