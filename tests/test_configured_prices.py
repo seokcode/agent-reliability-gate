@@ -79,3 +79,14 @@ def test_compare_says_cost_is_estimated():
     h = copy.deepcopy(b)
     h["summary"].setdefault("usage", {})["cost_status"] = "estimated"
     assert any("설정 단가" in a for a in cp.build(b, h)["advisory"])
+
+
+def test_gateway_counts_configured_price_as_known(monkeypatch):
+    # Upstage has no LiteLLM /model/info; models in prices.yaml are estimated, not "unmeasured" (run submit warning).
+    from arg.adapters import model_gateway as mg
+    monkeypatch.setattr(ac, "price_registered", lambda m: False)
+    gw = mg.HttpModelGateway("https://gw.invalid")
+    known = next(iter(ac.configured_prices()))
+    assert gw.price_registered(known) is True
+    assert gw.price_registered("no-such-model-xyz") is False
+    assert mg.HttpModelGateway("").price_registered(known) is False      # no gateway configured
