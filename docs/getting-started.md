@@ -1,5 +1,7 @@
 # 설치 후 첫 사용 (Getting Started)
 
+웹·API 흐름입니다. **클러스터 없이 명령줄만으로 첫 결과를 보려면 [quickstart-cli.md](quickstart-cli.md)** 를 먼저 보세요(설치 → `arg compare` → `arg gate` → `arg pr-check`, 모델 호출 없음).
+
 로컬 Helm 설치([local.md](local.md))를 마쳤다면 아래 순서로 진행합니다. 클라우드 배포는 [cloud/](cloud/README.md), 코드 없이 흐름만 보는 체험은 [demo.md](demo.md)를 보세요.
 
 > **참고:** 웹 UI는 **리뷰/승인 콘솔**입니다. 프로젝트·데이터셋·정책·런을 만드는 관리 UI는 의도적으로 제공하지 않습니다(#20). 이런 리소스는 REST API로 생성합니다.
@@ -58,7 +60,7 @@ API 호스트의 `/docs`(OpenAPI)에서 직접 호출하거나 curl을 사용합
 
 요청 본문 스키마는 `/docs`에서 확인하세요.
 
-> `arg` CLI(`run`/`convert`/`compare`/`report`/`review`/`gate`/`push-scores`/`publish`)는 **파일 기반**으로 동작하며, API 쪽 프로젝트·데이터셋·정책을 생성하지 않습니다. 로컬 파일 워크플로(실행→비교→게이트)에 쓰입니다.
+> `arg` CLI(`run`/`convert`/`compare`/`report`/`review`/`gate`/`push-scores`/`publish`, 그리고 `pr-check`·`scan`·`web-check`)는 **파일 기반**(또는 대상 URL 점검)으로 동작하며, API 쪽 프로젝트·데이터셋·정책을 생성하지 않습니다. 로컬 파일 워크플로(실행→비교→게이트)에 쓰입니다.
 
 ## 4. 웹에서 확인
 

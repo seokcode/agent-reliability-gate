@@ -1,0 +1,41 @@
+# 배포된 URL 의 응답 헤더 점검(`arg web-check`, #173). 수동 실행 전용.
+# PR 에서 돌리지 않는 이유: 점검 대상은 PR 코드가 아니라 이미 배포된 운영 환경(인그레스·프록시를 거친 응답)이다.
+# PR 마다 돌리면 (1) 병합 전 코드와 무관한 결과가 PR 에 붙고 (2) 공개 URL 로 PR 마다 요청을 보내며 (3) 배포가 늦으면 결과가 틀린다.
+# 배포 직후 또는 필요할 때 수동으로 실행한다. 모델 호출·비밀값 없음. 요청은 최대 2회.
+name: arg-web-check
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "점검할 URL. 비우면 저장소 변수 ARG_API_URL"
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  web-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TARGET_URL: ${{ inputs.url || vars.ARG_API_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install arg (web-check 는 pyyaml 만 필요하다)
+        run: pip install -e . --no-deps "pyyaml==6.0.3"
+      - name: Check TARGET_URL
+        run: |
+          if [ -z "$TARGET_URL" ]; then echo "점검할 URL 이 없다(입력 url 또는 변수 ARG_API_URL)"; exit 2; fi
+      - name: web-check
+        run: arg web-check "$TARGET_URL" --out out/web.json --md out/web.md
+      - name: Job summary
+        if: always()
+        run: '[ -f out/web.md ] && cat out/web.md >> "$GITHUB_STEP_SUMMARY" || true'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arg-web-check
+          path: out/
+          if-no-files-found: ignore

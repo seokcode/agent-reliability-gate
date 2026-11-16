@@ -16,6 +16,7 @@ arg pr-check --diff pr.diff --scan-result out/scan.json
 ```
 - 판정: 새 취약점이 `--fail-on`(기본 CRITICAL) 이상이면 fail, `--warn-on`(기본 HIGH) 이상이면 warn, 아니면 pass. base 에 이미 있던 취약점은 PR 의 책임이 아니다. `--only-fixed` 는 수정 버전이 있는 것만 센다.
 - fail 과 not_ready 는 종료 코드 1, 보고서를 읽지 못하는 등 사용 오류는 2.
+- Trivy 가 없거나 경로가 틀리면 `arg scan` 이 `스캐너를 실행하지 못했다` 로 종료 코드 2 로 멈추고 보고서를 만들지 않는다(not_ready 가 아니다). 그 상태로 `arg pr-check` 를 `--scan-result` 없이 돌리면 `supply_chain_vuln_delta` 경고가 난다. 실측: [quickstart-cli.md](quickstart-cli.md).
 - 이미지는 `--kind image --target <이미지 이름>`(로컬에 이미지가 있어야 한다).
 
 ## 모르면 통과시키지 않는다 (not_ready)
