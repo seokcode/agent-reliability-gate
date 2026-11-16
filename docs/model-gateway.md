@@ -18,7 +18,7 @@ ARG 는 모델을 **alias 문자열**로 부르고, 모델 호출은 **OpenAI �
 | 부분 | 쓰는 곳 | 게이트웨이가 제공하지 않으면 |
 |---|---|---|
 | 응답 헤더 `x-litellm-response-cost` | 호출 비용 | `arg/prices.yaml`(또는 `ARG_PRICES_FILE`)에 단가가 있으면 토큰 × 단가로 **추정**(`cost_status=estimated`, `cost_source=configured_price`, 비교 보고서에 '추정' 안내). 단가도 없으면 `null`(`unknown_price`). **0 이 아님** (#45) |
-| `GET /model/info`(모델별 토큰 가격 등록) | `price_registered` | 미등록으로 취급 → 비용 `null` |
+| `GET /model/info`(모델별 토큰 가격 등록) | `price_registered` | 미등록으로 취급. 단가표에 있으면 추정 비용, 없으면 `null`. API 의 실행 제출 경고('미측정')는 둘 다 없을 때만 나온다(`price_known`) |
 | 응답 헤더 `x-litellm-call-id` | trace 연결 보조 | `null`(호출은 정상) |
 | 요청 본문 `metadata`(trace 이름·태그) | Langfuse 콜백으로 전달되는 값 | 무시되는 필드(관측 연결만 약해짐) |
 | `GET /health/liveliness` | `/readyz` 의 게이트웨이 상태 | 404 면 `GET /v1/models` 가 5xx 가 아닌 응답(키 없이 401 포함)을 주는지로 도달 가능 여부를 본다(#45, Upstage 직접 주소에서 확인). 연결 실패·5xx 는 `healthy=false`(핵심 흐름은 막지 않음, DB 만 readiness 기준) |

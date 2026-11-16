@@ -19,7 +19,7 @@ class ModelGateway(Protocol):
     configured: bool
 
     def healthy(self) -> bool: ...
-    def price_registered(self, model: str) -> bool: ...
+    def price_registered(self, model: str) -> bool: ...   # cost is knowable: gateway price (measured) or price table (estimated)
 
 
 class HttpModelGateway:
