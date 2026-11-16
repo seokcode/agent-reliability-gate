@@ -965,6 +965,20 @@ def cmd_gate_stats(a):
     """게이트 운영 지표(#169): arg gate --out / arg pr-check --out JSON 들의 판정 비율과 사유별 건수. 파일만 읽는다."""
     from . import gate_stats as gs, usage as us
     _stdout()
+    if a.api:                                   # 서버의 결정 기록(오탐·미탐 표시 포함, #183). 토큰은 env ARG_API_TOKEN
+        import urllib.parse
+        from . import ci_gate as cg
+        token = os.environ.get("ARG_API_TOKEN", "")
+        if not token or not a.project:
+            print("--api 를 쓰려면 --project 와 env ARG_API_TOKEN 이 필요하다", file=sys.stderr)
+            return 2
+        q = urllib.parse.urlencode({k: v for k, v in (("since", a.since), ("until", a.until)) if v})
+        code, s = cg.http_client(a.api, token)("GET", f"/v1/projects/{urllib.parse.quote(a.project)}/decisions/stats" + (f"?{q}" if q else ""), None)
+        if code != 200:
+            print(f"서버 조회 실패: HTTP {code} {str(s)[:200]}", file=sys.stderr)
+            return 2
+        print(json.dumps(s, ensure_ascii=False, indent=1) if a.format == "json" else gs.markdown(s))
+        return 0
     files = []
     for p in a.paths:
         pp = pathlib.Path(p)
@@ -1154,7 +1168,8 @@ def main(argv=None):
     cig.add_argument("--base-sha"); cig.add_argument("--head-sha"); cig.add_argument("--out"); cig.add_argument("--md")
     cig.set_defaults(fn=cmd_ci_gate)
     gst = sub.add_parser("gate-stats", help="판정 결과 파일들의 판정 비율·not_ready·fail·not_run 사유별 건수(#169, 읽기 전용)")
-    gst.add_argument("paths", nargs="+", help="arg gate --out / arg pr-check --out JSON 파일 또는 폴더")
+    gst.add_argument("paths", nargs="*", help="arg gate --out / arg pr-check --out JSON 파일 또는 폴더(--api 를 주면 생략)")
+    gst.add_argument("--api", help="ARG 서버 주소: 서버의 결정 기록으로 집계(오탐·미탐 표시 포함, #183)"); gst.add_argument("--project")
     gst.add_argument("--since"); gst.add_argument("--until", help="ISO 날짜(파일 수정 시각 기준). until 은 포함하지 않음")
     gst.add_argument("--format", choices=["md", "json"], default="md")
     gst.set_defaults(fn=cmd_gate_stats)

@@ -97,6 +97,12 @@ class DecisionIn(BaseModel):
     policy_id: str
 
 
+class OutcomeIn(BaseModel):
+    """사람이 붙이는 판정 결과(#183). 나중에 알게 된 사실로 고칠 수 있다(마지막 값과 감사 기록이 남는다)."""
+    outcome: Literal["correct", "false_positive", "false_negative"]
+    note: str = Field(min_length=3, max_length=1000, description="근거(어떤 사실로 오탐/미탐인지 알았나)")
+
+
 class OverrideIn(BaseModel):
     reason: str = Field(min_length=10, max_length=2000)
 
