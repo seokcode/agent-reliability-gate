@@ -398,3 +398,20 @@ def test_pr_check_llm_cost_uses_configured_price_estimate(monkeypatch):
     res = run_on(mkdiff("a.py", ["y = 1"]), judge=judge)
     assert res["usage"]["cost_status"] == "estimated" and res["usage"]["cost_usd"] > 0
     assert "(설정 단가 추정)" in ck.markdown(res)
+
+
+# ---- defects found by the public-repo pilot (#175): #284 #285 #286
+def test_version_bump_and_deletions_do_not_need_tests():
+    assert item(run_on(mkdiff("pkg/__init__.py", ['__version__ = "1.2.4"'])), "code_source_without_tests")["status"] == "pass"
+    assert item(run_on(mkdiff("pkg/core.py", ["def f():", "    return 2"])), "code_source_without_tests")["status"] == "fail"
+
+
+def test_prompt_named_docs_are_not_llm_prompts_but_prompt_folders_are():
+    assert ck.agent_files(diffparse.parse(mkdiff("docs/tutorial/prompt.md", ["Use typer.prompt()"])), ck.load()["settings"]) == []
+    assert len(ck.agent_files(diffparse.parse(mkdiff("docs/prompts/agent.md", ["You are"])), ck.load()["settings"])) == 1
+    assert len(ck.agent_files(diffparse.parse(mkdiff("data/ci/prompts/ci_full.txt", ["Choose one label"])), ck.load()["settings"])) == 1
+
+
+@pytest.mark.parametrize("path", ["requirements/dev.txt", "requirements/constraints.txt", "constraints.txt", "requirements/base.in"])
+def test_requirements_folder_files_are_dependencies(path):
+    assert ck.match(path, ck.load()["settings"]["dependency_globs"])

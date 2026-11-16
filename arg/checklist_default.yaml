@@ -18,8 +18,9 @@ settings:
   doc_globs: ['**/*.md', '**/docs/**', '**/*.rst', '**/*.txt']
   web_server_globs: ['**/nginx*.conf', '**/nginx/**/*.conf', '**/conf.d/*.conf', '**/httpd*.conf', '**/apache*.conf', '**/.htaccess']
   dockerfile_globs: ['**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '**/Containerfile']
-  dependency_globs: ['**/requirements*.txt', '**/requirements*.lock', '**/package-lock.json', '**/package.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/poetry.lock', '**/Pipfile.lock', '**/go.sum', '**/go.mod', '**/Cargo.lock', '**/pom.xml', '**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '**/Containerfile']
+  dependency_globs: ['**/requirements*.txt', '**/requirements*.lock', '**/requirements/**/*.txt', '**/requirements/**/*.in', '**/constraints*.txt', '**/package-lock.json', '**/package.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/poetry.lock', '**/Pipfile.lock', '**/go.sum', '**/go.mod', '**/Cargo.lock', '**/pom.xml', '**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '**/Containerfile']
   agent_paths: ['**/prompts/**', '**/*prompt*.txt', '**/*prompt*.md', '**/*prompt*.yaml', '**/*prompt*.yml', '**/*prompt*.json']
+  agent_doc_paths: ['**/docs/**']   # 이 아래의 *prompt*.md 는 사용 설명서(예: CLI prompt)이지 LLM 프롬프트가 아니다(#285). prompts/ 폴더 안은 예외
   agent_model_pattern: '\b(?:model|MODEL|model_name)\b\s*[:=]\s*["'']?(?:solar|gpt|claude|gemini|llama|mistral|qwen)[\w.\-]*'
 items:
   # ------------------------------------------------------------------ 보안 (OWASP Top 10 분류 이름을 붙인다)
