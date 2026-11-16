@@ -1,8 +1,10 @@
 """평가 전환 라우터(최소판) — 순수 결정 함수. 네트워크·LLM 호출이 없어 단위 테스트로 규칙을 고정한다.
-규칙은 docs/evaluation-routing-standard.md 와 같다.
+규칙의 기준은 이 docstring 과 tests/test_route.py 다(별도 표준 문서는 없다, #247).
   1) 정답 라벨이 있고 닫힌 집합 출력         -> rule
   2) 서술형(정답 문장 없음)                  -> llm_judge (앵커 척도 프롬프트 P1, 판정 모델 solar-pro4)
-  3) 사람 검토로 보냄(escalate): 고위험 범주 / 판정 형식 오류 / 판정 점수가 애매 구간(0.3~0.7)
+  3) 사람 검토로 보냄(escalate): 교차 판정 갈림 / 고위험 범주 / (llm_judge 경로만) 판정 형식 오류·판정 점수가 애매 구간(0.3~0.7)
+     라벨 과제(adapter.convert 는 has_label=True)에서는 판정 실패·애매 점수를 사람 검토 사유로 쓰지 않는다(의도):
+     정답률은 규칙이 채점하므로 판정 모델의 흔들림이 검토 큐를 채우지 않게 한다. 판정 점수·판정 실패는 검토 우선순위(arg/review.py)의 신호도 아니다.
 설정값(HIGH_RISK, 애매 구간)은 팀이 정하는 표준이며 기본값은 실험(ambiguity_experiment.py) 결과."""
 from dataclasses import dataclass
 from typing import Optional

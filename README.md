@@ -39,12 +39,14 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 
 | 영역 | 상태 | 근거 / 한계 |
 |---|---|---|
-| ARG DB (PostgreSQL, Alembic, 테이블 9개) | Preview | 실제 PostgreSQL 18과 17.11(Zadara와 같은 버전)에서 up/down 왕복, 모델↔마이그레이션 차이 없음 확인 |
-| ARG API (RBAC, 승인, 실행, 비교, 결정, override, 감사, 사람 검토 큐) | Preview | pytest 116개(SQLite + PostgreSQL 17/18, Helm 차트 렌더링 시험 포함), `scripts/e2e.py` 20/20(컨테이너로 띄운 API + PostgreSQL 17.11) |
-| 정책 게이트 `arg gate` (pass/warn/fail/not_ready) | Preview | `tests/test_policy.py`. `policies/default.yaml`의 threshold는 **승인 전 기본값** |
+| ARG DB (PostgreSQL, Alembic, 테이블 20개) | Preview | 실제 PostgreSQL 18과 17.11(Zadara와 같은 버전)에서 up/down 왕복, 모델↔마이그레이션 차이 없음 확인 |
+| ARG API (RBAC, 승인, 실행, 비교, 결정, override, 감사, 사람 검토 큐) | Preview | pytest: CI(PostgreSQL 17 서비스 포함) 1353 passed · 0 skipped(2026-11-16, main `21cdc45`). DB 없이 로컬에서 돌리면 PostgreSQL 시험 162건이 `ARG_TEST_DATABASE_URL` 없음으로 건너뛰어 1191 passed · 162 skipped 가 된다(#179), `scripts/e2e.py` 33/33(Zadara 운영 공개 URL, 2026-11-15) |
+| 정책 게이트 `arg gate` (pass/warn/fail/not_ready) | Preview | `tests/test_policy.py`. `policies/default.yaml` 은 데이터셋 지문·임계값이 승인됨(2026-11-15). 지표별 규칙은 [docs/metrics-decision-map.md](docs/metrics-decision-map.md) |
+| A 갈래 보조 CLI: `arg gen`(생성형 평가), `arg matrix`(여러 실행 비교), `arg usage`(토큰·비용 합산), `arg rescore`, `arg split`, `arg prompt` | Preview | 단위 시험. 생성형 평가의 적용 범위는 [docs/generated-eval.md](docs/generated-eval.md) |
+| B 갈래 PR 점검: `arg pr-check`, `arg scan`/`scan-compare`(Trivy), `arg zap-diff`, `arg web-check`/`web-probe` | Preview | 단위 시험과 이 저장소 PR 에 대한 실행. 알려진 패턴만 본다: [docs/pr-checklist.md](docs/pr-checklist.md), [docs/vuln-scan.md](docs/vuln-scan.md), [docs/web-check.md](docs/web-check.md) |
 | 평가 실행: Kubernetes Job | Validated(단일 노드) | 로컬 k3d + Zadara 단일 노드 K3s 에서 API 가 RBAC(arg-api-eval-jobs Role)로 평가 Job 을 실제 생성·스케줄·실행함을 확인. 멀티 노드·HA 미검증 |
 | 평가 실행: 로컬 프로세스 | 시험·개발 보조 | 계획서는 Kubernetes Job만 배포 경로로 둔다. LocalExecutor는 시험용이며 기본 실행기는 `noop` |
-| ARG Web (React + Vite PWA, API 모드) | Preview | vitest 15개, 실제 API에 연결해 브라우저에서 수동 확인. 설치 가능성은 재측정하지 않음 |
+| ARG Web (React + Vite PWA, API 모드) | Preview | vitest 66개(2026-11-16 실측), 실제 API에 연결해 브라우저에서 수동 확인. 설치 가능성은 재측정하지 않음 |
 | Monitoring (`/metrics`, JSON 로그, OTLP trace) | Preview | 라벨과 비밀값·본문 부재 시험. 실제 OTLP collector는 쓰지 않음 |
 | OCI 이미지(api/eval/web) | Preview | 빌드와 비루트 실행 확인. 취약점 스캔·서명·GHCR 게시는 하지 않음 |
 | Helm 차트 `deploy/helm/arg` (Web/API/마이그레이션 hook/Job RBAC/NetworkPolicy/백업 CronJob/로컬 opt-in PostgreSQL) | Validated(단일 노드) | **로컬 k3d + Zadara 단일 노드 K3s 양쪽**에서 `helm install` → migrate-job(alembic) → API/Web Running → `/readyz` database:true → `scripts/e2e.py` 20/20 확인. Zadara 는 공개 HTTPS URL(Ingress) 경유로 33/33(2026-11-15, 클러스터 밖 DB VM). **단일 노드 한정**(멀티 노드·HA·관리형 K8s 미검증). 한계: [docs/infra-design.md](docs/infra-design.md) |
@@ -54,9 +56,6 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 자세한 변경 이유는 [docs/log/dev-log.md](docs/log/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), **설치 후 첫 사용은 [docs/getting-started.md](docs/getting-started.md)**, **배포(로컬·클라우드·기존 DB/모니터링 연결)는 [docs/deployment.md](docs/deployment.md)**, provider별 절차는 [provider 가이드](docs/cloud/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [인프라 설계](docs/infra-design.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 High CVE 재검사가 필요합니다(#5).
 
 ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. 평가·게이트웨이·관측에 쓰는 선택형 upstream 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다(#6).
-
-ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. LiteLLM, Langfuse, DeepEval 및 선택형 관측 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다.
-
 ## 저장소 구성
 
 | 경로 | 내용 |

@@ -73,7 +73,21 @@ def comparability(b, h):
         reasons.append(f"반복 횟수가 다름({b['run']['repeats']} vs {h['run']['repeats']})")
     if sorted(b["run"]["evaluator"].get("t1_rules") or []) != sorted(h["run"]["evaluator"].get("t1_rules") or []):
         reasons.append("결정적 1차 규칙(T1) 설정이 다름(규칙이 라벨을 확정한 케이스는 모델 점수가 아니다)")
+    bc, hc = b["run"]["evaluator"].get("max_input_chars"), h["run"]["evaluator"].get("max_input_chars")
+    if bc is not None and hc is not None and bc != hc:
+        # 상한이 달라도 양쪽 다 잘린 입력이 없으면 에이전트·판정이 받은 입력은 같다(#245). 잘린 쪽이 있으면 입력 자체가 다르다
+        itr = [(d["summary"].get("usage") or {}).get("input_truncated_rate") or 0 for d in (b, h)]
+        if any(itr):
+            reasons.append(f"입력 길이 상한이 다르고 잘린 입력이 있음({bc} vs {hc}자, 잘림 base {itr[0]:.0%}·head {itr[1]:.0%}) — 에이전트·판정이 받은 입력이 다르다")
     return {"comparable": not reasons, "reasons": reasons}
+
+
+def cross_notes(b, h) -> list[str]:
+    """교차 판정 모델 차이(#245). 교차 판정은 메인 evidence 점수를 바꾸지 않고 사람 검토로 보내는 건수에만 영향을 줘 비교를 막지 않는다."""
+    bx, hx = b["run"]["evaluator"].get("judge_cross_model"), h["run"]["evaluator"].get("judge_cross_model")
+    if bx != hx:
+        return [f"교차 판정 모델이 다름({bx or '없음'} vs {hx or '없음'}) — 점수 비교에는 영향이 없지만 사람 검토로 보낸 건수는 직접 비교하지 말 것"]
+    return []
 
 
 def delta_row(name, bm, hm, n_cases):
@@ -307,6 +321,7 @@ def build(b, h):
     if not comp["comparable"]:
         adv.append("비교 조건 경고: " + "; ".join(comp["reasons"]))
     adv += prompt_notes(b, h)
+    adv += cross_notes(b, h)
     adv += version_notes(b, h)
     return {"base_run_id": b["run"]["run_id"], "head_run_id": h["run"]["run_id"], "comparability": comp,
             "delta": rows, "report_mode": "report_only", "advisory": adv, "judge_reliability": rel,

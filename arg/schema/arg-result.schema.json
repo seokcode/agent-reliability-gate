@@ -186,6 +186,7 @@
             "cross_recheck_persisted": {"type": "integer", "minimum": 0, "description": "재검토 후에도 갈려 사람 검토로 보낸 호출 수(또는 재검토 호출 실패)"},
             "t1_rules": {"type": "array", "items": {"type": "string"}, "description": "켠 결정적 1차 규칙(T1, 모델 호출 없음). 없으면 켜지 않은 실행(기본)"},
             "t1_rule_calls": {"type": "integer", "minimum": 0, "description": "규칙이 라벨을 확정해 모델 호출을 생략한 호출 수(토큰·비용·지연 0)"},
+            "max_input_chars": {"type": "integer", "minimum": 0, "description": "에이전트·판정 입력 길이 상한(#206, 0 = 상한 없음). 값이 다르고 잘린 입력이 있으면 비교 불가(#245)"},
             "judge_prompt_digest": {"type": "string", "description": "판정 프롬프트(criteria + 재검토 질문) 묶음의 지문. 없으면 권장본으로 돌린 예전 결과로 본다. 지문이 다른 두 결과는 직접 비교할 수 없다"},
             "judge_prompt_recommended": {"type": "boolean", "description": "판정 프롬프트가 권장본 그대로인가"},
             "judge_prompt_sections": {"type": "object", "additionalProperties": {"type": "string"}, "description": "판정 프롬프트 구획별 지문"},
@@ -470,6 +471,16 @@
           "type": "string",
           "enum": ["rule"],
           "description": "라벨을 규칙(T1)이 확정했으면 rule. 없으면 모델이 낸 라벨"
+        },
+        "evidence_flags": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["quote_not_in_log", "generic_evidence_only"],
+          "properties": {
+            "quote_not_in_log": {"type": "boolean", "description": "인용 조각 중 로그에 없는 것이 있다"},
+            "generic_evidence_only": {"type": "boolean", "description": "인용이 일반적인 종료 줄(exit code N 등)뿐이다"}
+          },
+          "description": "사람 검토 우선순위 신호(#244). 본문 없이 불리언만. 인용이 없으면 생략"
         },
         "judge_recheck": {
           "type": "object",
