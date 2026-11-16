@@ -11,7 +11,7 @@ ARG 를 처음 붙이는 팀이 PR 을 한꺼번에 막지 않고 단계적으�
 |---|---|---|---|---|
 | 0. 보고만 | 결과를 PR 코멘트로만 본다 | `arg gate … --allow-not-ready` (종료 코드 0) | `not_ready` — "승인된 데이터셋이 없다(approval.dataset_digest 비어 있음)", "threshold 가 승인되지 않았다" | 평가 데이터셋을 고르고 사람이 라벨을 검토한다 |
 | 1. 데이터셋 승인 | approver 가 데이터셋 지문을 승인한다(웹 '승인' 탭 또는 `POST /v1/projects/{slug}/datasets/{id}/approve`, 근거 필수) | 그대로 보고만 | `not_ready` — 임계값 미승인 사유만 남는다. 지표 위반은 `enforced: false`(참고용)로 같이 보인다 | 같은 설정으로 2회 이상 돌려 흔들림을 보고 임계값을 정한다([policy-calibration.md](policy-calibration.md)) |
-| 2. 임계값 승인 | approver 가 정책 임계값을 승인한다(`POST …/policies/{id}/approve-thresholds` 또는 `arg policy approve --yes`) | 그대로 보고만, 한동안 결과를 지켜본다 | `pass`/`warn`/`fail` 이 실제 값으로 나온다 | 오탐이 많으면 임계값을 다시 보정·승인한다 |
+| 2. 임계값 승인 | approver 가 정책 임계값을 승인한다(`POST …/policies/{id}/approve-thresholds`, 파일 정책이면 `arg policy approve policies/default.yaml --thresholds --by <이름> --evidence <근거 링크> --yes`) | 그대로 보고만, 한동안 결과를 지켜본다 | `pass`/`warn`/`fail` 이 실제 값으로 나온다 | 오탐이 많으면 임계값을 다시 보정·승인한다 |
 | 3. 차단 | 저장소 설정에서 `arg/gate` 상태를 required check 로 건다. `--allow-not-ready` 를 뺀 `arg gate` 를 쓴다 | 종료 코드 1(fail·not_ready)이면 머지 불가 | 위와 같음 | 차단되면 2절 절차 |
 
 주의:
@@ -26,7 +26,7 @@ ARG 를 처음 붙이는 팀이 PR 을 한꺼번에 막지 않고 단계적으�
                                   └▶ ② 예외 승인(approver, 사유 필수) ─▶ 실효 pass(원래 결정은 남는다)
 ```
 
-1. **사유 확인**: 결정의 `reasons` 에 규칙·심각도·메시지·`enforced` 가 있다(웹 '비교·결정' 탭, `GET /v1/projects/{slug}/decisions/{id}`).
+1. **사유 확인**: 결정의 `reasons` 에 규칙·심각도·메시지·`enforced` 가 있다(웹 '비교·결정' 탭, `GET /v1/projects/{slug}/comparisons/{comparison_id}/decisions` 또는 프로젝트 전체 `GET /v1/projects/{slug}/decisions`).
 2. **고칠 수 있는 원인인가**:
    - `not_ready`(승인 부재·지문 불일치), 비교 불가, 형식 오류, 필수 지표 누락은 **예외 승인으로 풀 수 없다**(API 409). 원인을 고치고 다시 평가한다.
    - 승인된 임계값 위반(`fail`/`warn`)만 예외 승인 대상이다.
