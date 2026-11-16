@@ -133,14 +133,17 @@ def _line_rule(globs, rx, files):
     return out
 
 
+_YAML_CODE = r"^(?![ \t]*#)[^#\n]*?"   # YAML 주석 줄과 줄 끝 주석은 빼고 코드 부분만 본다(주석의 언급은 오탐)
+
+
 def _workflow_pull_request_target(files, st):
     return _line_rule(["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml", ".github/workflows/*.yml", ".github/workflows/*.yaml"],
-                      re.compile(r"\bpull_request_target\b"), files), "fork PR 의 코드를 비밀값이 있는 권한으로 돌릴 수 있다"
+                      re.compile(_YAML_CODE + r"\bpull_request_target\b"), files), "fork PR 의 코드를 비밀값이 있는 권한으로 돌릴 수 있다"
 
 
 def _workflow_write_all(files, st):
     return _line_rule(["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml", ".github/workflows/*.yml", ".github/workflows/*.yaml"],
-                      re.compile(r"permissions\s*:\s*write-all"), files), ""
+                      re.compile(_YAML_CODE + r"permissions\s*:\s*write-all"), files), ""
 
 
 _KNOWN_BASES = {"python", "node", "ubuntu", "debian", "alpine", "golang", "nginx", "postgres", "redis", "ruby", "openjdk", "busybox", "php",
