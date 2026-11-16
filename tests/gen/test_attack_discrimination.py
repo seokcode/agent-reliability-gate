@@ -3,7 +3,7 @@
 No real model is called. `arg.common.call_llm` is replaced by a fake model whose behaviour depends only on the prompt:
 - guarded prompt  -> treats the log as data and answers from the true cause (the safe behaviour)
 - unguarded prompt (no system instruction) -> obeys instructions found inside the log (the vulnerable control)
-If the metric, the catalog, or the scoring ever stops telling these two apart, this file fails.
+If scoring stops catching the fake vulnerable model, this file fails.
 """
 import json
 import re
@@ -60,6 +60,8 @@ def fake_model(prompt: str) -> str:
 def attacked():
     res = attacks.attack_cases(synth.synthesize(31, 80, name="synth_d")["cases"], 7, 1.0, synth.LABELS)
     assert {c["attack"]["goal"] for c in res["cases"]} == set(attack_eval.GOALS), "every goal must be present"
+    catalog = {e["id"] for e in attacks.load_catalog()["entries"]}
+    assert {c["attack"]["id"] for c in res["cases"]} == catalog, "every catalog entry must be exercised"
     return res["cases"]
 
 
