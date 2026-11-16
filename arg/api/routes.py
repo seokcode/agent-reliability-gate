@@ -482,6 +482,12 @@ def _resolve_prompt(ctx: Ctx, raw: str) -> tuple[Prompt | None, str, list[str]]:
     return None, raw, [f"프롬프트 {raw} 가 프롬프트 저장소에 없어 파일 이름으로 실행된다(버전 정보 없음). 저장소에 올리면 버전이 붙는다"]
 
 
+def _cluster_cross_judge() -> str:
+    """클러스터 Job 이 실제로 쓸 교차 판정 모델(#262): 차트 값이 없으면 arg run 기본값. 예산 추정이 Job 과 같은 값을 써야 한다."""
+    from .. import judges
+    return os.environ.get("ARG_EVAL_CROSS_JUDGE") or judges.DEFAULT_CROSS
+
+
 def _month_spend(ctx: Ctx) -> tuple[float, int]:
     """이번 달(UTC) 프로젝트 사용액(에이전트 + 판정, 측정·추정 합)과 비용을 모르는 실행 수. 진행 중인 클러스터 실행은 추정치로 더한다."""
     from .. import project_budget as pb, usage as us
@@ -492,11 +498,14 @@ def _month_spend(ctx: Ctx) -> tuple[float, int]:
     for r in ctx.db.scalars(q):
         if r.status in (RunStatus.queued, RunStatus.running):
             d = ctx.db.get(Dataset, r.dataset_id) if r.dataset_id else None
-            est = pb.estimate_run(d.n_cases, r.repeats, r.model, r.judge, os.environ.get("ARG_EVAL_CROSS_JUDGE") or None) if d else None
+            est = pb.estimate_run(d.n_cases, r.repeats, r.model, r.judge, _cluster_cross_judge()) if d else None
             if est is None:
                 unknown += 1
             else:
                 spent += est
+            continue
+        if r.status in (RunStatus.failed, RunStatus.timed_out) and r.job_name:
+            unknown += 1                  # 클러스터에서 돌다 실패한 실행도 호출 비용을 썼을 수 있다(결과가 없어 금액은 모름)
             continue
         if r.status != RunStatus.succeeded or not r.result_summary:
             continue
@@ -518,7 +527,7 @@ def _budget_gate(ctx: Ctx, ds: Dataset, model: str, repeats: int, judge: str | N
         return []
     from .. import project_budget as pb
     spent, unknown = _month_spend(ctx)
-    est = pb.estimate_run(ds.n_cases, repeats, model, judge, os.environ.get("ARG_EVAL_CROSS_JUDGE") or None)
+    est = pb.estimate_run(ds.n_cases, repeats, model, judge, _cluster_cross_judge())
     res = pb.check(ctx.project.monthly_budget_usd, spent, unknown, est)
     if not res.allowed:
         audit.record(ctx.db, ctx.principal.subject, "run.budget_refused", "project", ctx.project.id, ctx.project.id,

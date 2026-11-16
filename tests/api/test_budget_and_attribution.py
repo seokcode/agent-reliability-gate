@@ -19,6 +19,7 @@ from .test_usage_endpoint import post_result, tagged
 
 @pytest.fixture(autouse=True)
 def _prices(monkeypatch):
+    monkeypatch.setenv("ARG_EVAL_CROSS_JUDGE", "solar-mini4")
     monkeypatch.setattr(prices, "_configured", {"solar-mini4": {"input_per_1m": 0.10, "output_per_1m": 0.40},
                                             "solar-pro4": {"input_per_1m": 0.15, "output_per_1m": 0.60}})
 
@@ -112,3 +113,20 @@ def test_run_records_the_api_key_and_usage_groups_by_key(engine, tmp_path, execu
         assert up.status_code == 200, up.text
         rows = c.get("/v1/projects/p1/usage?group=api_key", headers=hdr("admin")).json()["groups"]
         assert [g["key"]["api_key"] for g in rows] == [key["id"]]
+
+
+def test_default_cross_judge_without_price_is_refused(api, project, monkeypatch):
+    """Review fix: with no chart value the Job cross-judges with gpt-6-luna; its cost must not be counted as 0."""
+    monkeypatch.delenv("ARG_EVAL_CROSS_JUDGE")
+    ds = make_dataset(api)
+    api.put("/v1/projects/p1/budget", json={"monthly_budget_usd": 100, "reason": "monthly cap"}, headers=hdr("admin"))
+    r = _run(api, ds, judge="solar-pro4")
+    assert r.status_code == 422 and "추정할 수 없다" in r.json()["detail"]
+    assert _run(api, ds).status_code == 202                 # no judge -> no cross judge -> estimable
+
+
+def test_failed_cluster_runs_are_reported_as_unknown_cost(api, project, executor):
+    ds = make_dataset(api)
+    rid = _run(api, ds).json()["id"]
+    api.post(f"/v1/projects/p1/runs/{rid}/result", json={"status": "failed", "error": "boom"}, headers=hdr("alice"))
+    assert api.get("/v1/projects/p1/budget", headers=hdr("bob")).json()["unknown_cost_runs"] == 1
