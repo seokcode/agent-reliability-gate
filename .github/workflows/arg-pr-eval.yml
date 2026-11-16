@@ -1,0 +1,94 @@
+# ARG PR evaluation (#193): evaluate THIS pull request's change, not fixed fixtures.
+# - Runs `arg run` on the PR's base commit and on its head commit (separate checkouts), with real model calls.
+# - Uploads both results to the ARG server as external runs; the server compares and decides with its approved
+#   dataset/policy, keeps the audit log, and is where an approver can override (docs/operations.md).
+# - Posts commit status `arg/pr-eval` and one upserted PR comment. The job fails on fail/not_ready.
+# Secrets: ARG_GATEWAY_KEY (model gateway key, used only by `arg run`), ARG_PR_GATE_TOKEN (ARG API key of an
+# evaluator in the gate project). Variables: ARG_API_URL, ARG_PR_GATE_PROJECT, ARG_PR_GATE_DATASET_ID, ARG_PR_GATE_POLICY_ID.
+# Fork PRs get no secrets, so the job is skipped for them (never pull_request_target).
+name: arg-pr-eval
+on:
+  pull_request:
+    paths: ["data/ci/prompts/**", "data/ci/labels.json", "arg/**", "policies/**", ".github/workflows/arg-pr-eval.yml"]
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+concurrency:
+  group: arg-pr-eval-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  eval:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ARG_GATEWAY_URL: https://api.upstage.ai
+      ARG_GATEWAY_KEY: ${{ secrets.ARG_GATEWAY_KEY }}
+      MODEL: solar-mini4
+      PROMPT: ci_full
+      JUDGE: solar-pro4
+      CROSS_JUDGE: solar-mini4
+      CASES: data/ci/ci_failure_cases.jsonl
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (pinned dependencies)
+        run: pip install -r requirements.lock && pip install -e . --no-deps
+      - name: Check out the PR base next to the head
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
+      - name: Run base (PR base commit)
+        working-directory: ${{ runner.temp }}/base
+        run: >-
+          python -m arg.cli run --ref base --run-id "base-${{ github.event.pull_request.base.sha }}"
+          --model "$MODEL" --prompt "$PROMPT" --cases "$CASES" --judge "$JUDGE" --cross-judge "$CROSS_JUDGE"
+          --repeats 3 --no-trace --out "$GITHUB_WORKSPACE/out/base.json"
+      - name: Run head (this PR)
+        run: >-
+          python -m arg.cli run --ref head --run-id "head-${{ github.event.pull_request.head.sha }}"
+          --model "$MODEL" --prompt "$PROMPT" --cases "$CASES" --judge "$JUDGE" --cross-judge "$CROSS_JUDGE"
+          --repeats 3 --no-trace --out out/head.json
+      - name: Decide on the ARG server
+        id: gate
+        env:
+          ARG_API_TOKEN: ${{ secrets.ARG_PR_GATE_TOKEN }}
+          ARG_API_URL: ${{ vars.ARG_API_URL }}
+          PROJECT: ${{ vars.ARG_PR_GATE_PROJECT }}
+          DATASET_ID: ${{ vars.ARG_PR_GATE_DATASET_ID }}
+          POLICY_ID: ${{ vars.ARG_PR_GATE_POLICY_ID }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set +e
+          python -m arg.cli ci-gate --api "$ARG_API_URL" --project "$PROJECT" --dataset-id "$DATASET_ID" --policy-id "$POLICY_ID" \
+            --base out/base.json --head out/head.json --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --out out/gate.json --md out/comment.md
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+          cat out/comment.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Post status and comment
+        if: always() && steps.gate.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          [ -f out/gate.json ] && python scripts/gate_status.py --gate out/gate.json --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha }}" --pr "${{ github.event.pull_request.number }}"
+          --comment-file out/comment.md --context "arg/pr-eval" --marker "<!-- arg-pr-eval -->"
+          --target-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+      - name: Usage of this evaluation
+        if: always()
+        run: python -m arg.cli usage out --group model --format table >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Fail on fail / not_ready
+        if: steps.gate.outputs.exit != '0'
+        run: |
+          echo "ARG decision blocks this PR (exit ${{ steps.gate.outputs.exit }})."
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arg-pr-eval
+          path: out/
