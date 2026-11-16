@@ -32,6 +32,7 @@ from . import audit
 from .auth import _ensure_aware, _hash, generate_token, has_role
 from .deps import Ctx, get_db, get_principal, project_access
 from .results import slim
+from .rolecomp import accessible_projects_clause, effective_accessors
 from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, BudgetIn, ComparisonIn, DatasetIn, DatasetItemIn, DecisionIn,
                       InvitationAcceptIn, InvitationIn, MemberIn, OutcomeIn, OverrideIn, PolicyIn, ProjectIn, PromptIn, PromptLabelIn,
                       QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn, RunResultIn, ScoreConfigIn)
@@ -145,13 +146,13 @@ def create_project(body: ProjectIn, principal=Depends(get_principal), db: Sessio
 def list_projects(principal=Depends(get_principal), db: Session = Depends(get_db)):
     q = select(Project).order_by(Project.slug)
     if not principal.platform_admin:
-        q = q.join(Member, Member.project_id == Project.id).where(Member.subject == principal.subject)
+        q = q.where(accessible_projects_clause(principal))      # same rules as project_access (listing == access)
     return [project_out(p) for p in db.scalars(q)]
 
 
 @router.get("/projects/{slug}", tags=["projects"])
 def get_project(ctx: Ctx = Depends(project_access(Role.viewer))):
-    return {**project_out(ctx.project), "my_role": ctx.role.value}
+    return {**project_out(ctx.project), "my_role": ctx.role.value, "role_source": ctx.role_source}
 
 
 @router.put("/projects/{slug}/budget", tags=["projects"])
@@ -178,6 +179,13 @@ def get_budget(ctx: Ctx = Depends(project_access(Role.viewer))):
 @router.get("/projects/{slug}/members", tags=["projects"])
 def list_members(ctx: Ctx = Depends(project_access(Role.admin))):
     return [{"subject": m.subject, "role": m.role.value} for m in ctx.db.scalars(select(Member).where(Member.project_id == ctx.project.id))]
+
+
+@router.get("/projects/{slug}/access", tags=["projects"])
+def list_access(ctx: Ctx = Depends(project_access(Role.admin))):
+    """Effective accessors (explicit members plus org/team-derived roles) and why each has access. Project admins only."""
+    from .rolecomp import composition_enabled
+    return {"composition": "on" if composition_enabled() else "off", "accessors": effective_accessors(ctx.db, ctx.project)}
 
 
 @router.post("/projects/{slug}/members", status_code=201, tags=["projects"])

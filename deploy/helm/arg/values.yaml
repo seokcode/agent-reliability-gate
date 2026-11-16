@@ -33,6 +33,7 @@ api:
   replicas: 1                     # 단일 노드 non-HA 전제. 늘리기 전에 토큰 파일·DB 연결 수 확인
   executor: k8s                   # noop | k8s (local 은 시험용이라 배포에서 쓰지 않는다)
   runTimeoutSeconds: 3600
+  roleComposition: "off"          # ARG_ROLE_COMPOSITION on|off. on 이면 org/team 멤버십이 프로젝트 viewer/evaluator 접근을 파생한다(상한 evaluator). 켜기 전 scripts/role_composition_diff.py 로 영향 확인
   corsOrigins: ""                 # Web 과 API 가 같은 호스트면 비운다
   publicOrigin: ""                # ARG_PUBLIC_ORIGIN: 세션 쿠키 CSRF Origin 검사 기준(쿠키 로그인 시 접속 host 와 같게)
   insecureCookies: false          # ⚠ 데모 전용: HTTP(비 TLS)에서 세션 쿠키를 쓰려면 true. 운영(HTTPS)은 false.

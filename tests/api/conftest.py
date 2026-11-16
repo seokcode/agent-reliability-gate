@@ -19,7 +19,7 @@ from arg.db.session import make_session_factory
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FX = ROOT / "tests" / "fixtures"
-TOKENS = {"admin": ("root", True), "alice": ("alice", False), "bob": ("bob", False), "carol": ("carol", False), "dave": ("dave", False)}
+TOKENS = {"admin": ("root", True), "alice": ("alice", False), "bob": ("bob", False), "carol": ("carol", False), "dave": ("dave", False), "erin": ("erin", False)}
 
 
 def h(t):

@@ -8,8 +8,9 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..db.models import Member, Project, Role
+from ..db.models import Project, Role
 from .auth import Principal, has_role
+from .rolecomp import SOURCE_MEMBER, SOURCE_PLATFORM, effective_role
 
 
 def get_db(request: Request):
@@ -73,6 +74,7 @@ class Ctx:
     principal: Principal
     role: Role
     db: Session
+    role_source: str = SOURCE_MEMBER      # platform | member | team:<slug> | org:<slug>
 
 
 def project_access(min_role: Role) -> Callable[..., Ctx]:
@@ -81,14 +83,12 @@ def project_access(min_role: Role) -> Callable[..., Ctx]:
         project = db.scalar(select(Project).where(Project.slug == slug))
         if project is None:
             raise HTTPException(404 if principal.platform_admin else 403, "프로젝트를 찾을 수 없거나 접근 권한이 없다")
-        if principal.platform_admin:
-            role = Role.admin
-        else:
-            member = db.scalar(select(Member).where(Member.project_id == project.id, Member.subject == principal.subject))
-            role = member.role if member else None
+        role, source = effective_role(db, principal, project)
         if role is None:     # 비멤버: 없는 프로젝트와 같은 메시지(존재 여부를 응답 문구로도 흘리지 않는다)
             raise HTTPException(403, "프로젝트를 찾을 수 없거나 접근 권한이 없다")
         if not has_role(role, min_role):
             raise HTTPException(403, f"이 작업에는 {min_role.value} 이상 권한이 필요하다")
-        return Ctx(project, principal, role, db)
+        if source not in (SOURCE_PLATFORM, SOURCE_MEMBER):
+            db.info["audit_via"] = source      # audit.record stamps `via` on writes done with a derived role
+        return Ctx(project, principal, role, db, source)
     return dep

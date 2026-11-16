@@ -49,6 +49,9 @@ spec:
               value: {{ .Values.api.executor | quote }}
             - name: ARG_RUN_TIMEOUT_SECONDS
               value: {{ .Values.api.runTimeoutSeconds | quote }}
+            # 조직·팀 멤버십에서 프로젝트 역할을 파생(상한 evaluator, ADR-0002 개정). 끄면(off) 권한이 즉시 원래대로 돌아간다.
+            - name: ARG_ROLE_COMPOSITION
+              value: {{ .Values.api.roleComposition | default "off" | quote }}
             {{- with .Values.api.publicOrigin }}
             # 세션 쿠키 CSRF Origin 검사 기준(#83). 쿠키 로그인을 쓰면 접속 host 와 같아야 한다.
             - name: ARG_PUBLIC_ORIGIN

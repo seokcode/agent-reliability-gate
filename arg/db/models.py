@@ -95,6 +95,11 @@ class TeamRole(str, enum.Enum):
     member = "member"
 
 
+class OrgRole(str, enum.Enum):
+    org_admin = "org_admin"
+    member = "member"
+
+
 class Organization(Stamped, Base):
     """Tenancy overlay (ADR-0001): organizations sit above projects without re-parenting them."""
     __tablename__ = "organizations"
@@ -110,8 +115,18 @@ class Team(Stamped, Base):
     name: Mapped[str] = mapped_column(String(200))
 
 
+class OrgMember(Stamped, Base):
+    """Organization membership keyed by subject (ADR-0002 amendment). Gates team-derived project access: a team_members
+    row only counts when the same subject also has an org_members row in that team's organization."""
+    __tablename__ = "org_members"
+    __table_args__ = (UniqueConstraint("org_id", "subject"),)
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    subject: Mapped[str] = mapped_column(String(200), index=True)
+    role: Mapped[OrgRole] = mapped_column(Enum(OrgRole, name="org_role"))
+
+
 class TeamMember(Stamped, Base):
-    """Team membership keyed by subject (the token/user natural key). Not yet used for permission checks (ADR-0002)."""
+    """Team membership keyed by subject (the token/user natural key). Used for derived project access only when role composition is on (ADR-0002 amendment)."""
     __tablename__ = "team_members"
     __table_args__ = (UniqueConstraint("team_id", "subject"),)
     team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
@@ -466,6 +481,6 @@ class AuditLog(Stamped, Base):
     detail: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
 
 
-EXPECTED_TABLES = {"organizations", "teams", "team_members", "projects", "workspaces", "members", "membership_invitations", "users", "sessions", "accounts", "api_keys",
+EXPECTED_TABLES = {"organizations", "org_members", "teams", "team_members", "projects", "workspaces", "members", "membership_invitations", "users", "sessions", "accounts", "api_keys",
                    "score_configs", "annotation_queues", "annotation_queue_items", "prompts", "prompt_labels",
                    "datasets", "dataset_items", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log"}

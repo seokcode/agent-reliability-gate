@@ -21,6 +21,7 @@ image:
   eval: { repository: arg-eval-runner, tag: zadara }
 api:
   executor: k8s
+  roleComposition: "on"   # 조직·팀 멤버십 기반 역할 합성(상한 evaluator). 되돌리려면 "off"
   insecureCookies: false  # HTTPS(Let's Encrypt, 2026-11-12)라 세션 쿠키에 Secure/__Host- 를 쓴다
   # Traefik(K3s 파드 CIDR 10.42.0.0/16)에서 온 X-Forwarded-For 만 믿는다. traefik-client-ip.yaml 과 함께 써야 실제 IP 가 들어온다.
   trustedProxies: "10.42.0.0/16"
