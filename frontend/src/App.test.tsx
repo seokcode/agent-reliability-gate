@@ -97,3 +97,29 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('불러오지 못했습니다'))
   })
 })
+
+describe('App model·prompt version display', () => {
+  it('shows 기록 없음 for results without version records (old results), never guessing a version', async () => {
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('oom_killed_002')).toBeInTheDocument())
+    expect(screen.getAllByText(/ci_terse · 기록 없음|ci_full · 기록 없음/)).toHaveLength(2)
+  })
+
+  it('shows prompt version, response identifier and gateway model when the result has version records', async () => {
+    const versions = (v: number) => ({
+      agent: { requested: 'solar-mini4', response_models: ['solar-mini4'], response_model_counts: { 'solar-mini4': 72 }, response_model_missing_calls: 0,
+        gateway_model_names: ['openai/solar-mini4'], gateway_model_ids: ['h'], gateway_versions: ['1.104.0'], status: 'alias_only' as const, mixed: false },
+      judge: null, cross: null,
+      prompt: { id: `ci@v${v}`, name: 'ci', version: v, source: 'registry' as const, digest: `d${v}` }, judge_prompt: null,
+    })
+    const withV = { ...DATA, base: { ...DATA.base, versions: versions(2) }, head: { ...DATA.head, versions: { ...versions(3), prompt: { id: 'ci', name: 'ci', version: null, source: 'file' as const, digest: 'd9' } } } }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => (url.endsWith('index.json') ? { comparisons: [{ id: 'cmp', file: 'cmp.json', title: 't', created_at: '', base: '', head: '' }] } : withV),
+    })))
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('ci · v2 · 저장소 · 지문 d2')).toBeInTheDocument())
+    expect(screen.getByText('ci · 버전 정보 없음 · 파일 · 지문 d9')).toBeInTheDocument()
+    expect(screen.getAllByText(/solar-mini4 · 응답 solar-mini4×72 · 게이트웨이 openai\/solar-mini4 \(별칭만 확인/)).toHaveLength(2)
+  })
+})

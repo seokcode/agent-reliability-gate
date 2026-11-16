@@ -1,4 +1,4 @@
-import type { CaseDiff, DeltaRow } from './types'
+import type { CaseDiff, DeltaRow, ModelVersion, PromptVersion, VersionStatus } from './types'
 
 export const METRIC_LABEL: Record<string, string> = {
   correctness: 'Correctness (정답성)',
@@ -92,4 +92,30 @@ export function pct(v: number | null): string {
 
 export function humanStatusLabel(s: string): string {
   return s === 'pending' ? '검토 대기' : s === 'provisional' ? '임시 판단(최종 결정 대기)' : s === 'confirmed' ? '확정' : s
+}
+
+const STATUS_TEXT: Record<VersionStatus, string> = {
+  snapshot: '제공사 식별자 확인',
+  alias_only: '별칭만 확인(제공사가 실제 버전을 알려 주지 않음)',
+  unknown: '응답 식별자 없음',
+  no_record: '기록 없음',
+}
+
+/** 모델 버전 한 줄. 기록이 없으면 '기록 없음'(추정해서 채우지 않는다). */
+export function modelVersionText(m: ModelVersion | null | undefined): string {
+  if (!m) return '해당 없음'
+  if (m.status === 'no_record') return `${m.requested} · ${STATUS_TEXT.no_record}`
+  const bits = [m.requested]
+  if (m.response_models.length) bits.push('응답 ' + m.response_models.map((r) => `${r}×${m.response_model_counts[r] ?? '?'}`).join(', '))
+  if (m.gateway_model_names.length) bits.push('게이트웨이 ' + m.gateway_model_names.join(', '))
+  if (m.mixed) bits.push('식별자 혼재')
+  return `${bits.join(' · ')} (${STATUS_TEXT[m.status]})`
+}
+
+/** 프롬프트 이름·버전·출처·지문 한 줄. 버전이 없으면 '버전 정보 없음'. */
+export function promptVersionText(p: PromptVersion | null | undefined, fallbackId?: string | null): string {
+  if (!p) return fallbackId ? `${fallbackId} · 기록 없음` : '기록 없음'
+  const ver = p.version ? `v${p.version}` : '버전 정보 없음'
+  const src = p.source === 'registry' ? '저장소' : p.source === 'file' ? '파일' : p.source === 'builtin' ? '내장 템플릿' : '출처 기록 없음'
+  return `${p.name ?? p.id ?? fallbackId ?? '?'} · ${ver} · ${src}${p.digest ? ` · 지문 ${p.digest}` : ''}`
 }

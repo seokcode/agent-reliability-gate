@@ -110,6 +110,37 @@ def fetch_dataset(uri: str, dest_dir: pathlib.Path, expected_digest: str) -> pat
     return _check_digest(dest, expected_digest)
 
 
+def fetch_prompt_version(api_url: str, token: str, project: str, ref: str, dest_dir: pathlib.Path) -> tuple[str, str]:
+    """프롬프트 저장소의 `name@vN` 본문을 이 프로젝트의 API 에서만 읽어 dest_dir 에 쓴다(토큰은 이 한 주소에만, 리디렉션·프록시 없음).
+    반환: (--prompt 로 넘길 안전한 파일 이름, 내용 지문). API 가 알려 준 지문과 받은 본문의 지문이 다르면 JobError."""
+    from . import versions as ver
+    prompt_digest = ver.prompt_digest
+    name, v = ver.split_ref(ref)
+    if v is None:
+        raise JobError(f"프롬프트 저장소 지정은 name@vN 형식이어야 한다: {ref[:80]!r}")
+    url = (f"{api_url.rstrip('/')}/v1/projects/{urllib.parse.quote(project, safe='')}/prompts/"
+           f"{urllib.parse.quote(name, safe='')}/versions/{v}")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    req = urllib.request.Request(url, headers={"User-Agent": "arg-job", "Authorization": f"Bearer {token}"})
+    try:
+        with opener.open(req, timeout=60) as r:
+            data = json.loads(r.read(1024 * 1024).decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise JobError(f"ARG 프롬프트 저장소에서 {ref[:80]} 를 읽지 못했다(HTTP {e.code})")
+    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        raise JobError(f"ARG 프롬프트 저장소에서 {ref[:80]} 를 읽지 못했다: {type(e).__name__}")
+    body = data.get("body")
+    if not isinstance(body, str) or not body:
+        raise JobError("프롬프트 본문이 비어 있다")
+    digest = prompt_digest(body)
+    if data.get("digest") and data["digest"] != digest:
+        raise JobError(f"프롬프트 본문 지문이 API 가 알려 준 값과 다르다(기대 {data['digest']}, 실제 {digest})")
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{name}@v{v}").strip("._") or "prompt"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    (dest_dir / f"{safe}.txt").write_text(body, encoding="utf-8")
+    return safe, digest
+
+
 def upload(api_url: str, token: str, project: str, run_id: str, body: dict, timeout: int = 60) -> int:
     url = f"{api_url.rstrip('/')}/v1/projects/{project}/runs/{run_id}/result"
     req = urllib.request.Request(url, data=json.dumps(body, ensure_ascii=False).encode("utf-8"), method="POST",
@@ -148,13 +179,19 @@ def main(argv: list[str] | None = None) -> int:
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"{run_id}.json"
         judge = _env("ARG_JUDGE", "none")
+        prompt_ref = _env("ARG_PROMPT_ID", required=True)
+        prompt_name_arg, prompts_dir_arg, source_args = prompt_ref, _env("ARG_PROMPTS_DIR"), []
+        if _env("ARG_PROMPT_SOURCE") == "registry":      # 프롬프트 저장소 버전: 본문을 API 에서 받아 임시 폴더에 두고 그 이름으로 실행한다
+            prompt_name_arg, _digest = fetch_prompt_version(api_url, token, project, prompt_ref, work / "registry-prompts")
+            prompts_dir_arg = str(work / "registry-prompts")
+            source_args = ["--prompt-ref", prompt_ref, "--prompt-source", "registry"]
         # `arg run` 과 같은 파서를 거친다: 직접 만든 Namespace 는 나중에 추가된 옵션(max_cost_usd 등)을 빠뜨려 모든 클러스터 실행이 실패했다
         argv = ["run", "--ref", _env("ARG_REF", "adhoc"), "--run-id", run_id, "--model", _env("ARG_MODEL", required=True),
-                "--prompt", _env("ARG_PROMPT_ID", required=True), "--cases", str(cases), "--judge", judge,
+                "--prompt", prompt_name_arg, *source_args, "--cases", str(cases), "--judge", judge,
                 "--repeats", _env("ARG_REPEATS", "3"), "--workers", _env("ARG_WORKERS", "4"), "--max-tokens", _env("ARG_MAX_TOKENS", "120"),
                 "--temperature", _env("ARG_TEMPERATURE", "0.0"), "--out", str(out), "--flush-wait", _env("ARG_FLUSH_WAIT", "15")]
-        if _env("ARG_PROMPTS_DIR"):
-            argv += ["--prompts-dir", _env("ARG_PROMPTS_DIR")]
+        if prompts_dir_arg:
+            argv += ["--prompts-dir", prompts_dir_arg]
         if judge == "none":
             argv += ["--cross-judge", "none"]
         if not trace_store.from_env().configured:

@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import compare as cp
+from .. import versions as ver
 from .. import policy as pol
 from .. import review as rv
 from . import observability as obs
@@ -84,12 +85,23 @@ def policy_out(p: Policy) -> dict:
             "thresholds_approved_at": _iso(p.thresholds_approved_at)}
 
 
+def _run_prompt(r: EvaluationRun) -> dict:
+    name, version = ver.split_ref(r.prompt_id)
+    linked = r.prompt_version_id is not None
+    return {"ref": r.prompt_id, "name": name, "version": version if linked else None, "prompt_version_id": str(r.prompt_version_id) if linked else None,
+            "linked": linked}
+
+
 def run_out(r: EvaluationRun, with_result: bool = False) -> dict:
     out = {"id": str(r.id), "ref": r.ref.value, "model": r.model, "prompt_id": r.prompt_id, "repeats": r.repeats, "judge": r.judge,
            "status": r.status.value, "executor": r.executor.value, "external": r.external, "job_name": r.job_name, "dataset_id": str(r.dataset_id) if r.dataset_id else None,
            "requested_by": r.requested_by, "started_at": _iso(r.started_at), "finished_at": _iso(r.finished_at),
            "artifact_uri": r.artifact_uri, "error": r.error,
-           "summary": (r.result_summary or {}).get("summary") if r.result_summary else None}
+           "summary": (r.result_summary or {}).get("summary") if r.result_summary else None,
+           # 프롬프트 저장소 버전과의 연결(prompt_id 는 저장소 버전이면 name@vN). 연결이 없으면 linked=false(파일 이름으로 실행, 버전 정보 없음)
+           "prompt": _run_prompt(r),
+           # 에이전트·판정·교차 판정 모델의 요청 이름과 응답 식별자, 프롬프트 버전(결과가 올라온 뒤에만 있다. 예전 결과는 status=no_record)
+           "versions": ver.summarize(r.result_summary) if isinstance(r.result_summary, dict) and "run" in r.result_summary else None}
     if with_result:
         out["result"] = r.result_summary
     return out
@@ -420,17 +432,46 @@ def get_run(run_id: str, request: Request, include_result: bool = False, ctx: Ct
     return run_out(run, with_result=include_result)
 
 
+def _resolve_prompt(ctx: Ctx, raw: str) -> tuple[Prompt | None, str, list[str]]:
+    """실행에 쓸 프롬프트 지정을 프롬프트 저장소 버전으로 해석한다. 반환: (저장소 버전 또는 None, 기록할 prompt_id, 경고).
+    - `name@vN`: 그 버전(없으면 422). - `name:label`(latest 포함): 라벨이 가리키는 버전(없으면 422).
+    - 이름만: 저장소에 있으면 최신 버전으로 해석하고 경고, 저장소에 없으면 파일 이름으로 실행(버전 정보 없음, 경고)."""
+    db = ctx.db
+    name, v = ver.split_ref(raw)
+    if v is not None:
+        p = db.scalar(select(Prompt).where(Prompt.project_id == ctx.project.id, Prompt.name == name, Prompt.version == v))
+        if p is None:
+            raise HTTPException(422, f"프롬프트 저장소에 {raw} 가 없다")
+        return p, f"{p.name}@v{p.version}", []
+    base, sep, label = raw.rpartition(":")
+    if sep and base and label:
+        if label == "latest":
+            p = db.scalar(select(Prompt).where(Prompt.project_id == ctx.project.id, Prompt.name == base).order_by(Prompt.version.desc()).limit(1))
+        else:
+            pl = db.scalar(select(PromptLabel).where(PromptLabel.project_id == ctx.project.id, PromptLabel.name == base, PromptLabel.label == label))
+            p = db.get(Prompt, pl.prompt_id) if pl else None
+        if p is None:
+            raise HTTPException(422, f"프롬프트 저장소에 {raw} 가 없다(이름 또는 라벨 확인)")
+        return p, f"{p.name}@v{p.version}", []
+    p = db.scalar(select(Prompt).where(Prompt.project_id == ctx.project.id, Prompt.name == raw).order_by(Prompt.version.desc()).limit(1))
+    if p is not None:
+        return p, f"{p.name}@v{p.version}", [f"프롬프트 {raw} 는 저장소의 최신 버전(v{p.version})으로 해석됐다. 버전을 고정하려면 {raw}@v{p.version} 으로 지정한다"]
+    return None, raw, [f"프롬프트 {raw} 가 프롬프트 저장소에 없어 파일 이름으로 실행된다(버전 정보 없음). 저장소에 올리면 버전이 붙는다"]
+
+
 def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, model: str, prompt_id: str, repeats: int, judge: str | None,
                action: str, extra: dict | None = None, execute: bool = True) -> tuple[EvaluationRun, list[str]]:
     """실행 레코드를 만들고 실행기에 넘긴다(제출·재시도 공용). 실행기 오류는 요청을 실패시키지 않고 레코드에 남긴다.
     execute=False 면 외부(CI) 실행: 실행기를 부르지 않고 running 으로 두며 결과 업로드를 기다린다(시간 초과는 그대로 적용)."""
     warnings = []
+    prompt_row, prompt_id, pw = _resolve_prompt(ctx, prompt_id)
+    warnings += pw
     gw = request.app.state.model_gateway
     if gw.configured and not gw.price_registered(model):
         warnings.append(f"모델 {model} 의 가격이 등록되어 있지 않아 비용이 '미측정'으로 기록된다")
     ex = request.app.state.executor
     run = EvaluationRun(project_id=ctx.project.id, dataset_id=ds.id, policy_id=policy_id, ref=RunRef(ref), model=model,
-                        prompt_id=prompt_id, repeats=repeats, judge=judge, status=RunStatus.queued,
+                        prompt_id=prompt_id, prompt_version_id=prompt_row.id if prompt_row else None, repeats=repeats, judge=judge, status=RunStatus.queued,
                         executor=(Executor(ex.name) if ex.name in {e.value for e in Executor} else Executor.ci) if execute else Executor.ci,
                         external=not execute, requested_by=ctx.principal.subject)
     ctx.db.add(run)
@@ -438,19 +479,20 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
     if not execute:
         run.status, run.started_at = RunStatus.running, _now()
         audit.record(ctx.db, ctx.principal.subject, action, "run", run.id, ctx.project.id,
-                     {"model": model, "prompt_id": prompt_id, "repeats": repeats, "dataset": ds.digest, "external": True, **(extra or {})})
+                     {"model": model, "prompt_id": prompt_id, "prompt_version_id": str(prompt_row.id) if prompt_row else None, "repeats": repeats, "dataset": ds.digest, "external": True, **(extra or {})})
         return run, warnings
     try:
         run.job_name = ex.submit(RunRequest(run_id=str(run.id), project_slug=ctx.project.slug, ref=ref, model=model, prompt_id=prompt_id,
                                             repeats=repeats, judge=judge, dataset_name=ds.name, dataset_version=ds.version,
-                                            dataset_digest=ds.digest, dataset_source_uri=ds.source_uri, dataset_id=str(ds.id)))
+                                            dataset_digest=ds.digest, dataset_source_uri=ds.source_uri, dataset_id=str(ds.id),
+                                            prompt_source="registry" if prompt_row else None))
         if ex.name != "noop":
             run.status, run.started_at = RunStatus.running, _now()
     except Exception as e:   # 내부 오류 문자열은 길이만 제한한다
         run.status, run.error, run.finished_at = RunStatus.failed, f"실행기 오류: {type(e).__name__}: {str(e)[:300]}", _now()
         observe_run(request, run)
     audit.record(ctx.db, ctx.principal.subject, action, "run", run.id, ctx.project.id,
-                 {"model": model, "prompt_id": prompt_id, "repeats": repeats, "dataset": ds.digest, **(extra or {})})
+                 {"model": model, "prompt_id": prompt_id, "prompt_version_id": str(prompt_row.id) if prompt_row else None, "repeats": repeats, "dataset": ds.digest, **(extra or {})})
     return run, warnings
 
 
@@ -763,6 +805,15 @@ def create_prompt(body: PromptIn, ctx: Ctx = Depends(project_access(Role.evaluat
                  {"name": p.name, "version": version})
     ctx.db.commit()
     return _prompt_out(p)
+
+
+@router.get("/projects/{slug}/prompts/{name}/versions/{version}", tags=["prompts"])
+def get_prompt_version(name: str, version: int, ctx: Ctx = Depends(project_access(Role.viewer))):
+    """프롬프트 한 버전의 본문과 내용 지문. 평가 Job 이 `name@vN` 으로 지정된 실행의 본문을 읽는 데 쓴다."""
+    p = ctx.db.scalar(select(Prompt).where(Prompt.project_id == ctx.project.id, Prompt.name == name, Prompt.version == version))
+    if p is None:
+        raise HTTPException(404, "프롬프트 버전을 찾을 수 없다")
+    return {**_prompt_out(p), "digest": ver.prompt_digest(p.body)}
 
 
 @router.get("/projects/{slug}/prompts/{name}/labels", tags=["prompts"])

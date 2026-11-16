@@ -121,6 +121,11 @@ def cmd_run(a):
     _notice = _prompts.notice_text(_agent_res.changed if _agent_res else None, _jset.changed)
     if _notice:
         print(_notice, file=sys.stderr)      # 한 번만: 실행 시작에
+    from . import versions as _ver
+    _pname, _pver = _ver.split_ref(a.prompt_ref or a.prompt)
+    if _pver is None and _agent_res is None:
+        print(f"[프롬프트 버전] `{_pname}`: 버전 정보 없음(파일 이름으로 실행, 내용 지문만 기록). "
+              f"`--prompt {_pname}@vN`(파일 {_pname}@vN.txt) 또는 프롬프트 저장소의 버전을 쓰면 결과에 버전이 기록된다", file=sys.stderr)
     t0 = time.time()
     try:
         from . import judges
@@ -133,6 +138,7 @@ def cmd_run(a):
                          tags=tags or None, guard=guard if guard.active else None, max_input_chars=a.max_input_chars,
                          cross_judge=a.cross_judge, cross_labels=a.cross_labels, t1_rules=a.t1_rules,
                          cross_recheck=a.cross_recheck, prompt_res=_agent_res, judge_set=_jset,
+                         prompt_ref=a.prompt_ref, prompt_source=a.prompt_source,
                          prompt_text=_agent_text if _agent_res is not None else None)
     except BudgetExceeded as e:
         print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
@@ -1017,6 +1023,8 @@ def main(argv=None):
     r.add_argument("--ref", required=True); r.add_argument("--run-id")
     r.add_argument("--model", required=True); r.add_argument("--prompt", required=True)
     r.add_argument("--cases"); r.add_argument("--prompts-dir")
+    r.add_argument("--prompt-ref", metavar="name@vN", help="결과에 기록할 프롬프트 이름·버전(기본: --prompt 값). 프롬프트 저장소의 버전을 임시 파일로 내려받아 실행하는 Job 이 쓴다. 버전은 이름 뒤 `@v정수` 로 적는다")
+    r.add_argument("--prompt-source", choices=["registry", "file", "builtin"], help="프롬프트 출처 기록(기본: 내장 템플릿이면 builtin, 아니면 file)")
     r.add_argument("--prompt-override", metavar="파일", help="내장 분류 템플릿(--prompt classify-p1)의 구획을 덮어쓰는 파일(바꿀 구획만 적어도 된다). 권장본과 다르면 정확도·형식 성공률이 보장되지 않는다(docs/prompts.md)")
     r.add_argument("--judge-prompt", metavar="파일", help="판정 프롬프트(criteria·재검토 질문)의 구획을 덮어쓰는 파일. 권장본과 다르면 이전 결과와 비교할 수 없다(docs/prompts.md)")
     r.add_argument("--prompt-var", action="append", default=[], metavar="이름=값", help="덮어쓴 구획 안의 {{이름}} 변수 값(반복 가능)")

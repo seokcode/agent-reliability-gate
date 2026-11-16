@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { METRIC_LABEL, caseLabel, filterCases, fmtValue, paginate, verdict } from './format'
+import { METRIC_LABEL, caseLabel, filterCases, fmtValue, modelVersionText, paginate, promptVersionText, verdict } from './format'
 import type { CaseDiff, DeltaRow } from './types'
 
 const row = (o: Partial<DeltaRow>): DeltaRow => ({ name: 'correctness', base: 0.9, head: 0.8, change: -10, change_kind: 'pp', within_noise: false, ...o })
@@ -80,5 +80,23 @@ describe('토큰 지표(운영 실데이터 화면에서 발견)', () => {
     expect(up.note).toBe('악화')
     const down = verdict({ name: 'tokens', base: 442, head: 426, change: -3.6, change_kind: 'pct', within_noise: false } as never)
     expect(down.note).toBe('개선')
+  })
+})
+
+describe('version text', () => {
+  const base = { requested: 'solar-mini4', response_models: [] as string[], response_model_counts: {}, response_model_missing_calls: null, gateway_model_names: [] as string[], gateway_model_ids: [], gateway_versions: [], status: 'no_record' as const, mixed: false }
+  it('shows 기록 없음 when there is no record and 해당 없음 when the role is absent', () => {
+    expect(modelVersionText(base)).toBe('solar-mini4 · 기록 없음')
+    expect(modelVersionText(null)).toBe('해당 없음')
+  })
+  it('flags mixed identifiers and alias-only responses', () => {
+    const m = { ...base, status: 'snapshot' as const, response_models: ['a-1', 'a-2'], response_model_counts: { 'a-1': 5, 'a-2': 1 }, mixed: true }
+    expect(modelVersionText(m)).toContain('식별자 혼재')
+    expect(modelVersionText({ ...base, status: 'alias_only', response_models: ['solar-mini4'], response_model_counts: { 'solar-mini4': 3 } })).toContain('별칭만 확인')
+  })
+  it('prompt text says 버전 정보 없음 for file prompts without a version', () => {
+    expect(promptVersionText({ id: 'ci', name: 'ci', version: null, source: 'file', digest: 'abc' })).toBe('ci · 버전 정보 없음 · 파일 · 지문 abc')
+    expect(promptVersionText({ id: 'ci@v3', name: 'ci', version: 3, source: 'registry', digest: null })).toBe('ci · v3 · 저장소')
+    expect(promptVersionText(undefined, 'ci_terse')).toBe('ci_terse · 기록 없음')
   })
 })

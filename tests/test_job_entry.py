@@ -197,3 +197,68 @@ def test_result_dataset_id_is_the_registered_name_not_the_temp_file(monkeypatch,
     monkeypatch.setattr(cli, "main", fake_main)
     monkeypatch.setattr(je, "upload", Capture())
     assert je.main([]) == 0 and pathlib.Path(seen["cases"]).name == "ci_failure_cases.jsonl"
+
+
+# ---------------------------------------------------------------- 프롬프트 저장소 버전(name@vN)을 API 에서 받아 실행
+def _registry_opener(seen, body, digest=None):
+    class Opener:
+        def __init__(self, *handlers):
+            self.handlers = handlers
+
+        def open(self, req, timeout):
+            seen.append((req.full_url, req.get_header("Authorization"), [type(h).__name__ for h in self.handlers]))
+            from arg.versions import prompt_digest
+            return _Resp(json.dumps({"name": "greet", "version": 3, "body": body, "digest": digest or prompt_digest(body)}).encode("utf-8"))
+    return lambda *h: Opener(*h)
+
+
+def test_fetch_prompt_version_reads_only_this_projects_version_with_the_token(tmp_path, monkeypatch):
+    seen = []
+    body = "classify the failure:" + chr(10) + "{{log}}" + chr(10)
+    monkeypatch.setattr(je.urllib.request, "build_opener", _registry_opener(seen, body))
+    name, digest = je.fetch_prompt_version("http://arg-api.arg-data.svc:8000", "tkn", "p1", "greet@v3", tmp_path / "pr")
+    url, auth, handlers = seen[-1]
+    assert url == "http://arg-api.arg-data.svc:8000/v1/projects/p1/prompts/greet/versions/3" and auth == "Bearer tkn"
+    assert "ProxyHandler" in handlers and "_NoRedirect" in handlers
+    assert (tmp_path / "pr" / f"{name}.txt").read_text(encoding="utf-8") == body and len(digest) == 16
+
+
+def test_fetch_prompt_version_rejects_a_ref_without_version_and_a_body_with_a_different_digest(tmp_path, monkeypatch):
+    with pytest.raises(je.JobError, match="name@vN"):
+        je.fetch_prompt_version("http://api.invalid", "tkn", "p1", "greet", tmp_path)
+    monkeypatch.setattr(je.urllib.request, "build_opener", _registry_opener([], "body", digest="0000000000000000"))
+    with pytest.raises(je.JobError, match="지문이 API 가 알려 준 값과 다르다"):
+        je.fetch_prompt_version("http://api.invalid", "tkn", "p1", "greet@v1", tmp_path)
+
+
+def test_job_with_registry_source_runs_the_fetched_prompt_and_records_version_and_source(monkeypatch, tmp_path, digest):
+    _env(monkeypatch, tmp_path, digest, ARG_PROMPT_ID="greet@v3", ARG_PROMPT_SOURCE="registry")
+    monkeypatch.setenv("ARG_REPEATS", "1")
+    seen = []
+    text = (ROOT / "data" / "ci" / "prompts" / "ci_full.txt").read_text(encoding="utf-8")
+    monkeypatch.setattr(je.urllib.request, "build_opener", _registry_opener(seen, text))
+    prompts_used = []
+
+    def fake_llm(model, prompt, temperature, max_tokens, **kw):
+        prompts_used.append(prompt)
+        return {"text": "test_failure" + chr(10) + "Evidence: FAIL", "prompt_tokens": 5, "completion_tokens": 3, "cost_header": None,
+                "finish_reason": "stop", "latency_ms": 1.0, "litellm_call_id": "x", "sent_params": {"max_tokens": max_tokens},
+                "applied_tweaks": [], "response_model": "agent-snap", "gateway_model_name": "openai/agent", "gateway_model_id": "gid", "gateway_version": "1.104.0"}
+    monkeypatch.setattr(ac, "call_llm", fake_llm)
+    monkeypatch.setattr(ac, "price_registered", lambda m: False)
+    cap = Capture()
+    monkeypatch.setattr(je, "upload", cap)
+    assert je.main([]) == 0, cap.bodies
+    ag = cap.bodies[0][4]["result"]["run"]["agent"]
+    assert (ag["prompt_id"], ag["prompt_name"], ag["prompt_version"], ag["prompt_source"]) == ("greet@v3", "greet", 3, "registry")
+    assert ag["gateway_model_names"] == ["openai/agent"] and ag["response_model_counts"] == {"agent-snap": 24} and ag["version_status"] == "snapshot"
+    assert seen and seen[0][0].endswith("/v1/projects/p1/prompts/greet/versions/3") and prompts_used
+
+
+def test_job_env_carries_the_prompt_source_only_for_registry_prompts():
+    from arg.executor import RunRequest
+    from arg.executors import _job_env
+    mk = lambda **kw: RunRequest(run_id="r", project_slug="p1", ref="head", model="m", prompt_id="greet@v1", repeats=1, judge=None, dataset_name="ci",
+                                 dataset_version="1", dataset_digest="d", dataset_source_uri=None, dataset_id="d1", **kw)
+    assert _job_env(mk(prompt_source="registry"), "http://a", None, {})["ARG_PROMPT_SOURCE"] == "registry"
+    assert "ARG_PROMPT_SOURCE" not in _job_env(mk(), "http://a", None, {})

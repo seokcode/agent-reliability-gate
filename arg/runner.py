@@ -5,6 +5,7 @@ import asyncio, concurrent.futures as cf, json, os, pathlib, threading, time
 
 os.environ.setdefault("DEEPEVAL_TELEMETRY_OPT_OUT", "YES")
 from . import common as ac  # noqa: E402
+from . import versions as _ver  # noqa: E402
 
 # 판정 기준의 출처는 공개 템플릿 arg/prompts/templates/judge_evidence.txt 다(docs/prompts.md). 기본 렌더는 예전 하드코딩 문자열과 바이트 단위로 같다(tests/test_prompts.py).
 from . import prompts as _pm  # noqa: E402
@@ -53,11 +54,7 @@ def load_labels(cases_path):
     return json.loads(p.read_text(encoding="utf-8"))
 
 
-def prompt_digest(text: str) -> str:
-    """프롬프트 내용 해시(sha256 앞 16자). 줄바꿈 표기(CRLF/LF) 차이로 다른 프롬프트로 보이지 않게 정규화한다."""
-    import hashlib
-    norm = text.replace(chr(13) + chr(10), chr(10))
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+prompt_digest = _ver.prompt_digest      # 같은 함수(arg/versions.py). 예전 import 경로 호환
 
 
 def load_prompt(name, prompts_dir=None):
@@ -99,7 +96,8 @@ def make_exact_label_metric(labels):
 def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max_tokens=120, temperature=0.0,
         limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
         cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False,
-        max_input_chars=ac.DEFAULT_MAX_INPUT_CHARS, prompt_res=None, judge_set=None, prompt_text=None):
+        max_input_chars=ac.DEFAULT_MAX_INPUT_CHARS, prompt_res=None, judge_set=None, prompt_text=None,
+        prompt_ref=None, prompt_source=None):
     from deepeval import evaluate
     from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig, ErrorConfig
     from deepeval.metrics import BaseMetric, GEval
@@ -139,6 +137,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                 if "sent_params" in r and r["sent_params"] not in u.setdefault("sent_params", []):
                     u["sent_params"].append(r["sent_params"])
                 u["applied_tweaks"] = sorted(set(u.get("applied_tweaks", [])) | set(r.get("applied_tweaks") or []))
+                _ver.observe_usage(u, r)          # 응답 식별자별 호출 수·게이트웨이 모델 이름·식별자·버전(arg/versions.py)
             return judge_output(r, schema, self.usage, self._lock)
 
         async def a_generate(self, prompt: str, schema=None):
@@ -192,6 +191,10 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
     with cf.ThreadPoolExecutor(workers) as ex:
         calls = list(ex.map(run_agent, jobs))
     log(f"agent calls done: {len(calls)} in {time.time()-t0:.0f}s")
+    _vu = _ver.from_calls([c for c in calls if "sent_params" in c])
+    if _ver.mixed(list(_vu.get("response_model_counts") or {})) or _ver.mixed(_vu.get("gateway_model_names")):
+        log(f"경고: 에이전트 모델 `{model}` 에서 한 실행 안에 서로 다른 식별자가 관측됐다 "
+            f"(응답 {dict(_vu.get('response_model_counts') or {})}, 게이트웨이 {_vu.get('gateway_model_names')}) — 실행 도중 모델이 바뀌었을 수 있다")
 
     judge_llm = JudgeLLM(judge)
     evidence_metric = GEval(name="evidence", criteria=criteria,
@@ -291,6 +294,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                 log(judges.unavailable_notice(cross_judge))      # 키 없음·모델 미등록 등: 실행은 계속하고 안내는 이 한 번뿐
     return {"config": {"cases_file": str(cases_path), "cases_digest": ac.cases_digest(cases_path),
                        "dataset_id": pathlib.Path(cases_path).stem, "n_cases": len(cases), "model": model, "prompt": prompt, "prompt_digest": prompt_digest(tmpl),
+                       "prompt_ref": prompt_ref or prompt, "prompt_source": prompt_source or ("builtin" if prompt_res is not None else "file"),
                        **({"prompt_info": _prompts.info(prompt_res)} if prompt_res is not None else {}),
                        "judge_prompt_info": jset.info(),
                        "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,

@@ -7,6 +7,7 @@ from . import common as ac
 from . import router as rt
 from . import safety as sf
 from . import attack_eval as atk
+from . import versions as _ver
 
 SCHEMA = pathlib.Path(__file__).resolve().parent / "schema" / "arg-result.schema.json"
 
@@ -54,6 +55,13 @@ def _recheck_fields(cfg, calls):
             "cross_recheck_persisted": sum(1 for r in rc if not r.get("resolved"))}
 
 
+def _prompt_identity(cfg):
+    """프롬프트 이름·버전·출처. 버전은 `name@vN` 으로 지정했거나 프롬프트 저장소에서 가져온 경우에만 있다. 파일 이름만으로 실행했으면 null(버전 정보 없음)."""
+    name, ver = _ver.split_ref(cfg.get("prompt_ref") or cfg["prompt"])
+    return {"prompt_name": name, "prompt_version": ver,
+            "prompt_source": cfg.get("prompt_source") or ("builtin" if cfg.get("prompt_info") else "file")}
+
+
 def _prompt_fields(info):
     """분류 프롬프트가 내장 템플릿이었을 때의 기록(구획별 지문, 권장본 여부, 바뀐 구획). 직접 만든 프롬프트 파일이면 없다."""
     if not info:
@@ -82,11 +90,12 @@ def _cross_fields(cfg, calls, cu):
             "judge_cross_tokens": (cu["prompt_tokens"] + cu["completion_tokens"]) if "prompt_tokens" in cu and "completion_tokens" in cu else None,
             "cross_disagreements": sum(1 for c in calls if c.get("cross_disagree")),
             "cross_status": cfg.get("cross_status", "unknown"),
+            **_ver.fields(cu, cfg["cross_judge_model"], "judge_cross_"),
             **_recheck_fields(cfg, calls),
             **({"judge_cross_same_provider": bool(cfg["cross_same_provider"])} if "cross_same_provider" in cfg else {})}
 
 
-def _sent_fields(calls: list) -> dict:
+def _sent_fields(calls: list, requested: str | None = None) -> dict:
     """에이전트 호출에서 실제로 보낸 매개변수(서로 다른 것만)와 응답 모델 식별자(#191). 예전 raw 에 없으면 키를 만들지 않는다."""
     model_calls = [c for c in calls if "sent_params" in c]
     if not model_calls:
@@ -96,7 +105,8 @@ def _sent_fields(calls: list) -> dict:
         if c["sent_params"] not in sent:
             sent.append(c["sent_params"])
     return {"sent_params": sent, "response_models": sorted({c["response_model"] for c in model_calls if c.get("response_model")}),
-            "applied_tweaks": sorted({t for c in model_calls for t in (c.get("applied_tweaks") or [])})}
+            "applied_tweaks": sorted({t for c in model_calls for t in (c.get("applied_tweaks") or [])}),
+            **_ver.fields(_ver.from_calls(model_calls), requested, "")}
 
 
 def _judge_rates(ju: dict, calls: list) -> dict:
@@ -314,11 +324,12 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         "schema_version": "0.1-draft",
         "run": {"run_id": run_id, "ref": ref, "created_at": cfg["created_at"],
                 "dataset": {"id": cfg["dataset_id"], "version": "draft", "digest": cfg["cases_digest"], "n_cases": cfg["n_cases"]},
-                "agent": {"model": cfg["model"], "prompt_id": cfg["prompt"],
+                "agent": {"model": cfg["model"], "prompt_id": cfg.get("prompt_ref") or cfg["prompt"],
                           **({"prompt_digest": cfg["prompt_digest"]} if cfg.get("prompt_digest") else {}),
                           **_prompt_fields(cfg.get("prompt_info")),
                           "params": {"temperature": cfg["temperature"], "max_tokens": cfg["max_tokens"]},
-                          **_sent_fields(calls)},
+                          **_sent_fields(calls, cfg["model"]),
+                          **_prompt_identity(cfg)},
                 "evaluator": {"runner": cfg["runner"], "judge_model": cfg["judge_model"], "judge_calls": ju["calls"],
                               "judge_cost_usd": round(ju["cost"], 8) if ju["cost_known"] else None,
                               # 예전 원본(raw)에는 판정 토큰 필드가 없을 수 있다 -> 0 이 아니라 null(모름)
@@ -326,6 +337,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
                               "judge_cost_status": "measured" if ju["cost_known"] else "unknown_price",
                               **_judge_prompt_fields(cfg.get("judge_prompt_info")),
                               **_judge_rates(ju, calls),
+                              **_ver.fields(ju, cfg["judge_model"], "judge_"),
                               **{k: ju[src] for k, src in (("judge_response_models", "response_models"), ("judge_sent_params", "sent_params"),
                                                            ("judge_applied_tweaks", "applied_tweaks")) if src in ju},
                               **_cross_fields(cfg, calls, raw.get("judge_cross_usage")),

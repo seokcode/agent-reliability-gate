@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { lastFetched, loadComparison, loadIndex } from './data'
-import { caseLabel, filterCases, paginate, fmtValue, humanStatusLabel, METRIC_LABEL, pct, verdict, type CaseFilter } from './format'
+import { caseLabel, filterCases, paginate, fmtValue, humanStatusLabel, METRIC_LABEL, modelVersionText, pct, promptVersionText, verdict, type CaseFilter } from './format'
 import type { CaseDiff, Comparison, IndexEntry, TraceRef } from './types'
 import './index.css'
 
@@ -165,7 +165,8 @@ function RunCard({ title, r }: { title: string; r: Comparison['base'] }) {
       <h3>{title}</h3>
       <dl>
         <dt>모델</dt><dd>{r.agent.model}</dd>
-        <dt>프롬프트</dt><dd>{r.agent.prompt_id}</dd>
+        <dt>프롬프트</dt><dd>{promptVersionText(r.versions?.prompt, r.agent.prompt_id)}</dd>
+        <dt>모델 버전</dt><dd>{modelVersionText(r.versions?.agent)}{r.versions?.judge ? ` · 판정 ${modelVersionText(r.versions.judge)}` : ''}</dd>
         <dt>실행</dt><dd><code>{r.run_id}</code> · {r.repeats}회 반복</dd>
         <dt>판정 모델</dt><dd>{r.evaluator.judge_model ?? '—'}</dd>
       </dl>
