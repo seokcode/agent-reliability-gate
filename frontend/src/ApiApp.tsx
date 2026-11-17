@@ -5,6 +5,7 @@ import { ApiError, api, getToken, setToken, authMe, authLogout, type ComparisonR
 import { CasesTable, MetricsTable } from './App'
 import { modelVersionText, promptVersionText } from './format'
 import LoginScreen from './LoginScreen'
+import ChangePasswordScreen from './ChangePasswordScreen'
 import ApiKeysScreen from './ApiKeysScreen'
 import UsageScreen from './UsageScreen'
 import AuditScreen from './AuditScreen'
@@ -822,11 +823,12 @@ const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons:
 
 export default function ApiApp() {
   // 인증 상태: 토큰(CI용)이 있으면 즉시 'in', 없으면 세션 쿠키를 확인한다.
-  const [auth, setAuth] = useState<'checking' | 'in' | 'out'>(getToken() ? 'in' : 'checking')
+  // 'change': 임시 비밀번호로 로그인해 비밀번호를 먼저 바꿔야 하는 상태(#313). 이 동안은 다른 화면을 열지 않는다.
+  const [auth, setAuth] = useState<'checking' | 'in' | 'out' | 'change'>(getToken() ? 'in' : 'checking')
   useEffect(() => {
     if (auth !== 'checking') return
     let live = true
-    authMe().then((me) => { if (live) setAuth(me ? 'in' : 'out') })
+    authMe().then((me) => { if (live) setAuth(!me ? 'out' : me.must_change_password ? 'change' : 'in') })
     return () => { live = false }
   }, [auth])
   const authed = auth === 'in'
@@ -843,8 +845,9 @@ export default function ApiApp() {
   useEffect(() => { if (tab === 'audit' && proj.data && !(role === 'approver' || role === 'admin')) setTab('comparisons') }, [tab, role, proj.data])
 
   if (auth === 'checking') return <p role="status" className="muted">세션 확인 중…</p>
-  if (auth === 'out') return <LoginScreen onAuthed={() => setAuth('in')} />
   const logout = async () => { setToken(''); try { await authLogout() } catch { /* 쿠키 없더라도 로그아웃 처리 */ } setSlug(''); setAuth('out') }
+  if (auth === 'out') return <LoginScreen onAuthed={(me) => setAuth(me.must_change_password ? 'change' : 'in')} />
+  if (auth === 'change') return <ChangePasswordScreen onDone={() => setAuth('in')} onLogout={logout} />
   const hasProjects = (projects.data?.length ?? 0) > 0
   return (
     <div className="app-shell">

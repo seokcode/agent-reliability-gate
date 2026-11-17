@@ -115,7 +115,7 @@ def test_create_admin_writes_system_audit_row_without_secrets(db_url, monkeypatc
     assert len(rows) == 1
     actor, target_type, target_id, detail = rows[0]
     assert actor == "system" and target_type == "user" and target_id
-    assert detail == {"subject": "Admin", "identifier": "admin"}
+    assert detail == {"subject": "Admin", "identifier": "admin", "must_change_password": False}   # #313: 강제 여부만 추가, 비밀번호는 없다
     assert "s3cret-bootstrap-pw" not in str(rows)
 
 
@@ -157,3 +157,37 @@ def test_only_if_no_admin_ignores_non_admin_users(db_url, monkeypatch):
     eng.dispose()
     monkeypatch.setenv("ARG_BOOTSTRAP_PASSWORD", "first-password-xx")
     assert main(["user", "create-admin", "--email", "admin", "--password-env", "ARG_BOOTSTRAP_PASSWORD", "--only-if-no-admin"]) == 0
+
+
+def _must_change(url):
+    eng = create_engine(url)
+    with eng.connect() as c:
+        rows = c.execute(select(User.must_change_password)).all()
+    eng.dispose()
+    return [r[0] for r in rows]
+
+
+@pytest.mark.parametrize("db_url", PARAMS, indirect=True)
+def test_must_change_password_flag(db_url, monkeypatch, capsys):
+    """#313: 임시 비밀번호 계정은 첫 로그인 뒤 변경을 강제한다. 플래그가 없으면 기존 동작(강제 안 함)."""
+    monkeypatch.setenv("ARG_BOOTSTRAP_PASSWORD", "s3cret-bootstrap-pw")
+    assert main(["user", "create-admin", "--email", "plain", "--password-env", "ARG_BOOTSTRAP_PASSWORD"]) == 0
+    assert _must_change(db_url) == [False]
+
+
+@pytest.mark.parametrize("db_url", PARAMS, indirect=True)
+def test_require_password_change_flag(db_url, monkeypatch, capsys):
+    monkeypatch.setenv("ARG_BOOTSTRAP_PASSWORD", "s3cret-bootstrap-pw")
+    assert main(["user", "create-admin", "--email", "admin", "--password-env", "ARG_BOOTSTRAP_PASSWORD",
+                 "--require-password-change"]) == 0
+    assert _must_change(db_url) == [True]
+    assert "비밀번호 변경 필수" in capsys.readouterr().out
+    # 감사 기록에도 표시된다(값은 넣지 않는다)
+    rows = _audits(db_url)
+    assert rows and "s3cret-bootstrap-pw" not in repr(rows)
+
+
+@pytest.mark.parametrize("db_url", PARAMS, indirect=True)
+def test_random_password_implies_forced_change(db_url, capsys):
+    assert main(["user", "create-admin", "--email", "admin", "--random"]) == 0
+    assert _must_change(db_url) == [True]

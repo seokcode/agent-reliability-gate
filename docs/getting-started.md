@@ -39,7 +39,7 @@ kubectl -n <namespace> get secret <release>-admin-bootstrap -o jsonpath='{.data.
 kubectl -n <namespace> logs job/<release>-bootstrap-admin
 ```
 
-그런 다음 웹을 열고 **아이디(`admin`)와 위 비밀번호**로 로그인합니다. 재배포(helm upgrade)해도 계정이 이미 있으면 비밀번호는 **바뀌지 않습니다**(멱등). 이후 추가 계정은 웹 안에서 초대로 만듭니다.
+그런 다음 웹을 열고 **아이디(`admin`)와 위 비밀번호**로 로그인합니다. **처음 로그인하면 비밀번호 변경 화면만 열립니다.** 임시 비밀번호를 현재 비밀번호로 입력하고 새 비밀번호(최소 8자)로 바꾼 뒤에 사용할 수 있습니다(#313, `docs/adr/0003-bootstrap-admin.md`). 이미 설치된 환경은 강제되지 않습니다. 재배포(helm upgrade)해도 계정이 이미 있으면 비밀번호는 **바뀌지 않습니다**(멱등). 이후 추가 계정은 웹 안에서 초대로 만듭니다.
 
 - 식별자를 바꾸려면: `--set bootstrapAdmin.identifier=<원하는 값>`.
 - 자동 생성을 끄려면: `--set bootstrapAdmin.enabled=false` 후 `arg user create-admin` 으로 직접 생성.

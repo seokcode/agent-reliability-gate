@@ -39,4 +39,20 @@
 ## 보안 메모
 
 - 비밀번호 Secret 은 설치한 클러스터 사용자만 읽을 수 있다. 값은 문서·로그·커밋에 쓰지 않는다.
-- 부트스트랩 관리자 비밀번호는 최초 로그인 후 바꾸는 것을 운영 문서(`docs/getting-started.md`)가 안내한다.
+- 부트스트랩 관리자 비밀번호는 **첫 로그인 뒤 바꿔야 쓸 수 있다(#313)**. 아래 "첫 로그인 비밀번호 변경 강제" 참고.
+
+## 첫 로그인 비밀번호 변경 강제 (#313)
+
+공개 전 필수 보안 항목이다. 임시(무작위) 비밀번호로 만든 계정은 웹 로그인 뒤 비밀번호를 바꾸기 전에는 다른 기능을 쓸 수 없다.
+
+- **표시:** `users.must_change_password`(마이그레이션 0016, 기본 false). `create-admin` 이 `--random` 이거나 `--require-password-change` 이면 새 계정에 true 를 넣는다.
+  Helm 부트스트랩 Job 은 두 명령(random/secret) 모두 `--require-password-change` 를 붙인다. `--if-not-exists` 로 건너뛴 기존 계정은 바꾸지 않는다.
+- **막는 범위:** 쿠키 세션으로 인증한 요청이 `must_change_password` 계정이면 `GET /auth/me`, `PATCH /auth/password`, 로그아웃 외 모든 요청이 403(`X-ARG-Password-Change: required` 헤더)이다.
+  표시는 매 요청 User 행에서 읽는다(캐시 없음). 웹 콘솔은 이 상태에서 비밀번호 변경 화면만 연다.
+- **변경 API:** `PATCH /auth/password`(`current_password`, `new_password`). 현재 비밀번호를 확인하고(틀리면 403, 로그인과 같은 실패 카운터로 429 까지), 새 비밀번호는 최소 길이이고 현재 것·계정 식별자와 달라야 한다(422).
+  쿠키 요청은 same-origin + JSON 검사(CSRF)를 본문 검증보다 먼저 한다. 성공하면 표시를 끄고 세션을 새로 발급한다.
+- **감사:** `user.password_change`(`forced` 여부와 IP, 값 없음), 실패·시도 과다는 `user.password_change.fail`·`.ratelimited`. `user.bootstrap` 의 detail 에는 `must_change_password` 가 추가됐다.
+- **범위 밖(한계):**
+  - **기존 설치는 잠기지 않는다.** 마이그레이션은 기존 사용자를 false 로 둔다. 이미 설치된 관리자 계정에 강제하려면 DB 에서 직접 `must_change_password` 를 true 로 바꿔야 하고, 이를 위한 CLI 는 아직 없다.
+  - **API 키(Bearer)는 대상이 아니다.** 이 강제는 웹 로그인 세션에만 적용된다. 같은 계정의 API 키로는 비밀번호 변경 전에도 API 를 쓸 수 있다.
+  - 비밀번호 재설정(잊었을 때)과 복잡도 규칙(최소 길이 외)은 이 변경에 없다.
