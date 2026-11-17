@@ -29,7 +29,9 @@ jobs:
       PROMPT: ci_full
       JUDGE: solar-pro4
       CROSS_JUDGE: solar-mini4
-      CASES: data/ci/ci_failure_cases.jsonl
+      # PR gate dataset (48 cases, #300 follow-up). Both runs read the head checkout's copy; the server checks it against the
+      # approved digest, so a PR that edits it gets not_ready instead of a silently different dataset.
+      CASES: data/ci/pr_gate_cases.jsonl
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,7 +49,7 @@ jobs:
         working-directory: ${{ runner.temp }}/base
         run: >-
           python -m arg.cli run --ref base --run-id "base-${{ github.event.pull_request.base.sha }}"
-          --model "$MODEL" --prompt "$PROMPT" --cases "$CASES" --judge "$JUDGE" --cross-judge "$CROSS_JUDGE"
+          --model "$MODEL" --prompt "$PROMPT" --cases "$GITHUB_WORKSPACE/$CASES" --judge "$JUDGE" --cross-judge "$CROSS_JUDGE"
           --repeats 3 --no-trace --out "$GITHUB_WORKSPACE/out/base.json"
       - name: Run head (this PR)
         run: >-

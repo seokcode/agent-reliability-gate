@@ -95,3 +95,65 @@ def test_short_password_rejected(db_url, monkeypatch):
     monkeypatch.setenv("ARG_BOOTSTRAP_PASSWORD", "short")   # < MIN_PASSWORD_CHARS
     assert main(["user", "create-admin", "--email", "admin", "--password-env", "ARG_BOOTSTRAP_PASSWORD"]) == 1
     assert _users(db_url) == []
+
+
+def _audits(url, action="user.bootstrap"):
+    from arg.db.models import AuditLog
+    eng = create_engine(url)
+    with eng.connect() as c:
+        rows = c.execute(select(AuditLog.actor, AuditLog.target_type, AuditLog.target_id, AuditLog.detail)
+                         .where(AuditLog.action == action)).all()
+    eng.dispose()
+    return rows
+
+
+@pytest.mark.parametrize("db_url", PARAMS, indirect=True)
+def test_create_admin_writes_system_audit_row_without_secrets(db_url, monkeypatch):
+    monkeypatch.setenv("ARG_BOOTSTRAP_PASSWORD", "s3cret-bootstrap-pw")
+    assert main(["user", "create-admin", "--email", "Admin", "--password-env", "ARG_BOOTSTRAP_PASSWORD"]) == 0
+    rows = _audits(db_url)
+    assert len(rows) == 1
+    actor, target_type, target_id, detail = rows[0]
+    assert actor == "system" and target_type == "user" and target_id
+    assert detail == {"subject": "Admin", "identifier": "admin"}
+    assert "s3cret-bootstrap-pw" not in str(rows)
+
+
+@pytest.mark.parametrize("db_url", PARAMS, indirect=True)
+def test_idempotent_rerun_does_not_add_a_second_audit_row(db_url, monkeypatch):
+    monkeypatch.setenv("ARG_BOOTSTRAP_PASSWORD", "first-password-xx")
+    args = ["user", "create-admin", "--email", "admin", "--password-env", "ARG_BOOTSTRAP_PASSWORD", "--if-not-exists"]
+    assert main(args) == 0 and main(args) == 0
+    assert len(_audits(db_url)) == 1
+
+
+@pytest.mark.parametrize("db_url", PARAMS, indirect=True)
+def test_only_if_no_admin_creates_first_admin_and_allows_same_identifier_rerun(db_url, monkeypatch):
+    monkeypatch.setenv("ARG_BOOTSTRAP_PASSWORD", "first-password-xx")
+    args = ["user", "create-admin", "--email", "admin", "--password-env", "ARG_BOOTSTRAP_PASSWORD",
+            "--if-not-exists", "--only-if-no-admin"]
+    assert main(args) == 0
+    assert main(args) == 0                       # same identifier: idempotent, not refused
+    assert [r[0] for r in _users(db_url)] == ["admin"] and len(_audits(db_url)) == 1
+
+
+@pytest.mark.parametrize("db_url", PARAMS, indirect=True)
+def test_only_if_no_admin_refuses_new_identifier_when_an_admin_exists(db_url, monkeypatch, capsys):
+    monkeypatch.setenv("ARG_BOOTSTRAP_PASSWORD", "first-password-xx")
+    assert main(["user", "create-admin", "--email", "admin", "--password-env", "ARG_BOOTSTRAP_PASSWORD"]) == 0
+    capsys.readouterr()
+    rc = main(["user", "create-admin", "--email", "second", "--password-env", "ARG_BOOTSTRAP_PASSWORD",
+               "--if-not-exists", "--only-if-no-admin"])
+    assert rc == 1
+    assert "--only-if-no-admin" in capsys.readouterr().err
+    assert [r[0] for r in _users(db_url)] == ["admin"] and len(_audits(db_url)) == 1
+
+
+@pytest.mark.parametrize("db_url", PARAMS, indirect=True)
+def test_only_if_no_admin_ignores_non_admin_users(db_url, monkeypatch):
+    eng = create_engine(db_url)
+    with eng.begin() as c:
+        c.execute(User.__table__.insert().values(id=__import__("uuid").uuid4(), subject="plain", platform_admin=False))
+    eng.dispose()
+    monkeypatch.setenv("ARG_BOOTSTRAP_PASSWORD", "first-password-xx")
+    assert main(["user", "create-admin", "--email", "admin", "--password-env", "ARG_BOOTSTRAP_PASSWORD", "--only-if-no-admin"]) == 0

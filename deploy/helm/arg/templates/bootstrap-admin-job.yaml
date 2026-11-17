@@ -7,6 +7,9 @@
   nil-safe: `--reuse-values` 업그레이드처럼 bootstrapAdmin 섹션이 values 에 없을 때도 기본값으로 동작한다.
 */}}
 {{- $ba := merge (deepCopy (.Values.bootstrapAdmin | default dict)) (dict "enabled" true "identifier" "admin" "revealPassword" "secret" "backoffLimit" 1 "activeDeadlineSeconds" 120) }}
+{{- /* merge() treats false as empty and would override it with the default, so read this boolean explicitly. */}}
+{{- $onlyIfNoAdmin := true }}
+{{- if hasKey ($.Values.bootstrapAdmin | default dict) "onlyIfNoAdmin" }}{{ $onlyIfNoAdmin = $.Values.bootstrapAdmin.onlyIfNoAdmin }}{{ end }}
 {{- if $ba.enabled }}
 apiVersion: batch/v1
 kind: Job
@@ -39,11 +42,11 @@ spec:
           {{- if eq $ba.revealPassword "console" }}
           command: ["python", "-m", "arg.cli", "user", "create-admin",
                     "--email", {{ $ba.identifier | quote }},
-                    "--if-not-exists", "--random"]
+                    "--if-not-exists", {{- if $onlyIfNoAdmin }} "--only-if-no-admin",{{ end }} "--random"]
           {{- else }}
           command: ["python", "-m", "arg.cli", "user", "create-admin",
                     "--email", {{ $ba.identifier | quote }},
-                    "--if-not-exists", "--password-env", "ARG_BOOTSTRAP_PASSWORD"]
+                    "--if-not-exists", {{- if $onlyIfNoAdmin }} "--only-if-no-admin",{{ end }} "--password-env", "ARG_BOOTSTRAP_PASSWORD"]
           {{- end }}
           env:
             - name: ARG_DATABASE_URL

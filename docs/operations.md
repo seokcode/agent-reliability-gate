@@ -19,6 +19,7 @@ ARG 를 처음 붙이는 팀이 PR 을 한꺼번에 막지 않고 단계적으�
 - 평가 데이터셋 내용을 바꾸면 지문이 바뀌어 다시 `not_ready` 가 된다. 승인은 지문 단위다.
 - `.github/workflows/arg.yml` 은 **고정 fixture 두 개를 비교**하는 0단계 예시라 PR 의 변경을 평가하지 않는다.
 - **PR 의 실제 변경 평가**(#193): `.github/workflows/arg-pr-eval.yml`. 프롬프트·라벨·`arg/**`·정책을 바꾼 PR 에서 PR 의 base 커밋과 head 커밋을 **각각 체크아웃해** `arg run` 으로 실제 모델을 호출하고, 두 결과를 ARG 서버(`pr-gate` 프로젝트)에 외부 실행으로 올려 **서버에서** 비교·결정한다(승인 상태·감사 기록·예외 승인이 서버에 있다). commit status `arg/pr-eval` 과 PR 코멘트 하나를 남기고 fail/not_ready 면 job 이 실패한다.
+  - 데이터셋: `data/ci/pr_gate_cases.jsonl` 48건(서버 `pr-gate` 의 `pr_gate_cases` v1, 지문 `db6d919f01d5c16e`, 2026-11-16 승인). base·head 모두 head 쪽 파일을 읽고 서버가 승인 지문과 대조한다. 24건일 때는 케이스 1건이 4.2%p 라 흔들림만으로 fail 이 났다(#300). 48건이라 정책의 `small_drop`(30건 이상)도 적용된다.
   - 필요한 설정: secret `ARG_GATEWAY_KEY`(모델 게이트웨이 키, `arg run` 만 씀), `ARG_PR_GATE_TOKEN`(게이트 프로젝트 evaluator 의 ARG API 키, 90일), variable `ARG_API_URL`·`ARG_PR_GATE_PROJECT`·`ARG_PR_GATE_DATASET_ID`·`ARG_PR_GATE_POLICY_ID`.
   - fork PR 은 secret 이 없어 건너뛴다(`pull_request_target` 은 쓰지 않는다). 비용: PR 1회 = base·head 각 72 에이전트 호출 + 판정 약 144 호출 + 교차 판정. 실측 대기시간·토큰·비용과 추정식은 `docs/pr-eval-cost.md`(#194): PR 1회 p50 약 226초, 약 $0.045(추정).
   - 3단계(차단)로 가려면 저장소 설정에서 `arg/pr-eval` 을 required check 로 건다. 경로 필터 밖의 PR(문서만 바꾼 PR)은 이 check 가 생기지 않으므로 required 로 걸 때 경로 조건을 함께 정한다.

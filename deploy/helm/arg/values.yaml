@@ -73,6 +73,8 @@ bootstrapAdmin:
   #            kubectl -n <ns> get secret <release>-admin-bootstrap -o jsonpath='{.data.password}' | base64 -d
   #   console        — 생성 시 Job 로그(stdout)에 1회 출력. 로컬/개발 전용. 확인: kubectl logs job/<release>-bootstrap-admin
   revealPassword: secret
+  # true(기본): 플랫폼 관리자가 이미 있으면 새 식별자를 만들지 않는다(ADR-0003). 같은 식별자 재실행은 멱등으로 통과한다
+  onlyIfNoAdmin: true
   backoffLimit: 1
   activeDeadlineSeconds: 120
 
