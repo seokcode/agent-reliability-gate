@@ -10,12 +10,13 @@ ARG 를 처음 붙이는 팀이 PR 을 한꺼번에 막지 않고 단계적으�
 | 단계 | 하는 일 | 게이트 실행 | 사용자에게 보이는 결정과 사유 | 다음 행동 |
 |---|---|---|---|---|
 | 0. 보고만 | 결과를 PR 코멘트로만 본다 | `arg gate … --allow-not-ready` (종료 코드 0) | `not_ready`(위반이 없을 때) 또는 `fail`(승인 전이어도 하락이 규칙을 넘으면, 2026-11-18부터 — 종료 코드 1) — "승인된 데이터셋이 없다(approval.dataset_digest 비어 있음)", "threshold 가 승인되지 않았다" | 평가 데이터셋을 고르고 사람이 라벨을 검토한다 |
-| 1. 데이터셋 승인 | approver 가 데이터셋 지문을 승인한다(웹 '승인' 탭 또는 `POST /v1/projects/{slug}/datasets/{id}/approve`, 근거 필수) | 그대로 보고만 | `not_ready` — 임계값 미승인 사유만 남는다. 지표 위반은 `enforced: false`(참고용)로 같이 보인다 | 같은 설정으로 2회 이상 돌려 흔들림을 보고 임계값을 정한다([policy-calibration.md](policy-calibration.md)) |
+| 1. 데이터셋 승인 | approver 가 데이터셋 지문을 승인한다(웹 '승인' 탭 또는 `POST /v1/projects/{slug}/datasets/{id}/approve`, 근거 필수) | 그대로 보고만 | `not_ready` — 임계값 미승인 사유만 남는다. 지표 위반은 **승인 전에도 적용된다**(2026-11-18 방안 A): 큰 하락이 있으면 결정이 `fail` 이고, 위반이 없을 때만 `not_ready` 다 | 같은 설정으로 2회 이상 돌려 흔들림을 보고 임계값을 정한다([policy-calibration.md](policy-calibration.md)) |
 | 2. 임계값 승인 | approver 가 정책 임계값을 승인한다(`POST …/policies/{id}/approve-thresholds`, 파일 정책이면 `arg policy approve policies/default.yaml --thresholds --by <이름> --evidence <근거 링크> --yes`) | 그대로 보고만, 한동안 결과를 지켜본다 | `pass`/`warn`/`fail` 이 실제 값으로 나온다 | 오탐이 많으면 임계값을 다시 보정·승인한다 |
 | 3. 차단 | 저장소 설정에서 `arg/gate` 상태를 required check 로 건다. `--allow-not-ready` 를 뺀 `arg gate` 를 쓴다 | 종료 코드 1(fail·not_ready)이면 머지 불가 | 위와 같음 | 차단되면 2절 절차 |
 
 주의:
 - 0~2 단계에서도 **비교 불가와 필수 지표 누락은 fail** 이다(승인과 무관). 예: 판정 모델이 다른 두 실행을 비교했거나 `safety` 가 없는 결과.
+- 0~2 단계에서도 **하락·상한 규칙을 넘으면 fail** 이다(2026-11-18부터, [결정 기록](decisions/2026-11-18-enforce-drops-before-approval.md)). `--allow-not-ready` 는 `not_ready` 만 풀어 주므로 0단계(보고만)에서도 큰 하락이 있으면 종료 코드가 1 일 수 있다. 승인 전 `fail` 은 override 로 풀 수 없고 승인(또는 임계값 조정)으로 푼다.
 - 평가 데이터셋 내용을 바꾸면 지문이 바뀌어 다시 `not_ready` 가 된다. 승인은 지문 단위다.
 - `.github/workflows/arg.yml` 은 **고정 fixture 두 개를 비교**하는 0단계 예시라 PR 의 변경을 평가하지 않는다.
 - **PR 의 실제 변경 평가**(#193): `.github/workflows/arg-pr-eval.yml`. 프롬프트·라벨·`arg/**`·정책을 바꾼 PR 에서 PR 의 base 커밋과 head 커밋을 **각각 체크아웃해** `arg run` 으로 실제 모델을 호출하고, 두 결과를 ARG 서버(`pr-gate` 프로젝트)에 외부 실행으로 올려 **서버에서** 비교·결정한다(승인 상태·감사 기록·예외 승인이 서버에 있다). commit status `arg/pr-eval` 과 PR 코멘트 하나를 남기고 fail/not_ready 면 job 이 실패한다.
