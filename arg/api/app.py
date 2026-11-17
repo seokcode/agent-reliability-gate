@@ -20,6 +20,7 @@ from .routes import router
 from .settings import Settings
 from .org_members import router as org_members_router
 from .tenancy import router as tenancy_router
+from .usage_rollup import router as usage_rollup_router
 from .telemetry import Telemetry, TelemetryMiddleware, setup_logging, tracer_provider_from_env
 
 
@@ -55,6 +56,7 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
     app.include_router(router)
     app.include_router(auth_router)
     app.include_router(tenancy_router)
+    app.include_router(usage_rollup_router)
     app.include_router(org_members_router)
 
     @app.get("/metrics", tags=["meta"], include_in_schema=False)

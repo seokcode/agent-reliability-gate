@@ -16,6 +16,8 @@ from .mdutil import md_cell
 
 GROUPS = ("team", "agent", "model", "requester", "api_key")   # requester·api_key 는 API(DB)에서만 채워진다(#22, #24). 파일 결과는 '(없음)'
 PERIODS = ("day", "week", "month")
+NO_TEAM = "(팀 없음)"                    # 조직 집계에서 projects.team_id 가 비어 있는 프로젝트의 project_team 값
+MAX_LIMIT = 1000
 
 
 class UsageError(ValueError):
@@ -99,10 +101,12 @@ def _in_window(rec, since, until):
     return (since is None or t >= since) and (until is None or t < until)
 
 
-def aggregate(runs, group_by=("team", "agent"), since=None, until=None) -> list[dict]:
+def aggregate(runs, group_by=("team", "agent"), since=None, until=None, extra_groups=()) -> list[dict]:
+    """extra_groups: API 의 팀·조직 집계가 기록에 직접 넣어 주는 묶음 키(project, project_team). CLI·프로젝트 집계에는 없다."""
+    allowed = (*GROUPS, *extra_groups)
     for g in group_by:
-        if g not in GROUPS:
-            raise UsageError(f"--group 은 {GROUPS} 중에서 쉼표로 고른다")
+        if g not in allowed:
+            raise UsageError(f"--group 은 {allowed} 중에서 쉼표로 고른다")
     rows: dict = {}
     for r in runs:
         if not _in_window(r, since, until):
@@ -273,3 +277,32 @@ def run_record(doc: dict, source: str = "db") -> dict:
 
 
 parse_iso = _parse_ts
+
+
+def parse_window(since, until):
+    """since/until 문자열을 (시각, 시각) 으로. 형식이 틀리면 UsageError."""
+    t_since, t_until = parse_iso(since) if since else None, parse_iso(until) if until else None
+    if (since and t_since is None) or (until and t_until is None):
+        raise UsageError("since/until 은 ISO 날짜(예: 2026-11-01)")
+    return t_since, t_until
+
+
+def parse_groups(group: str, default: tuple) -> tuple:
+    return tuple(g for g in group.split(",") if g) or default
+
+
+def clamp_limit(limit: int) -> int:
+    return max(1, min(limit, MAX_LIMIT))
+
+
+def records_from_runs(runs, extra=None) -> tuple[list[dict], int]:
+    """성공한 실행 행들에서 집계용 기록을 만든다. 읽을 수 없는 요약은 건너뛰고 개수를 센다. extra(run) 가 기록에 값을 더한다.
+    프로젝트·팀·조직 집계가 같은 변환과 집계(`aggregate`)를 쓰도록 한 곳에 둔다."""
+    out, skipped = [], 0
+    for r in runs:
+        try:
+            out.append({**run_record(r.result_summary, f"run:{r.id}"), "requester": r.requested_by or "(없음)",
+                        "api_key": str(r.api_key_id) if r.api_key_id else "(키 아님)", **(extra(r) if extra else {})})
+        except (KeyError, TypeError, AttributeError):
+            skipped += 1
+    return out, skipped

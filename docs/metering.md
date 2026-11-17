@@ -96,6 +96,27 @@ arg usage out/ --budgets examples/budgets.example.yaml --check      # 초과·�
 - 화면: 사이드바 "사용량". 묶는 기준(팀·에이전트 / 팀 / 에이전트 / 모델)을 고르면 표가 바뀐다. 비용이 "모름"이면 0원이 아니라 모름으로 보이고, 일부만 알면 "(하한)"이 붙는다.
 - 묶는 기준에 `requester`(실행을 요청한 주체, #22)와 `api_key`(실행을 요청한 API 키 id, #24)도 쓸 수 있다. 파일 결과(`arg usage`)에는 이 값이 없어 '(없음)'이다. 세션·파일 토큰으로 요청한 실행은 `api_key` 가 '(키 아님)'이다.
 
+## 7-0. 팀·조직 단위 집계 (#289)
+
+프로젝트를 가로질러 합산한다. 프로젝트에 등록된 팀(`projects.team_id`, #28)과 조직(`projects.org_id`) 기준이며, 합산 규칙은 §5·§7 과 같다(같은 코드 `arg.usage` 를 쓴다).
+
+- `GET /v1/orgs/{org}/teams/{team}/usage?group=project&since=&until=&limit=` — 그 팀에 배정된 모든 프로젝트. 응답에 `org`, `team`, `projects`(포함된 프로젝트 slug)가 붙는다.
+- `GET /v1/orgs/{org}/usage?group=project_team&since=&until=&limit=` — 조직의 모든 프로젝트. 팀이 없는 프로젝트는 `(팀 없음)` 으로 묶인다.
+- `limit` 은 프로젝트를 합쳐 **전체에서 최신순** 1000건까지(기본 500)다. 프로젝트마다가 아니다.
+- 팀의 `org_id` 와 프로젝트의 `org_id` 가 다르면(데이터 불일치) 그 프로젝트는 팀 집계에 넣지 않고, 조직 집계에서는 `(팀 없음)` 으로 센다. 다른 조직의 팀 이름은 보이지 않는다.
+- 비용은 가격을 모르면 0 이 아니라 `null`/`partial` 이다.
+- 권한(읽기 전용, 감사 기록 없음): 팀 집계는 platform_admin, 그 조직의 org_admin, 그 팀의 team_admin(조직 멤버여야 함). 조직 집계는 platform_admin 과 org_admin. 그 밖의 사용자와 DB API 키는 조직·팀이 있든 없든 같은 403 이다(platform_admin 만 404).
+
+**`team` 과 `project_team` 은 다르다.**
+
+| 묶는 키 | 기준 | 어디서 |
+|---|---|---|
+| `team` | 결과 태그 `tags.team`(실행한 쪽이 적은 값) | 프로젝트 집계(§7), 파일 집계(§5), 조직 집계 |
+| `project_team` | 프로젝트가 속한 팀 `projects.team_id` 의 slug | 조직 집계만 |
+| `project` | 프로젝트 slug | 팀·조직 집계 |
+
+`project_team` 은 팀 집계에서 의미가 없어 422 이다. 팀별 영구 예산·차단은 여전히 이 문서 범위 밖이다(#22 의 팀 축은 이 집계를 읽기 전용 지표로 쓴다).
+
 ## 7-1. 프로젝트 월 예산 (#48)
 
 - 설정: `PUT /v1/projects/{slug}/budget {"monthly_budget_usd": 20, "reason": "…"}`(프로젝트 admin, 감사 기록 `project.budget`). `null` 이면 예산 없음. 조회: `GET /v1/projects/{slug}/budget`(viewer 이상).
