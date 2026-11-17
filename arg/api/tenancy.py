@@ -17,7 +17,7 @@ from . import audit
 from .auth import Principal
 from .deps import get_db, get_principal
 from .schemas import SLUG
-from .tenancy_authz import actor_for, forbidden, require_known_user
+from .tenancy_authz import actor_for, forbidden, require_known_user, require_org_member
 
 router = APIRouter(prefix="/v1", tags=["tenancy"])
 
@@ -137,7 +137,7 @@ def add_team_member(org: str, team: str, body: TeamMemberIn, response: Response,
     """멱등: 이미 같은 역할로 있으면 200 changed=false(감사 없음). 새로 만들면 201, 역할만 바뀌면 200 changed=true.
 
     org_admin 이상: 전체. team_admin: 자기 팀에 role=member 만 추가(team_admin 부여·기존 team_admin 변경 불가)."""
-    actor = actor_for(db, principal, org, team)
+    actor = actor_for(db, principal, org, team, lock=True)
     o = _org(db, org)
     t = _team(db, o, team)
     if not actor.at_least_org_admin and body.role != TeamRole.member:
@@ -148,6 +148,7 @@ def add_team_member(org: str, team: str, body: TeamMemberIn, response: Response,
     if not actor.at_least_org_admin and m is not None and m.role == TeamRole.team_admin:
         raise forbidden()
     require_known_user(db, actor, body.subject)
+    require_org_member(db, o.id, body.subject)
     created = m is None
     old_role = None if created else m.role.value
     if created:
@@ -169,7 +170,7 @@ def add_team_member(org: str, team: str, body: TeamMemberIn, response: Response,
 def remove_team_member(org: str, team: str, subject: str, principal: Principal = Depends(get_principal),
                        db: Session = Depends(get_db)):
     """멱등: 없는 멤버를 지워도 200 changed=false(감사 없음). team_admin 은 role=member 만 제거할 수 있다."""
-    actor = actor_for(db, principal, org, team)
+    actor = actor_for(db, principal, org, team, lock=True)
     o = _org(db, org)
     t = _team(db, o, team)
     m = _membership(db, t.id, subject, lock=True)
@@ -189,7 +190,7 @@ def move_team_member(org: str, body: TeamMoveIn, principal: Principal = Depends(
     """한 트랜잭션으로 from_team 에서 빼고 to_team 에 넣는다(역할 유지). 같은 조직 안에서만 가능.
 
     멱등: 이미 to_team 에만 있으면 changed=false(감사 없음). 어느 쪽에도 없으면 404. 실제 변경 1건당 감사 1건."""
-    actor = actor_for(db, principal, org)
+    actor = actor_for(db, principal, org, lock=True)
     if not actor.at_least_org_admin:      # ADR-0002 rule 1: team_admin cannot move (cross-team operation)
         raise forbidden()
     if body.from_team == body.to_team:
@@ -203,6 +204,8 @@ def move_team_member(org: str, body: TeamMoveIn, principal: Principal = Depends(
             return {"subject": body.subject, "from_team": src.slug, "to_team": dst.slug, "changed": False}
         raise HTTPException(404, "이 subject 는 from_team 에도 to_team 에도 속하지 않는다")
     role = in_src.role
+    if in_dst is None:
+        require_org_member(db, o.id, body.subject)      # do not carry a dormant row into another team
     db.execute(delete(TeamMember).where(TeamMember.id == in_src.id))
     if in_dst is None:
         db.add(TeamMember(team_id=dst.id, subject=body.subject, role=role))

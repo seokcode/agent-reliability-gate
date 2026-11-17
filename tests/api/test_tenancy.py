@@ -17,6 +17,8 @@ def org(api):
     assert api.post("/v1/orgs", json={"slug": "acme", "name": "Acme"}, headers=ADMIN).status_code == 201
     for t in ("red", "blue"):
         assert api.post("/v1/orgs/acme/teams", json={"slug": t, "name": t}, headers=ADMIN).status_code == 201
+    # team rows require an org membership first (#288 security review L1)
+    assert api.post("/v1/orgs/acme/members", json={"subject": "bob"}, headers=ADMIN).status_code == 201
     return "acme"
 
 

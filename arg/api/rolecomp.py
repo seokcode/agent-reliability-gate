@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import os
 
-from sqlalchemy import String, and_, cast, exists, literal_column, or_, select, union_all
+from sqlalchemy import String, and_, cast, exists, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
 from ..db.models import Member, OrgMember, OrgRole, Organization, Project, Role, Team, TeamMember, TeamRole
@@ -50,7 +50,7 @@ def _derive(kind: str, role: str) -> Role | None:
 def _candidates(project: Project, subject: str | None, derived: bool):
     """One UNION ALL select of (subject, kind, role, source) rows that could grant a role on `project`."""
     def lit(v):
-        return literal_column(f"'{v}'", String)
+        return literal(v, String)
 
     parts = [select(Member.subject.label("subject"), lit("member").label("kind"), cast(Member.role, String).label("role"),
                     lit("").label("source")).where(Member.project_id == project.id)]

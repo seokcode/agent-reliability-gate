@@ -231,3 +231,26 @@ def test_db_key_gets_explicit_member_only_and_cannot_write_org_or_team(key_clien
     assert c.post("/v1/orgs/acme/teams/red/members", json={"subject": "dave"}, headers=hdr(kb)).status_code == 403
     assert c.delete("/v1/orgs/acme/teams/red/members/bob", headers=hdr(kb)).status_code == 403
     assert c.post("/v1/orgs/acme/team-moves", json={"subject": "bob", "from_team": "red", "to_team": "red"}, headers=hdr(ka)).status_code == 403
+
+
+# ----------------------------------------------------------------------------- dormant rows (security review L1)
+def test_team_rows_need_an_org_membership_first(world, engine):
+    # A team row for a non-member would be dormant and silently become live when the subject later joins the org.
+    mkusers(engine, "erin")
+    for who in ("admin", "alice", "bob"):
+        assert _add(world, who, "/v1/orgs/acme/teams/red/members", "erin", "member").status_code == 422, who
+    with Session(engine) as s:
+        assert s.scalar(select(TeamMember.id).where(TeamMember.subject == "erin")) is None
+    org_member(world, "acme", "erin", "member")
+    assert _add(world, "bob", "/v1/orgs/acme/teams/red/members", "erin", "member").status_code == 201
+
+
+def test_move_does_not_carry_a_dormant_row_into_another_team(world, engine):
+    from arg.db.models import Team
+    mkusers(engine, "erin")
+    with Session(engine) as s:                     # a stray red row for a non-member (e.g. written before this check existed)
+        red = s.scalar(select(Team.id).where(Team.slug == "red"))
+        s.add(TeamMember(team_id=red, subject="erin", role=TeamRole.member))
+        s.commit()
+    mv = {"subject": "erin", "from_team": "red", "to_team": "blue"}
+    assert world.post("/v1/orgs/acme/team-moves", json=mv, headers=hdr("alice")).status_code == 422

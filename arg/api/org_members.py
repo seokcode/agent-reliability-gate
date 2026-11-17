@@ -50,7 +50,7 @@ def list_org_members(org: str, principal: Principal = Depends(get_principal), db
 @router.post("/orgs/{org}/members")
 def add_org_member(org: str, body: OrgMemberIn, response: Response, principal: Principal = Depends(get_principal),
                    db: Session = Depends(get_db)):
-    actor = actor_for(db, principal, org)
+    actor = actor_for(db, principal, org, lock=True)
     o = _org(db, org)
     if not actor.is_platform and body.role == OrgRole.org_admin:
         raise forbidden()
@@ -79,7 +79,7 @@ def add_org_member(org: str, body: OrgMemberIn, response: Response, principal: P
 
 @router.delete("/orgs/{org}/members/{subject}")
 def remove_org_member(org: str, subject: str, principal: Principal = Depends(get_principal), db: Session = Depends(get_db)):
-    actor = actor_for(db, principal, org)
+    actor = actor_for(db, principal, org, lock=True)
     o = _org(db, org)
     m = _row(db, o.id, subject)
     if m is not None and not actor.is_platform and m.role == OrgRole.org_admin:

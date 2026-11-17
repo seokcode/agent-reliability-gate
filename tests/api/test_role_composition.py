@@ -4,7 +4,7 @@ from __future__ import annotations
 import itertools
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from arg.api import rolecomp
@@ -262,3 +262,19 @@ def test_role_composition_diff_report(world, engine, monkeypatch):
     assert rows[("pa", "bob")]["source"] == "team:red"
     assert ("pa", "carol") not in rows            # explicit approver already above the derived viewer
     assert ("pa", "dave") not in rows
+
+
+def test_role_composition_diff_reports_delegation_and_dormant_rows(world, engine):
+    import importlib.util
+    import pathlib
+
+    spec = importlib.util.spec_from_file_location("rcd", pathlib.Path(__file__).resolve().parents[2] / "scripts" / "role_composition_diff.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mkusers(engine, "erin")
+    with Session(engine) as s:
+        s.add(TeamMember(team_id=s.scalar(select(Team.id).where(Team.slug == "red")), subject="erin", role=TeamRole.team_admin))
+        s.commit()
+        d = mod.delegation(s)
+    assert [(r["team"], r["subject"]) for r in d["delegated_team_admins"]] == [("red", "bob")]
+    assert [(r["team"], r["subject"], r["role"]) for r in d["dormant_team_rows"]] == [("red", "erin", "team_admin")]
