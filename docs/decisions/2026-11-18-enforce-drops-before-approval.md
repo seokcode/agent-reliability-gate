@@ -26,10 +26,11 @@
 - 승인 전 + 큰 하락: `not_ready` → **`fail`**(종료 코드 1). `--allow-not-ready` 는 `not_ready` 만 풀어 주므로 `fail` 은 풀지 않는다(PR 코멘트 job 은 종료 코드를 무시하고 코멘트만 올리는 경우 그대로 쓸 수 있다).
 - 승인 전 + 위반 없음: 그대로 `not_ready`.
 - 승인 후: 변화 없음.
+- **override(예외 승인)는 승인 부재 사유(`approval.*`)가 함께 있는 결정에는 할 수 없다**(`arg/api/routes.py` `_overridable`). 승인 전에도 하락이 `fail` 이 되므로, 이 막음이 없으면 승인되지 않은 결정을 override 로 통과시켜 승인 절차를 건너뛸 수 있다. 승인된 임계값의 위반(`fail`/`warn`)만 override 할 수 있다는 기존 규칙은 그대로다.
 - 사용자가 정한 예산 상한(`budget`)도 승인 전에 적용된다. 승인 전 임계값은 임의 시작값일 수 있으므로(`docs/policy-calibration.md` 10절), 승인 전 `fail` 이 거짓 경보일 수 있다는 점을 보고서 사유에 그대로 남긴다.
 
 ## 한계
 
 - 승인 전 임계값은 근거 없는 시작값일 수 있어 승인 전 `fail` 이 과하게 막을 수 있다. 막힌 PR 은 정책 승인 절차(`arg policy approve`)나 임계값 조정으로 풀어야 한다. 예외 승인(override) 경로는 기존 그대로다.
 - 정답 라벨이 없는 데이터에서 하락을 재는 방법(기준 답 방식)은 이 결정에 포함되지 않는다. 이 결정은 정책 판정 규칙만 바꾼다.
-- 코드 변경: `arg/policy.py`(`enforced=True`), 시험 5개 수정과 신규 3개. 문서: `metrics-decision-map.md`, `metering.md`, `operations.md`, `policies/default.yaml` 머리말.
+- 코드 변경: `arg/policy.py`(`enforced=True`), `arg/api/routes.py`(`_overridable`). 시험: 정책 5개 수정·신규 3개, API 4개 수정·신규 1개(승인 전 하락은 fail, override 409). 문서: `metrics-decision-map.md`, `metering.md`, `operations.md`, `policies/default.yaml` 머리말.
