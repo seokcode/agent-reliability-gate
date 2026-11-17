@@ -12,6 +12,8 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
+from . import summary_score as _summary
+
 Http = Callable[[str, str, dict | None], tuple[int, dict | list]]
 
 
@@ -90,6 +92,9 @@ def _noise(v) -> str:
 def markdown(res: dict, api_url: str, project: str, base_sha: str, head_sha: str) -> str:
     icon = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "not_ready": "NOT READY"}[res["decision"]]
     L = [f"**ARG PR 평가: {icon}** — 이 PR 의 base `{base_sha[:7]}` 와 head `{head_sha[:7]}` 를 각각 실행해 비교했다(서버 결정 `{res['ids']['decision'][:8]}`).", ""]
+    score = _summary.line(_summary.summary(res["comparison"]["delta"]))
+    if score:
+        L += [score, ""]
     rows = {r["name"]: r for r in res["comparison"]["delta"] if r.get("name") in _ROWS}
     if rows:
         L += ["| 지표 | base | head | 변화 | 흔들림 안 |", "|---|---|---|---|---|"]
