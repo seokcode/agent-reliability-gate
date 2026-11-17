@@ -13,8 +13,8 @@
 |---|---|---|---|
 | 1 | 입력 형식 오류, 비교 불가(`require_comparable: true`), **필수 지표 누락** | fail | **예**(항상 차단) |
 | 2 | 승인 데이터셋 지문이 없거나 평가 데이터셋과 다름, `thresholds_approved: false` | not_ready | — |
-| 3 | 지표 규칙 위반(아래 표) | 규칙 심각도(fail/warn) | 아니오: 승인 전에는 `enforced: false`(참고용)로만 남는다 |
-| 4 | `when_missing: warn` 지표의 값이 없음 | warn('미측정') | 아니오(참고용) |
+| 3 | 지표 규칙 위반(아래 표) | 규칙 심각도(fail/warn) | **예**(2026-11-18 방안 A: 하락·상한 규칙은 승인 여부와 관계없이 항상 적용) |
+| 4 | `when_missing: warn` 지표의 값이 없음 | warn('미측정') | **예** |
 
 비교 불가 조건은 `arg/compare.py:comparability` 에 있습니다: 데이터셋 지문, 러너, 판정 모델 별칭·응답 식별자, 판정 프롬프트, 반복 횟수, T1 규칙, 입력 길이 상한(잘린 입력이 있을 때, #245).
 
@@ -47,7 +47,7 @@
      - correctness: 하락이 10%p(`always_fail_drop_pp`) 이상이면 fail 유지. 그보다 작으면 짝지은 부트스트랩 95% 신뢰구간 상한이 0 미만일 때만 fail, 0 을 포함하면 warn.
      - correctness_macro: 부트스트랩이 아니라 케이스가 10건(`min_label_cases`) 이상인 라벨만으로 다시 평균내 한도를 넘을 때만 fail, 아니면 warn.
      - 짝지은 케이스가 30건(`min_cases`) 미만이면 보정하지 않고 fail 그대로입니다. 기본 정책이 승인한 데이터셋(`b662e7362df3b6b8`, 150건)은 보정 대상이고, 24건짜리 데이터셋(예: `data/ci/ci_failure_cases.jsonl`)으로 돌린 비교는 보정되지 않습니다.
-6. **승인 전에는 지표 임계값 위반이 차단하지 못합니다**: 위반은 `enforced: false`(참고용)로 남고 결정은 `not_ready` 입니다. 단 비교 불가와 필수 지표 누락은 승인 전에도 fail 입니다(위 0절 단계 1).
+6. **승인 전에도 지표 임계값 위반은 차단합니다**(2026-11-18 변경, [결정 기록](decisions/2026-11-18-enforce-drops-before-approval.md)): 승인 전이어도 하락이 fail 규칙을 넘으면 결정은 `fail` 이고, 승인되지 않았다는 사유(`approval.*`, `not_ready`)가 함께 남습니다. 위반이 없으면 `not_ready` 입니다(승인은 `pass` 를 내는 데만 필요). 예전에 저장된 결정에는 `enforced: false` 사유가 남아 있을 수 있습니다.
 
 ### judge 비용과 `cost` 의 관계
 `cost` 는 **에이전트 호출 비용만**입니다. judge(채점) 모델 비용은 `evaluator.judge_cost_usd` 로 **별도 표시**되고, 채점 라이브러리가 비용을 주지 않으면 `null`(알 수 없음, 0 아님)입니다. 따라서 judge 를 바꿔 채점 비용이 크게 늘어도 `cost` 규칙(경고)에는 잡히지 않습니다.

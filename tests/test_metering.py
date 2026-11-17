@@ -142,10 +142,11 @@ def test_budget_cost_unknown_is_not_ready_never_pass():
     assert pol.decide(_cmp(judge_cost=None, judge_calls=0), _policy({"max_run_cost_usd": 100}))["decision"] == "pass"
 
 
-def test_budget_violation_is_reference_only_before_approval():
+def test_budget_violation_is_enforced_even_before_approval():
+    """방안 A(2026-11-18): 사용자가 정한 상한은 승인 전에도 적용한다(기본 심각도 fail)."""
     out = pol.decide(_cmp(), _policy({"max_run_tokens": 10}, approved=False))
-    assert out["decision"] == "not_ready"
-    assert any(r["rule"] == "budget.run_tokens" and r["enforced"] is False for r in out["reasons"])
+    assert out["decision"] == "fail"
+    assert any(r["rule"] == "budget.run_tokens" and r["enforced"] is True for r in out["reasons"])
 
 
 @pytest.mark.parametrize("bad", [{"max_run_tokens": 0}, {"max_run_cost_usd": -1}, {"nope": 1}, {"max_run_tokens": 5, "severity": "x"}, {"max_run_tokens": True}])

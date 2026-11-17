@@ -108,10 +108,18 @@ def test_missing_required_metric_fails_but_missing_optional_is_skipped():
     assert decide(no_macro, no_macro)["decision"] == "pass"                         # optional 규칙은 값이 없으면 건너뛴다(조용히)
 
 
-def test_unapproved_policy_never_lets_a_metric_block_but_still_reports_it():
+def test_unapproved_policy_still_enforces_a_metric_drop():
+    """방안 A(2026-11-18): 승인 전에도 하락 규칙은 적용된다. 승인은 pass 를 내는 데만 필요하다."""
     out = decide(GOOD, {**GOOD, "correctness": 0.80}, approved=False)
+    assert out["decision"] == "fail"
+    assert any(r["rule"] == "metric.correctness" and r["enforced"] is True for r in out["reasons"])
+    assert any(r["rule"].startswith("approval.") for r in out["reasons"])      # 승인 안 됨도 함께 남는다
+
+
+def test_unapproved_policy_without_violation_is_not_ready_not_pass():
+    out = decide(GOOD, {**GOOD, "correctness": 0.99}, approved=False)
     assert out["decision"] == "not_ready"
-    assert any(r["rule"] == "metric.correctness" and r["enforced"] is False for r in out["reasons"])    # 참고용으로 남는다
+    assert not any(r["rule"].startswith("metric.") for r in out["reasons"])
 
 
 def test_unknown_metric_name_in_a_policy_is_rejected_at_load():

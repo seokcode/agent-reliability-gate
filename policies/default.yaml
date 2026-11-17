@@ -1,5 +1,6 @@
 # ARG 기본 release 정책 (버전 1). Git 으로 버전 관리하고, 승인(approval)은 사람이 근거와 함께 채운다.
-# 승인 전에는 점수를 보고서로만 남기고 release 결정은 not_ready 로 차단한다(승인 데이터셋·threshold 가 없으면 통과 불가).
+# 하락·상한 규칙은 승인 여부와 관계없이 항상 적용한다(방안 A, 2026-11-18): 승인 전에도 큰 하락은 fail 이다.
+# 승인은 pass 를 내는 데만 필요하다: 위반이 없어도 승인 데이터셋·threshold 가 없으면 release 결정은 not_ready 다(통과 불가).
 version: 1
 name: default
 require_comparable: true     # 데이터셋 지문·러너·판정 모델·반복 횟수가 다르면 비교 불가 → fail
