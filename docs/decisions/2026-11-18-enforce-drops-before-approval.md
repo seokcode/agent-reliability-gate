@@ -31,6 +31,6 @@
 
 ## 한계
 
-- 승인 전 임계값은 근거 없는 시작값일 수 있어 승인 전 `fail` 이 과하게 막을 수 있다. 막힌 PR 은 정책 승인 절차(`arg policy approve`)나 임계값 조정으로 풀어야 한다. 예외 승인(override) 경로는 기존 그대로다.
+- 승인 전 임계값은 근거 없는 시작값일 수 있어 승인 전 `fail` 이 과하게 막을 수 있다. 막힌 PR 은 정책 승인 절차(`arg policy approve`)나 임계값 조정으로 풀어야 한다. 승인 전에는 override 로 풀 수 없고, 승인 후 override 경로는 기존 그대로다.
 - 정답 라벨이 없는 데이터에서 하락을 재는 방법(기준 답 방식)은 이 결정에 포함되지 않는다. 이 결정은 정책 판정 규칙만 바꾼다.
 - 코드 변경: `arg/policy.py`(`enforced=True`), `arg/api/routes.py`(`_overridable`). 시험: 정책 5개 수정·신규 3개, API 4개 수정·신규 1개(승인 전 하락은 fail, override 409). 문서: `metrics-decision-map.md`, `metering.md`, `operations.md`, `policies/default.yaml` 머리말.
