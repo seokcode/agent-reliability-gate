@@ -354,3 +354,15 @@
 관찰
 - 에이전트 동작을 바꾸지 않은 PR(#300)의 PR 평가가 두 번 fail(−8.3%p, −6.9%p)했다. 같은 base 커밋도 실행마다 86.1%와 90.3%로 달랐다. 케이스 24건 · 반복 3회의 게이트는 이 정도 흔들림을 회귀로 볼 수 있다(`docs/paired-bootstrap.md`).
 - GitHub Actions 는 비공개 저장소라 분 단위 과금 대상이다. 2026-11-16 하루 약 280분(tests 184, pr-eval 87, pr-check 11).
+
+## PR 게이트 48건, 권한 합성, CI self-hosted (2026-11-16 밤 ~ 11-17)
+
+| 항목 | 한 일 | 확인한 것 | 남은 것 |
+|---|---|---|---|
+| CI (#305, #307) | GitHub 호스티드 러너 중단. 모든 워크플로를 Zadara k3s 의 러너 파드(`arg-ci`)로 옮김 | 시험·PR 점검·PR 평가가 `zadara-arg-ci-1` 에서 통과. 러너에서 클러스터 내부·DB VM·k8s API 차단 확인 | 러너 1개라 작업이 차례로 돈다. `publish-images` 는 Docker 가 없어 꺼 둠 |
+| PR 게이트 데이터셋 (#308) | 24건 → 48건(새 24건은 Kiro 작성, provisional). 서버 `pr_gate_cases` v1(지문 `db6d919f01d5c16e`) 승인 | 48건 실호출 A/A −2.08%p(흔들림 안). 이후 PR 3건 모두 PASS | 새 24건 사람 확인 |
+| #288 (#309) | 조직 멤버십, 팀·조직 역할 합성(파생 역할 상한 evaluator, API 키 제외, `ARG_ROLE_COMPOSITION`) | bedrock 설계·보안 리뷰 2회. 지적(잠든 팀 행, 동시 강등, 이름 탐색) 수정. SQLite 1454·PG 1691 통과 | 멱등키·`Member.user_id` 는 범위 밖(필요 시 별도) |
+| #290 (#310) | API 키 소유자(user/team, org), `create-admin` 감사 기록, `--only-if-no-admin` | 마이그레이션 0015, 배포 시 부트스트랩 Job 통과 | 게이트웨이 가상 키는 Upstage 에 없어 해당 없음 |
+| #289 (#311) | 팀·조직 단위 사용량 집계(`projects.team_id` 기준) | 운영: 조직 사용량 81회·프로젝트 3개 | — |
+
+배포: DB 백업(`~/.arg/zadara/backup-20261117-102946`) → 리비전 42(합성 off, 마이그레이션 0014·0015) → 운영 DB 에서 합성 diff 0건 확인 → 리비전 43(합성 on). 실행 `db3dd08e` 성공.
