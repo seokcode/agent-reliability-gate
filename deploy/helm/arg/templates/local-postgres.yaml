@@ -1,7 +1,7 @@
 {{- if .Values.localPostgres.enabled }}
-# ── 로컬·단일노드 opt-in PostgreSQL ──────────────────────────────────────────
-# 운영/외부 DB 에서는 켜지 않는다(localPostgres.enabled=false 기본). 'infra owns the DB' 불변식을 지키기 위해
-# 이 블록 전체가 localPostgres.enabled 로 가드된다.
+# ── 번들 PostgreSQL ──────────────────────────────────────────────────────────
+# 기본으로 켜진다(localPostgres.enabled=true). 설치 한 번이면 DB 까지 자동으로 뜬다.
+# 운영에서 외부 DB 를 쓸 때만 values 에서 false 로 끈다.
 #
 # 영속성: StatefulSet + volumeClaimTemplate(PVC). helm hook 이 아닌 일반 리소스라 helm upgrade 를 해도
 # 파드·PVC 가 유지되어 데이터가 보존된다(이전엔 hook+emptyDir 라 upgrade 마다 소실됐다). storageClass 를

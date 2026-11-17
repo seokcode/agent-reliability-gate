@@ -5,7 +5,7 @@ ARG 는 같은 Helm 차트로 **로컬**과 **클라우드**에 올라가며, �
 | 시나리오 | 서버 | DB | 모니터링 | 한 줄 |
 |---|---|---|---|---|
 | **A. 로컬에 전부** | 로컬 k3d/k8s | 번들 PostgreSQL | 번들 Prometheus | 노트북에서 전부 자급자족으로 띄워 체험 |
-| **B. 클라우드** | 클라우드 k8s | **관리형 PostgreSQL**(없으면 DB 전용 VM) | 번들 Prometheus | 클라우드에서는 DB 를 클러스터 밖에 둔다 |
+| **B. 클라우드** | 클라우드 k8s | **번들 PostgreSQL**(빠른 시작) 또는 **관리형 PostgreSQL**(운영) | 번들 Prometheus | 빠른 시작은 번들 DB, 운영은 외부 관리형 DB |
 | **C. 기존 인프라에 붙이기** | 로컬/클라우드 | **기존 DB** | **기존 Datadog/Grafana/Prometheus** | 이미 쓰는 저장소·관측에 ARG 를 연결 |
 
 세 경우 모두 **배포하면 관리자 계정이 자동 생성**됩니다(아이디 `admin`, 랜덤 비번). 비번 확인·첫 로그인은 [getting-started.md](getting-started.md#2-첫-로그인-부트스트랩-관리자).
@@ -32,9 +32,12 @@ api.insecureCookies: true            # HTTP 로컬 전용(운영 금지)
 
 ## B. 클라우드
 
-같은 차트를 클라우드 k8s 에 올립니다. **DB 는 클러스터 안에 두지 않습니다.** 번들 PostgreSQL(`localPostgres`)은 노드 하나에 데이터가 묶여 노드·디스크 장애에 같이 사라지므로 로컬 체험(A) 전용입니다.
+같은 차트를 클라우드 k8s 에 올립니다.
 
-- DB: 그 클라우드의 관리형 PostgreSQL(AWS RDS, GCP Cloud SQL 등)을 최소 사양으로 만들고 Secret 에 연결 문자열을 넣습니다(절차: [external-db.md](external-db.md)). 관리형이 없는 IaaS(예: Zadara zCompute)는 같은 VPC 의 DB 전용 VM 을 씁니다([cloud/zadara.md](cloud/zadara.md) 6절).
+**빠른 시작(번들 DB):** `helm install` 한 번이면 번들 PostgreSQL 이 클러스터 안에 뜹니다. 단일 노드(K3s 등)에서는 동작하지만, 노드·디스크 장애에 데이터가 같이 사라지므로 체험·검증용입니다.
+
+**운영(외부 DB):** 멀티 노드·HA 운영에서는 외부 관리형 DB 를 권장합니다. 관리형 PostgreSQL(AWS RDS, GCP Cloud SQL 등)을 최소 사양으로 만들고 Secret 에 연결 문자열을 넣습니다(절차: [external-db.md](external-db.md)). 관리형이 없는 IaaS(예: Zadara zCompute)는 같은 VPC 의 DB 전용 VM 을 씁니다([cloud/zadara.md](cloud/zadara.md) 6절).
+
 - 관측: 번들 Prometheus 를 쓰거나 C 처럼 기존 것에 붙입니다.
 
 ```yaml
@@ -111,7 +114,7 @@ networkPolicy:
 
 | 구성요소 | 번들로 쓰기 | 기존 것에 붙이기 |
 |---|---|---|
-| DB | `localPostgres.enabled=true`(로컬 전용) | `localPostgres.enabled=false` + 운영자 Secret(예: `arg-db-external`) |
+| DB | `localPostgres.enabled=true`(기본값, 단일 노드) | `localPostgres.enabled=false` + 운영자 Secret(예: `arg-db-external`) |
 | 지표(Prometheus) | `observability.prometheus.enabled=true` | `=false` + `observability.prometheus.externalUrl=<기존>` |
 | 트레이스 | (수집기 없으면 꺼짐) | `api.otlpEndpoint=<기존 OTLP>` |
 | 관리자 | 자동 생성(아이디 `admin`) | 동일 — 또는 `bootstrapAdmin.enabled=false` 후 `arg user create-admin` |

@@ -2,7 +2,9 @@
 #
 # 전제
 # - DB 는 관리형 Amazon RDS for PostgreSQL 17 (최소 사양 예: db.t4g.micro, gp3 20 GiB, Single-AZ, 자동 백업, 삭제 보호).
-#   클러스터 안 번들 PostgreSQL(localPostgres)은 쓰지 않는다.
+# - 번들 DB(localPostgres.enabled=true)로 빠른 시작하려면 아래 localPostgres.enabled 를 true 로 두고
+#   api.secrets.databaseUrl 과 networkPolicy.externalDb.cidr 를 비운다. 단일 노드에서는 동작하지만
+#   멀티 노드·HA 운영에서는 외부 관리형 DB(RDS)를 권장한다.
 # - 연결 문자열은 운영자가 Secret arg-db-external(키 url)에 넣는다:
 #     postgresql+psycopg://<user>:<pw>@<rds-endpoint>:5432/arg?sslmode=require
 #   (verify-full 은 차트가 CA 마운트를 아직 지원하지 않아 보류 — docs/external-db.md)

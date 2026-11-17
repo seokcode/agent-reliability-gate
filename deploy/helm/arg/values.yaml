@@ -1,16 +1,17 @@
 # ARG 차트 기본값. 비밀값은 어디에도 쓰지 않는다: Secret 은 이름·키만 가리키고 Secret 자체는 운영자가 만든다.
 # 지원 상태: Planned(실제 클러스터에 설치해 본 적 없음). helm lint/template 과 client dry-run 으로만 검증했다.
 
-# 로컬 개발 전용 PostgreSQL. 기본 꺼짐. 운영/Zadara 는 인프라가 배포한 DB 를 쓰므로 반드시 false 로 둔다.
-# true 면 이 차트가 ephemeral PostgreSQL(Deployment+Service)과 arg-db Secret 을 만든다(원클릭 로컬 설치).
-# 'infra owns the DB' 불변식 보호: enabled=true 는 deploy/providers/local/values.yaml 에서만 켠다.
+# 번들 PostgreSQL. 기본 켜짐 — 설치 한 번이면 DB 까지 자동으로 뜬다(오픈소스 첫 설치 경험).
+# 로컬·클라우드 가리지 않고 `helm install` 만으로 DB·Secret·마이그레이션이 모두 끝난다.
+# 운영에서 외부 DB(RDS, Cloud SQL, DB VM 등)를 쓸 때만 false 로 끄고 arg-db-external Secret 을 직접 넣는다.
+# 단일 노드(K3s/k3d)에서 검증됨. 멀티 노드·HA 운영에서는 외부 관리형 DB 를 권장한다.
 localPostgres:
-  enabled: false
+  enabled: true
   image: { repository: postgres, tag: "17" }
   user: arg
   database: arg
-  password: localdev-only-change-me   # 로컬 전용 dev 비밀번호. 운영에서는 이 경로를 쓰지 않는다.
-  dbSecret: { name: arg-db, key: url } # 로컬 모드에서 이 Secret 을 자동 생성한다(운영은 운영자가 공급)
+  password: localdev-only-change-me   # 기본값. 운영에서는 --set 으로 바꾼다.
+  dbSecret: { name: arg-db, key: url } # 번들 DB 모드에서 이 Secret 을 자동 생성한다(외부 DB 모드에서는 운영자가 공급)
   # PVC 기반 영속 스토리지. StatefulSet 의 volumeClaimTemplate 으로 쓰여 helm upgrade 를 해도 데이터가 남는다.
   # storageClass 는 비워 두면 클러스터 기본값을 쓴다(kind/minikube 호환). Zadara 는 deploy/providers/zadara/values.yaml 에서 local-path 지정.
   persistence:

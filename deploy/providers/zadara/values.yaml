@@ -3,9 +3,11 @@
 # 이 실험 배포의 전제:
 # - 단일 노드 K3s(비HA). DB 는 클러스터 밖에 둔다('infra owns the DB'). Zadara 에는 관리형 PostgreSQL 이 없어
 #   같은 VPC 의 DB 전용 VM(사설 IP, TLS)에 PostgreSQL 을 둔다. 절차: docs/cloud/zadara.md 6절.
-#   번들 localPostgres 는 로컬 체험(deploy/providers/local/values.yaml) 전용이다.
 # - DB 연결 문자열은 운영자가 만든 Secret arg-db-external(키 url)에 둔다. 차트가 소유하던 arg-db 와 이름을 달리해
 #   localPostgres 를 끌 때 helm 이 Secret 을 지우지 않게 한다.
+# - 번들 DB(localPostgres.enabled=true)로 빠른 시작하려면 아래 localPostgres.enabled 를 true 로 두고
+#   api.secrets.databaseUrl 과 networkPolicy.externalDb.cidr 를 비운다. 단일 노드에서는 동작하지만
+#   멀티 노드·HA 운영에서는 외부 DB 를 권장한다.
 # - 이미지는 노드 containerd 에 미리 import 된 로컬 빌드. GHCR push 스코프가 없어
 #   digest 고정 대신 allowTag=true + tag 로 쓴다. 레지스트리 pull 은 하지 않는다(pullPolicy=IfNotPresent).
 localPostgres:

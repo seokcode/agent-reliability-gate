@@ -2,11 +2,13 @@
 
 이미 운영 중인 PostgreSQL 을 ARG 의 DB 로 쓰는 방법입니다. **지원되는 경로입니다** — ARG 는 `ARG_DATABASE_URL` 하나로 DB 를 찾고, 차트는 `arg-db` Secret 의 `url` 키를 그 환경변수로 넘길 뿐입니다. 새 기능이 아니라 설정 문서입니다.
 
-> 검증 범위: 마이그레이션·API·백업/복구 스크립트는 **PostgreSQL 17(컨테이너)과 18** 에서 실행해 확인했습니다. 클러스터 밖 **VM 의 PostgreSQL 17.11(PGDG, `sslmode=require`, `hostssl` 전용)** 에 Zadara K3s 의 API 를 붙여 `/readyz`·로그인·쓰기를 확인했습니다(2026-11-12, [cloud/zadara.md](cloud/zadara.md) 6절). 관리형 서비스(RDS, Cloud SQL 등)와 `verify-full` 은 **확인하지 못했습니다**. 운영 DB 의 백업·고가용성·보존은 DB 소유자의 책임입니다(ARG 차트는 DB 를 만들지 않습니다).
+> 번들 DB 가 기본입니다. `helm install` 한 번이면 PostgreSQL 컨테이너가 클러스터 안에 자동으로 뜹니다(`localPostgres.enabled=true`). 이 문서는 외부 DB(RDS, Cloud SQL, DB VM 등)로 전환할 때 쓰는 방법입니다. 단일 노드에서는 번들 DB 로 충분합니다. 멀티 노드·HA 운영에서는 외부 관리형 DB 를 권장합니다.
+
+> 검증 범위: 마이그레이션·API·백업/복구 스크립트는 **PostgreSQL 17(컨테이너)과 18** 에서 실행해 확인했습니다. 클러스터 밖 **VM 의 PostgreSQL 17.11(PGDG, `sslmode=require`, `hostssl` 전용)** 에 Zadara K3s 의 API 를 붙여 `/readyz`·로그인·쓰기를 확인했습니다(2026-11-12, [cloud/zadara.md](cloud/zadara.md) 6절). 관리형 서비스(RDS, Cloud SQL 등)와 `verify-full` 은 **확인하지 못했습니다**. 운영 DB 의 백업·고가용성·보존은 DB 소유자의 책임입니다.
 
 ## 1. 먼저 알아 둘 것
-- 로컬 번들 DB(`localPostgres.enabled=true`)와 외부 DB 는 **동시에 쓸 수 없습니다.** 로컬 번들을 켠 채 `api.secrets.databaseUrl` 을 다른 Secret 으로 바꾸면 `helm install` 이 실패합니다(조용한 불일치 방지). 외부 DB 를 쓰려면 `localPostgres.enabled=false`(기본값)로 두세요.
-- 운영 환경에서 차트가 DB 나 `arg-db` Secret 을 대신 만들지 않습니다('infra owns the DB').
+- 번들 DB(`localPostgres.enabled=true`, 기본값)와 외부 DB 는 **동시에 쓸 수 없습니다.** 번들을 켠 채 `api.secrets.databaseUrl` 을 다른 Secret 으로 바꾸면 `helm install` 이 실패합니다(조용한 불일치 방지). 외부 DB 를 쓰려면 `localPostgres.enabled=false` 로 두세요.
+- 외부 DB 모드에서는 차트가 DB 나 `arg-db` Secret 을 대신 만들지 않습니다. 운영자가 빈 DB 와 접속 문자열을 준비합니다.
 
 ## 2. DB 쪽 준비
 1. 빈 데이터베이스(예: `arg`)와 전용 로그인 역할(예: `arg_app`)을 만듭니다. 비밀번호는 DB 관리 도구에서 직접 설정하고 문서·셸 기록에 남기지 않습니다.
