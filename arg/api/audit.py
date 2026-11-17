@@ -18,5 +18,9 @@ def _clean(detail: dict | None) -> dict | None:
 
 def record(db: Session, actor: str, action: str, target_type: str, target_id=None, project_id: uuid.UUID | None = None,
            detail: dict | None = None) -> None:
+    detail = _clean(detail)
+    via = db.info.get("audit_via")      # set by project_access when the effective role is derived from org/team membership
+    if via:
+        detail = {**(detail or {}), "via": via}
     db.add(AuditLog(actor=actor, action=action, target_type=target_type,
-                    target_id=str(target_id) if target_id is not None else None, project_id=project_id, detail=_clean(detail)))
+                    target_id=str(target_id) if target_id is not None else None, project_id=project_id, detail=detail))

@@ -547,3 +547,33 @@ def test_bundled_prometheus_can_scrape_api_metrics_under_netpol():
     off = render(*ZADARA_SETS, "--set", "observability.prometheus.enabled=false", values=ZADARA)
     api_off = _netpols([d for d in yaml.safe_load_all(off.stdout) if d])["arg-api"]
     assert "arg-prometheus" not in str(api_off["spec"]["ingress"])
+
+
+def _api_env(ds):
+    api = next(d for d in ds if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-api"))
+    return {e["name"]: e.get("value") for e in api["spec"]["template"]["spec"]["containers"][0]["env"]}
+
+
+def test_role_composition_defaults_off_and_is_on_for_zadara():
+    assert _api_env(docs())["ARG_ROLE_COMPOSITION"] == "off"
+    assert _api_env(docs(*ZADARA_SETS, values=ZADARA))["ARG_ROLE_COMPOSITION"] == "on"
+    assert _api_env(docs("--set", "api.roleComposition=on"))["ARG_ROLE_COMPOSITION"] == "on"
+
+
+def _bootstrap_command(*extra):
+    ds = docs(*extra)
+    job = next(d for d in ds if d["kind"] == "Job" and d["metadata"]["name"] == "arg-bootstrap-admin")
+    return job["spec"]["template"]["spec"]["containers"][0]["command"]
+
+
+@pytest.mark.parametrize("extra,expected", [
+    ((), True),                                                          # default: on
+    (("--set", "bootstrapAdmin.onlyIfNoAdmin=true"), True),
+    (("--set", "bootstrapAdmin.onlyIfNoAdmin=false"), False),            # explicit false must not be overridden by the default
+    (("--set", "bootstrapAdmin.revealPassword=console"), True),
+    (("--set", "bootstrapAdmin.revealPassword=console", "--set", "bootstrapAdmin.onlyIfNoAdmin=false"), False),
+])
+def test_bootstrap_admin_only_if_no_admin_flag_follows_value(extra, expected):
+    cmd = _bootstrap_command(*extra)
+    assert ("--only-if-no-admin" in cmd) is expected
+    assert "--if-not-exists" in cmd
