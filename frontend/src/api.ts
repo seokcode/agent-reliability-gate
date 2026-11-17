@@ -96,7 +96,8 @@ async function call<T>(method: string, path: string, body?: unknown, token = get
 }
 
 // 세션 로그인(/auth/*)은 /v1 밖이고 Authorization 을 보내지 않는다 — HttpOnly 쿠키를 쓴다.
-export interface Me { subject: string; email: string | null; platform_admin: boolean }
+// must_change_password: 임시 비밀번호로 만든 계정은 true 이고, 비밀번호를 바꾸기 전에는 다른 API 가 403 으로 막힌다(#313).
+export interface Me { subject: string; email: string | null; platform_admin: boolean; must_change_password?: boolean }
 
 async function authCall(method: string, path: string, body?: unknown): Promise<Response> {
   return fetch(`${API_URL}${path}`, {
@@ -117,6 +118,20 @@ export async function authLogin(email: string, password: string): Promise<Me> {
 }
 
 export async function authLogout(): Promise<void> { await authCall('POST', '/auth/logout') }
+
+// 내 비밀번호 변경(#313). 성공하면 서버가 세션을 새로 발급한다(쿠키 교체). 실패 사유(현재 비밀번호 오류 403, 규칙 위반 422, 시도 과다 429)를 문구로 돌려준다.
+export async function authChangePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const r = await authCall('PATCH', '/auth/password', { current_password: currentPassword, new_password: newPassword })
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`
+    try {
+      const j = await r.json()
+      if (typeof j.detail === 'string') msg = j.detail
+      else if (Array.isArray(j.detail) && j.detail[0]?.msg) msg = String(j.detail[0].msg)
+    } catch { /* 기본 문구 */ }
+    throw new ApiError(r.status, msg)
+  }
+}
 
 export async function authMe(): Promise<Me | null> {
   const r = await authCall('GET', '/auth/me')
