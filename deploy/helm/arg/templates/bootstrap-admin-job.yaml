@@ -42,11 +42,11 @@ spec:
           {{- if eq $ba.revealPassword "console" }}
           command: ["python", "-m", "arg.cli", "user", "create-admin",
                     "--email", {{ $ba.identifier | quote }},
-                    "--if-not-exists", {{- if $onlyIfNoAdmin }} "--only-if-no-admin",{{ end }} "--random"]
+                    "--if-not-exists", {{- if $onlyIfNoAdmin }} "--only-if-no-admin",{{ end }} "--random", "--require-password-change"]
           {{- else }}
           command: ["python", "-m", "arg.cli", "user", "create-admin",
                     "--email", {{ $ba.identifier | quote }},
-                    "--if-not-exists", {{- if $onlyIfNoAdmin }} "--only-if-no-admin",{{ end }} "--password-env", "ARG_BOOTSTRAP_PASSWORD"]
+                    "--if-not-exists", {{- if $onlyIfNoAdmin }} "--only-if-no-admin",{{ end }} "--password-env", "ARG_BOOTSTRAP_PASSWORD", "--require-password-change"]
           {{- end }}
           env:
             - name: ARG_DATABASE_URL

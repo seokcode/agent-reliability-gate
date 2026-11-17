@@ -1,12 +1,12 @@
 // 콘솔 로그인 화면(#83, #113): 아이디(또는 이메일)/비밀번호 세션 로그인.
 // API 토큰(CI·자동화용)은 사람이 웹에서 붙여넣는 흐름이 아니라, 로그인 후 'API 키' 탭에서 발급한다 — 로그인 화면에서 제거(#113).
 import { useId, useState, type FormEvent } from 'react'
-import { authLogin } from './api'
+import { authLogin, type Me } from './api'
 import { OnboardingGuide } from './ApiApp'
 import Brand from './Brand'
 import './index.css'
 
-export default function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
+export default function LoginScreen({ onAuthed }: { onAuthed: (me: Me) => void }) {
   const id = useId()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -17,7 +17,7 @@ export default function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
   async function submit(e: FormEvent) {
     e.preventDefault()
     setBusy(true); setError('')
-    try { await authLogin(email.trim(), password); onAuthed() }
+    try { onAuthed(await authLogin(email.trim(), password)) }
     catch (err) { setError(err instanceof Error ? err.message : String(err)); setBusy(false) }
   }
 

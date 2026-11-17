@@ -13,6 +13,7 @@ import enum
 import uuid
 
 from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
+from sqlalchemy import false as sa_false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -215,6 +216,8 @@ class User(Stamped, Base):
     password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)   # scrypt 자기기술 문자열. 평문 저장 금지. 미설정=비번로그인 불가
     display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     platform_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 임시 비밀번호로 만든 계정(부트스트랩 관리자 등)은 첫 로그인 뒤 비밀번호를 바꿔야 다른 기능을 쓸 수 있다(#313).
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     last_login_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sessions: Mapped[list["Session"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     accounts: Mapped[list["Account"]] = relationship(back_populates="user", cascade="all, delete-orphan")

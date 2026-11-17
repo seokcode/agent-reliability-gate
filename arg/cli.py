@@ -498,13 +498,16 @@ def cmd_user_create_admin(a):
                 return 0
             print(f"이미 존재하는 식별자입니다: {norm}", file=sys.stderr)
             return 1
+        # 임시 비밀번호(--random)이거나 --require-password-change 이면 첫 로그인 뒤 비밀번호 변경을 강제한다(#313).
+        must_change = bool(a.random or getattr(a, "require_password_change", False))
         user = m.User(subject=subject, email=ident, email_normalized=norm,
-                      password_hash=pw.hash_password(password), platform_admin=True)
+                      password_hash=pw.hash_password(password), platform_admin=True, must_change_password=must_change)
         db.add(user)
         try:
             db.flush()
             # ADR-0003: bootstrap is audited with actor `system`. Detail carries identifiers only, never the password.
-            audit.record(db, "system", "user.bootstrap", "user", user.id, detail={"subject": subject, "identifier": norm})
+            audit.record(db, "system", "user.bootstrap", "user", user.id,
+                         detail={"subject": subject, "identifier": norm, "must_change_password": must_change})
             db.commit()
         except IntegrityError:
             # 경쟁: 다른 프로세스가 먼저 만들었다. --if-not-exists 면 멱등 성공.
@@ -514,7 +517,7 @@ def cmd_user_create_admin(a):
                 return 0
             print(f"이미 존재하는 식별자입니다: {norm}", file=sys.stderr)
             return 1
-    print(f"관리자 생성됨: subject={subject}, 식별자={norm}")
+    print(f"관리자 생성됨: subject={subject}, 식별자={norm}" + (" (첫 로그인 뒤 비밀번호 변경 필수)" if must_change else ""))
     if shown is not None:
         print(f"임시 비밀번호(1회 표시, 지금 저장하세요): {shown}")
     return 0
@@ -1269,6 +1272,8 @@ def main(argv=None):
     ca.add_argument("--random", action="store_true", help="무작위 비밀번호를 생성해 1회 출력(getpass 대신)")
     ca.add_argument("--password-env", help="이 환경변수에서 비밀번호를 읽는다(argv 노출 금지용, bootstrap Job 에서 사용)")
     ca.add_argument("--if-not-exists", action="store_true", help="이미 있으면 비번을 바꾸지 않고 건너뛴다(멱등, 부트스트랩용)")
+    ca.add_argument("--require-password-change", action="store_true",
+                    help="첫 로그인 뒤 비밀번호를 바꿔야 다른 기능을 쓸 수 있게 한다(#313). --random 이면 자동으로 켜진다")
     ca.add_argument("--only-if-no-admin", action="store_true",
                     help="플랫폼 관리자가 이미 있으면 새 식별자 생성을 거부한다(exit 1). 같은 식별자 재실행은 --if-not-exists 와 함께 멱등")
     ca.set_defaults(fn=cmd_user_create_admin)
