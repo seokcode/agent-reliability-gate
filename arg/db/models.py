@@ -100,6 +100,11 @@ class OrgRole(str, enum.Enum):
     member = "member"
 
 
+class ApiKeyOwnerType(str, enum.Enum):
+    user = "user"
+    team = "team"
+
+
 class Organization(Stamped, Base):
     """Tenancy overlay (ADR-0001): organizations sit above projects without re-parenting them."""
     __tablename__ = "organizations"
@@ -251,6 +256,7 @@ class ApiKey(Stamped, Base):
     설계 참고: 관측·게이트웨이 도구의 API 키/가상키 스키마를 벤치마킹(스키마만, 런타임 의존 없음 — ARG 자체 구현).
     """
     __tablename__ = "api_keys"
+    __table_args__ = (CheckConstraint("owner_type = 'user' OR owner_id IS NOT NULL", name="ck_api_keys_team_owner_id"),)
     subject: Mapped[str] = mapped_column(String(200), index=True)        # 이 키가 인증하는 주체(= Principal.subject)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)   # sha256 hex(또는 pepper HMAC-sha256)
     display_suffix: Mapped[str] = mapped_column(String(8))               # 마스킹 표시용 끝 4자(비밀 아님)
@@ -259,6 +265,11 @@ class ApiKey(Stamped, Base):
     last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Owner mapping (#290). owner_id is polymorphic (users.id or teams.id), so no FK; the API validates it.
+    owner_type: Mapped[ApiKeyOwnerType] = mapped_column(Enum(ApiKeyOwnerType, name="api_key_owner_type"),
+                                                        default=ApiKeyOwnerType.user, server_default="user")
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, index=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True, default=DEFAULT_ORG_ID)
 
 
 class ScoreConfig(Stamped, Base):

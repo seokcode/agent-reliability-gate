@@ -18,9 +18,9 @@
 |---|---|
 | 최초 super-admin 을 사전 지정 | `bootstrapAdmin.identifier` 로 지정. env `ARG_BOOTSTRAP_ADMIN_SUBJECT` 는 없다 |
 | 기본 비밀번호 금지 | 충족. 설치마다 무작위 값 |
-| "DB 에 User 0명일 때만" 생성 | **부분 충족.** 같은 식별자가 없으면 User 수와 무관하게 만든다. 다른 관리자가 이미 있어도 새 식별자면 추가된다 |
+| "DB 에 User 0명일 때만" 생성 | **해소(#290).** `--only-if-no-admin` 이면 플랫폼 관리자가 이미 있을 때 새 식별자를 거부한다. 플래그 없이 쓰면 이전 동작 그대로다("0명"이 아니라 "관리자 0명" 기준) |
 | 최초 로그인 시 claim | **다름.** 로그인 시점이 아니라 설치 시점에 계정을 만든다. 외부 IdP 로그인이 없어 claim 대상이 없다 |
-| audit 강제 | **갭.** CLI 는 `audit_log` 에 쓰지 않는다. 출력 로그만 남는다 |
+| audit 강제 | **해소(#290).** `create-admin` 이 `audit_log` 에 `user.bootstrap`(actor=`system`)을 기록한다 |
 | env 미설정 시 fail-loud | 해당 없음. 식별자에 기본값(`admin`)이 있다 |
 
 ## 결정
@@ -28,9 +28,13 @@
 1. 지금의 Job 방식을 **채택된 부트스트랩 경로**로 한다. 사람이 로그인하는 외부 IdP(OIDC)가 없는 한 "최초 로그인 claim"은 의미가 없다.
    OIDC 를 도입할 때 `ARG_BOOTSTRAP_ADMIN_SUBJECT` 기반 claim 을 다시 결정한다.
 2. 이 슬라이스는 부트스트랩 코드를 바꾸지 않는다. 조직·팀 API 는 `platform_admin` 만 허용하므로(ADR-0002), 부트스트랩 관리자가 조직·팀을 만드는 첫 사용자다.
-3. 갭 두 가지는 후속으로 남긴다.
-   - `create-admin` 이 `audit_log` 에 `user.bootstrap` 을 기록하도록 한다(actor=`system`).
-   - 운영 환경에서 "관리자가 이미 있으면 새 식별자 생성을 거부"하는 모드(`--only-if-no-admin`).
+3. 갭 두 가지는 #290 에서 해소했다.
+   - `create-admin` 은 새 계정을 만들 때 `audit_log` 에 `user.bootstrap` 을 같은 트랜잭션으로 기록한다(actor=`system`, target=`user`).
+     detail 에는 `subject`·`identifier` 만 넣고 비밀번호는 넣지 않는다. 이미 있어 건너뛴 재실행은 기록하지 않는다.
+   - `--only-if-no-admin`: 플랫폼 관리자가 한 명이라도 있으면, **없는 식별자**를 새로 만들지 않고 비0(1)로 종료하며 stderr 에 사유를 출력한다.
+     같은 식별자의 재실행은 `--if-not-exists` 와 함께 쓰면 그대로 멱등(0)이다.
+   - Helm: `bootstrapAdmin.onlyIfNoAdmin`(기본 `true`)이 Job 명령에 `--only-if-no-admin` 을 붙인다. 끄려면 `false`.
+     기존 설치에서 관리자 식별자를 바꿔 업그레이드하면 Job 이 실패(backoffLimit 후 hook 실패)하는데, 이는 의도된 거부다. 식별자를 추가하려면 `onlyIfNoAdmin=false` 로 한 번 실행하거나 `arg user create-admin` 을 직접 쓴다.
 
 ## 보안 메모
 

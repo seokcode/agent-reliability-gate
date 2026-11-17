@@ -29,7 +29,7 @@ ARG 는 `Project` 가 최상위이고, 권한은 `Member(project_id, subject, ro
 
 - `Member.subject` 를 `User` 로 흡수하는 backfill 과 `Member.subject` 제거.
 - 권한 합성 전환(point of no return).
-- 게이트웨이 가상 키와 `ApiKey` owner(user|team) 매핑.
+- 게이트웨이 가상 키. (`ApiKey` owner(user|team) 매핑은 #290 에서 구현했다. `docs/adr/0004-api-key-owner.md`)
 - 팀 단위 비용 rollup. 기존 `usage` 의 `team` 그룹은 결과 태그(`tags.team`) 기준이라 `team_id` 와 무관하다.
 
 ## 결과

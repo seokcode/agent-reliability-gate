@@ -1320,9 +1320,47 @@ def list_audit(limit: int = 100, offset: int = 0, ctx: Ctx = Depends(project_acc
 def _apikey_out(k) -> dict:
     """마스킹 표현. token_hash 는 절대 싣지 않는다."""
     return {"id": str(k.id), "subject": k.subject, "masked": f"arg_…{k.display_suffix}", "scope": k.scope,
+            "owner_type": k.owner_type.value if hasattr(k.owner_type, "value") else k.owner_type,
+            "owner_id": str(k.owner_id) if k.owner_id else None, "org_id": str(k.org_id),
             "created_by": k.created_by, "created_at": _iso(k.created_at), "last_used_at": _iso(k.last_used_at),
             "expires_at": _iso(k.expires_at), "revoked_at": _iso(k.revoked_at),
             "active": k.revoked_at is None and (k.expires_at is None or _ensure_aware(k.expires_at) > _now())}
+
+
+def _resolve_key_owner(db: Session, body: ApiKeyIn, principal, subject: str):
+    """Validate the requested owner and return (owner_type, owner_id, org_id). Raises 422/403 before anything is written.
+
+    user (default): owner is the user row for the key's subject, if one exists (token-file subjects have no row -> None).
+    team: needs `project`; the team must be that project's team (same org), and the caller must be platform admin or
+    project admin. Team-owned keys are never created for a project without a team."""
+    from ..db.models import ApiKeyOwnerType, DEFAULT_ORG_ID, Project, Team, User
+    from .auth import has_role
+    from .rolecomp import effective_role
+
+    if body.owner_type == "user":
+        user = db.scalar(select(User).where(User.subject == subject))
+        if body.owner_id and (user is None or str(user.id) != body.owner_id):
+            raise HTTPException(422, "owner_type=user 의 owner_id 는 키 주체의 사용자 id 여야 한다")
+        project = db.scalar(select(Project).where(Project.slug == body.project)) if body.project else None
+        # Same message for missing and inaccessible projects so key creation does not reveal project existence.
+        if body.project and (project is None or (not principal.platform_admin and effective_role(db, principal, project)[0] is None)):
+            raise HTTPException(422, "프로젝트를 찾을 수 없거나 접근 권한이 없다")
+        return ApiKeyOwnerType.user, (user.id if user else None), (project.org_id if project else DEFAULT_ORG_ID)
+
+    if not body.project or not body.owner_id:
+        raise HTTPException(422, "owner_type=team 은 project 와 owner_id(팀 id)가 필요하다")
+    project = db.scalar(select(Project).where(Project.slug == body.project))
+    if project is None and principal.platform_admin:
+        raise HTTPException(422, "프로젝트를 찾을 수 없다")
+    if not principal.platform_admin:     # missing project looks the same as a forbidden one
+        role = effective_role(db, principal, project)[0] if project is not None else None
+        if not has_role(role, Role.admin):
+            raise HTTPException(403, "팀 소유 키는 플랫폼 관리자 또는 프로젝트 admin 만 발급할 수 있다")
+    team_id = _uuid(body.owner_id, "owner_id")
+    team = db.get(Team, team_id)
+    if team is None or project.team_id != team.id or team.org_id != project.org_id:
+        raise HTTPException(422, "owner_id 는 이 프로젝트가 속한 팀(같은 조직)이어야 한다")
+    return ApiKeyOwnerType.team, team.id, project.org_id
 
 
 @router.post("/keys", tags=["keys"], status_code=201)
@@ -1340,13 +1378,20 @@ def create_key(body: ApiKeyIn, request: Request, principal=Depends(get_principal
     if subject != principal.subject and not principal.platform_admin:
         raise HTTPException(403, "다른 주체의 키는 관리자만 발급할 수 있다")
 
+    owner_type, owner_id, org_id = _resolve_key_owner(db, body, principal, subject)
     token, token_hash, suffix = generate_token()
     expires_at = _now() + dt.timedelta(days=body.expires_in_days) if body.expires_in_days else None
     key = ApiKey(subject=subject, token_hash=token_hash, display_suffix=suffix, scope=body.scope,
-                 created_by=principal.subject, expires_at=expires_at)
+                 created_by=principal.subject, expires_at=expires_at,
+                 owner_type=owner_type, owner_id=owner_id, org_id=org_id)
     db.add(key)
     db.flush()
-    audit.record(db, principal.subject, "apikey.create", "api_key", key.id, detail={"name": body.name, "subject": subject})
+    # Single transaction: the key row and its audit row commit together. A future gateway virtual-key call (#45)
+    # belongs here, before commit, so a failure rolls the key back instead of leaving an orphan. None exists today:
+    # the production gateway (Upstage direct) has no virtual keys.
+    audit.record(db, principal.subject, "apikey.create", "api_key", key.id,
+                 detail={"name": body.name, "subject": subject, "owner_type": owner_type.value,
+                         "owner_id": str(owner_id) if owner_id else None, "org_id": str(org_id)})
     db.commit()
     # 전체 토큰은 여기서 1회만 노출. Cache-Control: no-store 로 중간 캐시 금지.
     out = _apikey_out(key) | {"token": token, "warning": "이 토큰은 지금 한 번만 표시됩니다. 안전한 곳에 보관하세요."}

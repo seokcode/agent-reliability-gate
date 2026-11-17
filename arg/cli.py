@@ -459,6 +459,7 @@ def cmd_user_create_admin(a):
 
     from sqlalchemy.exc import IntegrityError
 
+    from .api import audit
     from .api import passwords as pw
     from .db import models as m
     from .db.session import make_engine, make_session_factory
@@ -487,15 +488,23 @@ def cmd_user_create_admin(a):
     sf = make_session_factory(make_engine())
     with sf() as db:
         existing = db.query(m.User).filter(m.User.email_normalized == norm).one_or_none()
+        if getattr(a, "only_if_no_admin", False) and existing is None:
+            if db.query(m.User.id).filter(m.User.platform_admin.is_(True)).first() is not None:
+                print("플랫폼 관리자가 이미 있어 새 식별자를 만들지 않습니다(--only-if-no-admin)", file=sys.stderr)
+                return 1
         if existing:
             if a.if_not_exists:
                 print(f"관리자가 이미 있습니다(건너뜀): {norm}")   # 멱등: 비번 미변경
                 return 0
             print(f"이미 존재하는 식별자입니다: {norm}", file=sys.stderr)
             return 1
-        db.add(m.User(subject=subject, email=ident, email_normalized=norm,
-                      password_hash=pw.hash_password(password), platform_admin=True))
+        user = m.User(subject=subject, email=ident, email_normalized=norm,
+                      password_hash=pw.hash_password(password), platform_admin=True)
+        db.add(user)
         try:
+            db.flush()
+            # ADR-0003: bootstrap is audited with actor `system`. Detail carries identifiers only, never the password.
+            audit.record(db, "system", "user.bootstrap", "user", user.id, detail={"subject": subject, "identifier": norm})
             db.commit()
         except IntegrityError:
             # 경쟁: 다른 프로세스가 먼저 만들었다. --if-not-exists 면 멱등 성공.
@@ -1260,6 +1269,8 @@ def main(argv=None):
     ca.add_argument("--random", action="store_true", help="무작위 비밀번호를 생성해 1회 출력(getpass 대신)")
     ca.add_argument("--password-env", help="이 환경변수에서 비밀번호를 읽는다(argv 노출 금지용, bootstrap Job 에서 사용)")
     ca.add_argument("--if-not-exists", action="store_true", help="이미 있으면 비번을 바꾸지 않고 건너뛴다(멱등, 부트스트랩용)")
+    ca.add_argument("--only-if-no-admin", action="store_true",
+                    help="플랫폼 관리자가 이미 있으면 새 식별자 생성을 거부한다(exit 1). 같은 식별자 재실행은 --if-not-exists 와 함께 멱등")
     ca.set_defaults(fn=cmd_user_create_admin)
 
     sc = sub.add_parser("scan", help="취약점 스캐너(Trivy)를 명시한 경로로 실행해 보고서를 만든다(#150, 선택 도구)")
