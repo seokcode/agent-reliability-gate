@@ -127,7 +127,7 @@ def verify_roles(roles: dict[str, str | None], **kw) -> dict:
 def render_stop(report: dict) -> str:
     lines = ["모델 사전 검증에서 멈췄다. 판정·분류 요청은 한 건도 보내지 않았다:"]
     for r in report.get("stopped", []):
-        lines.append(f"- {r['role']} `{r['model']}`: {r['status']} — {r.get('reason', '')}")
+        lines.append(f"- {r.get('role', '?')} `{r.get('model', '?')}`: {r.get('status', '?')} — {r.get('reason', '')}")
     return "\n".join(lines)
 
 
