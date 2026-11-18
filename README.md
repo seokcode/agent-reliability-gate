@@ -116,3 +116,6 @@ cd frontend && npm ci && npm test && npm run build
 
 - 어디에 붙는지(되는 것·안 되는 것): [적용 지점](docs/integration-points.md)
 - 직접 만든 것과 붙여 쓰는 것: [경계](docs/architecture-boundary.md)
+- CI 실패를 PR 에서 받아 분류(GitHub App): [GitHub App](docs/github-app.md)
+- 프롬프트 등록·호출 기록·`arg run --entry`: [SDK](docs/sdk.md)
+- 결정 트리·기준 답·단계 판정·측정 결과: [결정 트리](docs/decision-tree.md)
