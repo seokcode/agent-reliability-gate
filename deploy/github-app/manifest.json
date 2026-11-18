@@ -1,0 +1,17 @@
+{
+  "name": "ARG Reliability Gate",
+  "url": "https://github.com/seokcode/agent-reliability-gate",
+  "hook_attributes": {
+    "url": "https://REPLACE-WITH-YOUR-ARG-HOST/github/webhook",
+    "active": true
+  },
+  "redirect_url": "https://REPLACE-WITH-YOUR-ARG-HOST/",
+  "public": false,
+  "default_events": ["workflow_run"],
+  "default_permissions": {
+    "metadata": "read",
+    "actions": "read",
+    "pull_requests": "write",
+    "issues": "write"
+  }
+}

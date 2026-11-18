@@ -42,6 +42,18 @@ ARG GitHub App 을 저장소에 설치하면, PR 의 워크플로가 실패했�
 - **미확인:** 위 엔드포인트 문서 페이지에는 App 권한 이름·수준이 적혀 있지 않다(읽기 권한이 있으면 쓸 수 있다는 문장만 있다). 그래서 "Pull requests 쓰기"가 맞는지 "Issues 쓰기"인지는 테스트 저장소에 설치해 실제로 확인해야 한다. 코드는 권한이 없으면 403 을 `PermissionError` 로 알린다.
 - **미확인:** GitHub 쪽 로그 보관 기간(그래서 수집 시점에 마스킹한 구간을 복사해 저장한다), 웹훅 재전송 규칙.
 
+## 설치 절차 (사용자가 직접 해야 하는 부분)
+
+GitHub App 만들기는 GitHub 웹에서 로그인한 사용자의 확인(저장소·계정 선택, 비공개 키 내려받기)이 필요해서 ARG 가 대신 하지 않는다.
+
+1. `deploy/github-app/manifest.json` 의 `REPLACE-WITH-YOUR-ARG-HOST` 를 공개 HTTPS 주소(예: 운영 `https://<IP>.nip.io`)로 바꾼다. 웹훅 주소는 `<주소>/github/webhook` 이다.
+2. GitHub -> Settings -> Developer settings -> GitHub Apps -> New GitHub App 에서 매니페스트 값대로 만든다(또는 매니페스트 흐름 사용). 웹훅 비밀값을 정한다.
+3. App id 를 적어 두고 비공개 키(.pem)를 내려받는다. **키 파일은 저장소·채팅에 올리지 않는다.**
+4. 서버에 환경 변수로 넣는다(K8s Secret): `ARG_GITHUB_WEBHOOK_SECRET`, `ARG_GITHUB_APP_ID`, `ARG_GITHUB_APP_PRIVATE_KEY_FILE`(Secret 마운트 경로), 모델 키는 기존 게이트웨이 설정을 따른다.
+5. 대상 저장소에 App 을 설치하고, 일부러 실패하는 워크플로를 PR 에서 돌려 코멘트가 1개 붙는지 확인한다(완료 기준, 4.7).
+
+매니페스트의 권한은 `pull_requests: write` 와 `issues: write` 를 **둘 다** 넣었다. PR 코멘트에 어느 쪽이 필요한지 문서에 적혀 있지 않아서(위 '미확인')이며, 설치 후 확인되면 불필요한 쪽을 뺀다(최소 권한 원칙).
+
 ## 보안
 
 - 서명이 틀린 요청은 거부한다. 비밀값이 설정되지 않았으면 503 이다(서명 없이 받지 않는다).
