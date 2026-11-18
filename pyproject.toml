@@ -25,7 +25,7 @@ dependencies = [
 arg = "arg.cli:main"
 
 [tool.setuptools]
-packages = ["arg", "arg.datasets", "arg.api", "arg.db", "arg.adapters", "arg.gen", "arg.prompts"]
+packages = ["arg", "arg.datasets", "arg.api", "arg.db", "arg.adapters", "arg.gen", "arg.prompts", "arg.tree"]
 
 [tool.setuptools.package-data]
 arg = ["schema/*.json", "*.json", "*.yaml", "prompts/templates/*.txt"]
