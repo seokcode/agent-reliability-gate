@@ -25,6 +25,15 @@ ARG 를 처음 붙이는 팀이 PR 을 한꺼번에 막지 않고 단계적으�
   - fork PR 은 secret 이 없어 건너뛴다(`pull_request_target` 은 쓰지 않는다). 비용: PR 1회 = base·head 각 72 에이전트 호출 + 판정 약 144 호출 + 교차 판정. 실측 대기시간·토큰·비용과 추정식은 `docs/pr-eval-cost.md`(#194): PR 1회 p50 약 226초, 약 $0.045(추정).
   - 3단계(차단)로 가려면 저장소 설정에서 `arg/pr-eval` 을 required check 로 건다. 경로 필터 밖의 PR(문서만 바꾼 PR)은 이 check 가 생기지 않으므로 required 로 걸 때 경로 조건을 함께 정한다.
 
+### 실데이터 게이트 데이터셋 후보로 바꾸는 절차 (아직 적용 안 함)
+
+현재 게이트 데이터셋(`pr_gate_cases.jsonl`)은 합성이다. 실제 로그 후보는 `data/ci/real/`(LogChunks CC BY 4.0, 83건, **잠정 라벨**, `SOURCES.md`)에 있다. 바꾸려면 아래 순서가 모두 필요하고, 순서를 건너뛰면 `arg/pr-eval` 이 `not_ready`/`fail` 이 된다.
+
+1. 사람이 라벨을 검토·확정한다(특히 `other` 33건, 신뢰도가 낮아 뺀 24건은 제외했다). 확정본으로 파일과 지문을 갱신한다.
+2. 서버 `pr-gate` 프로젝트에 새 데이터셋으로 등록하고(`POST /v1/projects/pr-gate/datasets`), approver 가 승인한다.
+3. 저장소 variable `ARG_PR_GATE_DATASET_ID` 를 새 데이터셋으로, 워크플로의 `CASES` 를 `data/ci/real/pr_gate_real_cases.jsonl` 로 바꾸고 정책 임계값을 다시 맞춘다(5종 라벨·83건이라 허용 하락의 최소 감지 하락이 달라진다: `docs/policy-calibration.md`).
+4. 같은 구성으로 A/A 를 몇 번 돌려 흔들림을 잰 뒤 승인한다.
+
 ## 2. 차단 이후 절차 (#195)
 
 ```
