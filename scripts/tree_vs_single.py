@@ -59,6 +59,8 @@ def main() -> int:
     ap.add_argument("--model", default="solar-pro4"); ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--limit", type=int, default=0); ap.add_argument("--out", required=True)
     ap.add_argument("--max-input-chars", type=int, default=30000); ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--reuse-single", help="이전 결과 JSON 의 한 번 호출 라벨을 다시 쓴다(한 번 호출은 다시 부르지 않는다)")
+    ap.add_argument("--hidden-frac", type=float, default=0.5); ap.add_argument("--seed", type=int, default=7)
     a = ap.parse_args()
     cases = [json.loads(x) for x in pathlib.Path(a.cases).read_text(encoding="utf-8").splitlines() if x.strip()]
     if a.limit:
@@ -89,10 +91,13 @@ def main() -> int:
         w = walk(tree, log, model_answer)
         return c["id"], w, used
 
+    prev = {}
+    if a.reuse_single:
+        prev = {r["id"]: r["single"] for r in json.loads(pathlib.Path(a.reuse_single).read_text(encoding="utf-8"))["per_case"]}
     with cf.ThreadPoolExecutor(a.workers) as ex:
-        s_res = list(ex.map(single, cases))
+        s_res = [(c["id"], prev.get(c["id"]), {"prompt_tokens": 0, "completion_tokens": 0}) for c in cases] if prev else list(ex.map(single, cases))
         t_res = list(ex.map(tree_one, cases))
-    for _, _, r in s_res:
+    for _, _, r in ([] if prev else s_res):
         usage["single"]["calls"] += 1; usage["single"]["pt"] += r["prompt_tokens"]; usage["single"]["ct"] += r["completion_tokens"]
     for _, _, used in t_res:
         for r in used:
@@ -104,6 +109,14 @@ def main() -> int:
     for _, w, _ in t_res:
         t_status[w["status"]] = t_status.get(w["status"], 0) + 1
     n = len(cases)
+    from arg.splitting import bucket
+    hidden = {c["id"] for c in cases if bucket(c["id"], a.seed) < a.hidden_frac}
+    halves = {}
+    for name, ids in (("fix", [c["id"] for c in cases if c["id"] not in hidden]), ("validation", sorted(hidden))):
+        m = len(ids)
+        ks_h = sum(1 for i in ids if s_lab.get(i) == gold[i]); kt_h = sum(1 for i in ids if t_lab.get(i) == gold[i])
+        halves[name] = {"cases": m, "single": ks_h / m if m else None, "tree": kt_h / m if m else None,
+                        "single_wilson95": wilson(ks_h, m), "tree_wilson95": wilson(kt_h, m)}
 
     def acc(pred, lenient=False):
         k = 0
@@ -122,12 +135,15 @@ def main() -> int:
            "single": {"correct": ks, "accuracy": ks / n, "wilson95": wilson(ks, n), "none": sum(1 for v in s_lab.values() if v is None), **usage["single"]},
            "tree": {"correct": kt, "accuracy": kt / n, "wilson95": wilson(kt, n), "status": t_status,
                     "lenient_correct": acc(t_lab, True), **usage["tree"]},
+           "split": halves, "reused_single": bool(prev),
            "paired": {"both_correct": both, "single_only": only_s, "tree_only": only_t},
            "cross_call_rate_from_single": rate,
            "per_case": [{"id": i, "gold": gold[i], "single": s_lab.get(i), "tree": t_lab.get(i), "tree_status": w["status"]} for i, w, _ in t_res]}
     pathlib.Path(a.out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"한 번 호출 {ks}/{n} = {ks / n:.1%} {tuple(round(x, 3) for x in wilson(ks, n))}, 호출 {usage['single']['calls']}, 토큰 {usage['single']['pt'] + usage['single']['ct']}")
     print(f"트리      {kt}/{n} = {kt / n:.1%} {tuple(round(x, 3) for x in wilson(kt, n))}, 호출 {usage['tree']['calls']}, 토큰 {usage['tree']['pt'] + usage['tree']['ct']}, 상태 {t_status}")
+    for name, h in halves.items():
+        print(f"[{name} {h['cases']}건] 한 번 호출 {h['single']:.1%}, 트리 {h['tree']:.1%}  (수정용 분할로 고치고 점수 주장은 검증용 분할만)")
     print(f"쌍 비교: 둘 다 맞음 {both}, 한 번 호출만 맞음 {only_s}, 트리만 맞음 {only_t}")
     print(f"교차 호출 필요 비율(한 번 호출 기준): {rate['cross_rate']:.1%} {rate['by_condition']}")
     return 0

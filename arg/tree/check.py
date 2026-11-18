@@ -62,6 +62,9 @@ def check(tree: Tree) -> dict:
                     re.compile(p)
                 except re.error as e:
                     errors.append(f"규칙 노드 `{nid}` 정규식 오류 {p!r}: {e}")
+        for k in n.answer_help:
+            if k not in n.branches:
+                errors.append(f"노드 `{nid}` answer_help 의 `{k}` 가 분기에 없다")
         for ans, t in n.branches.items():
             if t not in nodes:
                 errors.append(f"노드 `{nid}` 분기 `{ans}` 의 대상 `{t}` 가 없다")

@@ -48,6 +48,7 @@ class Node:
     label: str | None = None          # 리프이면 라벨
     template: str = ""
     slots: list[str] = field(default_factory=list)
+    answer_help: dict[str, str] = field(default_factory=dict)   # 답 후보별 한 줄 정의(모델 노드 프롬프트에 들어간다)
 
     @property
     def is_leaf(self) -> bool:
@@ -79,6 +80,8 @@ class Tree:
                 if n.patterns:
                     d["patterns"] = list(n.patterns)
                 d["branches"] = dict(n.branches)
+                if n.answer_help:
+                    d["answer_help"] = dict(n.answer_help)
             if n.source_rule:
                 d["source_rule"] = n.source_rule
             nodes[nid] = d
@@ -129,7 +132,8 @@ def parse(doc: dict) -> Tree:
             patterns=[str(p) for p in d.get("patterns", []) or []],
             branches={_key(a): str(t) for a, t in (d.get("branches") or {}).items()},
             source_rule=str(d.get("source_rule", "") or ""), label=(str(d["label"]) if d.get("label") is not None else None),
-            template=str(d.get("template", "") or ""), slots=[str(s) for s in d.get("slots", []) or []])
+            template=str(d.get("template", "") or ""), slots=[str(s) for s in d.get("slots", []) or []],
+            answer_help={_key(k): str(v) for k, v in (d.get("answer_help") or {}).items()})
     return Tree(name=str(doc.get("name", "tree")), labels=[str(x) for x in doc["labels"]], root=str(doc["root"]), nodes=nodes,
                 max_depth=int(doc.get("max_depth", DEFAULT_MAX_DEPTH)), version=int(doc.get("version", 1)))
 
