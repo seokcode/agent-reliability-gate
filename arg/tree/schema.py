@@ -158,3 +158,19 @@ def digest(tree: Tree) -> str:
 def label_set_digest(labels) -> str:
     """후보 이름 집합의 지문(순서 무관). 다르면 비교 불가."""
     return hashlib.sha256(_canon(sorted(set(labels))).encode("utf-8")).hexdigest()[:16]
+
+
+def node_digest(tree: Tree, nid: str) -> str:
+    """노드와 그 아래(도달 가능한 하위 노드)의 지문. 트리를 고쳐도 이 노드 아래가 같으면 같다(사람 답 재사용 기준)."""
+    seen: dict = {}
+    nodes = tree.to_dict()["nodes"]
+
+    def visit(i: str):
+        if i in seen or i not in tree.nodes:
+            return
+        seen[i] = nodes[i]
+        for t in tree.nodes[i].branches.values():
+            visit(t)
+
+    visit(nid)
+    return hashlib.sha256(_canon({"root": nid, "nodes": seen}).encode("utf-8")).hexdigest()[:16]

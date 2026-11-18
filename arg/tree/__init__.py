@@ -7,4 +7,4 @@
 - extract: 서술형 출력에서 노드별 답을 뽑아 같은 트리로 경로를 얻고, 기준 경로와 처음 갈라지는 노드를 찾는다
 - report : 시험 요약(라벨별 도달 건수, other 비율, 도달 0건 노드, 사용된 분기)
 """
-from .schema import Tree, Node, TreeError, load, loads, digest, label_set_digest  # noqa: F401
+from .schema import Tree, Node, TreeError, load, loads, digest, label_set_digest, node_digest  # noqa: F401
