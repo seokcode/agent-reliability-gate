@@ -532,7 +532,19 @@ class GithubFailure(Stamped, Base):
     comment_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
+class HumanAnswer(Stamped, Base):
+    """사람이 확정한 기준 답(계획 5.3, 2-5). 같은 (프로젝트, 로그 지문, 노드 지문)은 한 번만 묻고 재사용한다. 노드 지문이 바뀌면 그 노드를 지나는 답만 무효가 된다.
+    로그 원문은 저장하지 않는다(지문만). 트리를 쓰지 않는 단답형은 node_digest 를 빈 문자열로 둔다."""
+    __tablename__ = "human_answers"
+    __table_args__ = (UniqueConstraint("project_id", "log_digest", "node_digest", name="uq_human_answer_key"),)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    log_digest: Mapped[str] = mapped_column(String(64))
+    node_digest: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    answer: Mapped[str] = mapped_column(String(80))
+    answered_by: Mapped[str] = mapped_column(String(200))
+
+
 EXPECTED_TABLES = {"organizations", "org_members", "teams", "team_members", "projects", "workspaces", "members", "membership_invitations", "users", "sessions", "accounts", "api_keys",
                    "score_configs", "annotation_queues", "annotation_queue_items", "prompts", "prompt_labels",
                    "datasets", "dataset_items", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log",
-                   "github_installations", "github_deliveries", "github_failures"}
+                   "github_installations", "github_deliveries", "github_failures", "human_answers"}

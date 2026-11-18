@@ -408,3 +408,5 @@
 - **실데이터 게이트 데이터셋 후보:** `data/ci/real/`(LogChunks CC BY 4.0 실제 로그 83건, 신뢰도 high 만, **잠정 라벨**, 라벨 5종, `SOURCES.md` 에 출처 표기), 재현 `scripts/build_pr_gate_real_cases.py`, 시험 `tests/test_pr_gate_real_cases.py`, 전환 절차 `docs/operations.md`. 워크플로·서버에는 연결하지 않았다(라벨 사람 확정과 서버 승인이 먼저).
 - **차단 -> 수정 -> 재평가:** `tests/test_block_fix_reeval.py`, `docs/demo-regression-prs.md`.
 - **프레임워크 연결:** `arg/sdk/integrations.py`(`record_call`, LiteLLM 성공 콜백). LiteLLM 공식 문서로 시그니처·등록 방식·`kwargs` 키를 확인했고, 응답 본문·토큰 읽기와 `start_time` 타입은 문서에 없어 최선 노력. LangChain 등은 인터페이스 미확인이라 전용 코드 없음.
+- **사람 답 DB 저장:** `human_answers` 테이블, 마이그레이션 0018(되돌리기 가능, 로그 원문 저장 안 함), `arg/db/human_store.py`, `tests/db/test_human_store.py`. API 는 없음.
+- **화면 설계안(구현 전 확인용):** `cloud_bro_4/reports/28_서술형경로_화면_설계안_1118.md`.
