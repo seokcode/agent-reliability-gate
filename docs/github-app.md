@@ -71,7 +71,7 @@ api:
   githubApp:
     enabled: true
     appId: "<App id>"
-    gatewayUrl: "https://api.upstage.ai"   # 또는 api.upstage.ai 와 다른 분류용 게이트웨이. api.upstage.litellmBaseUrl 이 있으면 그 값을 쓴다
+    gatewayUrl: "https://api.upstage.ai"   # 또는 api.upstage.ai 와 다른 분류용 게이트웨이. api.upstream.litellmBaseUrl 이 있으면 그 값을 쓴다
     model: solar-pro4
     crossModel: ""        # 같은 게이트웨이에서 쓸 수 있는 교차 모델. luna 는 OpenAI 라 Upstage 게이트웨이에서는 못 쓴다 -> 비우면 교차 없이 분류한다
 ```
