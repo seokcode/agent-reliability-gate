@@ -28,3 +28,12 @@ def pg_url():
     if not url:
         pytest.fail("ARG_REQUIRE_DB_TESTS=1 인데 ARG_TEST_DATABASE_URL 이 없다 (PostgreSQL 테스트는 건너뛸 수 없다)")
     return url
+
+
+@pytest.fixture(autouse=True)
+def _preflight_off_by_default(monkeypatch):
+    """모델 사전 검증(arg/preflight.py)은 실제 게이트웨이를 부른다. 기존 시험이 그 호출에 기대지 않게 기본은 끈다.
+    사전 검증을 시험하는 파일은 가짜 call·listing 을 직접 넘긴다."""
+    monkeypatch.setenv("ARG_PREFLIGHT", "off")
+    from arg import preflight
+    preflight.clear_cache()

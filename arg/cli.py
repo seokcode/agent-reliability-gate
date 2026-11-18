@@ -133,6 +133,16 @@ def cmd_run(a):
             print(f"[판정 모델 안내] {n}", file=sys.stderr)
         for w in judges.warnings(a.judge, a.cross_judge):
             print(f"[판정 모델 경고] {w}", file=sys.stderr)
+        _pre = None
+        from . import preflight as _pf
+        if _pf.enabled() and getattr(a, "preflight", "on") != "off":
+            try:
+                _pre = _pf.ensure({"agent": a.model, "judge": a.judge, "cross_judge": a.cross_judge})
+            except _pf.PreflightError as e:
+                print(f"arg run: {e}", file=sys.stderr)
+                return 2
+            for w in _pre["warnings"]:
+                print(f"[모델 사전 검증 경고] {w}", file=sys.stderr)
         raw = runner.run(a.model, a.prompt, cases, a.repeats, a.workers, a.judge, a.max_tokens, a.temperature, a.limit,
                          run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True),
                          tags=tags or None, guard=guard if guard.active else None, max_input_chars=a.max_input_chars,
@@ -162,6 +172,8 @@ def cmd_run(a):
                               lf.trace_url(names[c["gen_name"]]) if c["gen_name"] in names else None,
                               True) if c["gen_name"] in names else (None, None, None))
     doc = adapter.convert(raw, a.ref, run_id, trace_lookup=checker)
+    if _pre:
+        doc["run"]["preflight"] = {k: _pre[k] for k in ("ok", "results", "warnings")}
     adapter.validate(doc)
     _w(out, doc)
     obs = [c["trace_ref"]["observed"] for c in doc["cases"] if c.get("trace_ref")]
@@ -1146,6 +1158,7 @@ def main(argv=None):
     jg.add_argument("--main"); jg.add_argument("--cross"); jg.add_argument("--cross-labels")
     jg.set_defaults(fn=cmd_judges)
     r = sub.add_parser("run", help="에이전트 실행 + 채점 + 공통 JSON")
+    r.add_argument("--preflight", choices=["on", "off"], default="on", help="실행 전 모델 사전 검증(키·목록·시험 호출 1회). 환경변수 ARG_PREFLIGHT=off 로도 끈다")
     r.add_argument("--ref", required=True); r.add_argument("--run-id")
     r.add_argument("--model", required=True); r.add_argument("--prompt", required=True)
     r.add_argument("--cases"); r.add_argument("--prompts-dir")
