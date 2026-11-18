@@ -105,15 +105,20 @@ def test_comparison_and_release_decision_flow(api, project):
     assert comp.status_code == 201 and comp.json()["result"]["comparison"]["comparability"]["comparable"]
     cid = comp.json()["id"]
     pol = api.post("/v1/projects/p1/policies", json={"spec": policy_spec()}, headers=hdr("alice")).json()
-    # 1) 승인 전: 점수와 무관하게 not_ready, 종료 코드 1
+    # 1) 승인 전: 악화(-16.7%p)는 승인 전에도 fail 로 막힌다(방안 A). 승인 안 됨 사유도 함께 남는다
     d = api.post(f"/v1/projects/p1/comparisons/{cid}/decision", json={"policy_id": pol["id"]}, headers=hdr("alice")).json()
-    assert d["decision"] == "not_ready" and d["exit_code"] == 1 and d["approved"] is False
-    # not_ready 는 override 할 수 없다(승인을 해야 한다)
+    assert d["decision"] == "fail" and d["exit_code"] == 1 and d["approved"] is False
+    assert any(r["rule"].startswith("approval.") for r in d["reasons"])
+    # 승인 부재가 함께 있는 결정은 override 할 수 없다(승인을 해야 한다)
     assert api.post(f"/v1/projects/p1/decisions/{d['id']}/override", json={"reason": "급해서 일단 통과시키려는 요청입니다"}, headers=hdr("carol")).status_code == 409
-    # 2) 데이터셋만 승인: 아직 not_ready
+    # 개선 방향은 승인 전이면 not_ready(위반 없음 + 승인 없음)
+    comp_up = api.post("/v1/projects/p1/comparisons", json={"base_run_id": head, "head_run_id": base}, headers=hdr("alice")).json()["id"]
+    dn = api.post(f"/v1/projects/p1/comparisons/{comp_up}/decision", json={"policy_id": pol["id"]}, headers=hdr("alice")).json()
+    assert dn["decision"] in ("not_ready",) and dn["exit_code"] == 1
+    # 2) 데이터셋만 승인: 아직 승인 안 됨(threshold 미승인)이라 악화는 여전히 fail, 개선은 not_ready
     api.post(f"/v1/projects/p1/datasets/{ds['id']}/approve", json={"evidence": "검수 완료 PR#1"}, headers=hdr("carol"))
     d2 = api.post(f"/v1/projects/p1/comparisons/{cid}/decision", json={"policy_id": pol["id"]}, headers=hdr("alice")).json()
-    assert d2["decision"] == "not_ready"
+    assert d2["decision"] == "fail" and d2["approved"] is False
     # 3) threshold 승인 후: 정확도 악화(-16.7%p)가 fail 로 차단된다
     api.post(f"/v1/projects/p1/policies/{pol['id']}/approve-thresholds", json={"evidence": "보정 근거 문서"}, headers=hdr("carol"))
     d3 = api.post(f"/v1/projects/p1/comparisons/{cid}/decision", json={"policy_id": pol["id"]}, headers=hdr("alice")).json()
@@ -127,7 +132,7 @@ def test_comparison_and_release_decision_flow(api, project):
     comp2 = api.post("/v1/projects/p1/comparisons", json={"base_run_id": head, "head_run_id": base}, headers=hdr("alice")).json()["id"]
     d4 = api.post(f"/v1/projects/p1/comparisons/{comp2}/decision", json={"policy_id": pol["id"]}, headers=hdr("alice")).json()
     assert d4["decision"] in ("pass", "warn") and d4["exit_code"] == 0
-    assert len(api.get(f"/v1/projects/p1/comparisons/{cid}/decisions", headers=hdr("bob")).json()) == 3
+    assert len(api.get(f"/v1/projects/p1/comparisons/{cid}/decisions", headers=hdr("bob")).json()) == 3      # 위 흐름에서 cid 의 결정은 3개
 
 
 def test_comparison_requires_succeeded_runs_in_same_project(api, project):

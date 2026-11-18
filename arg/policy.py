@@ -1,8 +1,8 @@
 """정책 게이트: 비교 결과(arg compare 의 JSON)와 정책 파일로 release 결정을 만든다.
 
 결정 값(우선순위: fail > not_ready > warn > pass)
-- fail       실행·결과 형식 오류, 비교 불가, 필수 지표 누락, **승인된** 정책의 fail 심각도 위반. 항상 차단.
-- not_ready  승인된 데이터셋 또는 승인된 threshold 가 없다. 점수는 report 로 남기되 release 는 통과시키지 않는다.
+- fail       실행·결과 형식 오류, 비교 불가, 필수 지표 누락, fail 심각도 규칙 위반(**승인 여부와 관계없이**, 2026-11-18 방안 A). 항상 차단.
+- not_ready  승인된 데이터셋 또는 승인된 threshold 가 없다. 위반이 없어도 release 는 통과시키지 않는다(승인은 pass 에만 필요하다).
 - warn       warn 심각도 위반(비용 증가 등). 차단하지 않고 표시.
 - pass       위반 없음 + 승인 완료.
 
@@ -185,7 +185,7 @@ def decide(res: dict, policy: Policy) -> dict:
     if not policy.thresholds_approved:
         add("approval.thresholds", "not_ready", "threshold 가 승인되지 않았다(approval.thresholds_approved=false)")
     approved = approved_dataset and policy.thresholds_approved
-    # 3) 지표 규칙: 승인 전에는 점수를 참고용(enforced=False)으로만 남긴다
+    # 3) 지표 규칙: 승인 여부와 관계없이 항상 적용한다(방안 A). 승인은 pass 를 내는 데만 필요하다(승인 전이고 위반이 없으면 not_ready)
     for rule in policy.rules:
         row = _row(res, rule.metric)
         if row is None or row.get("head") is None:
@@ -195,13 +195,13 @@ def decide(res: dict, policy: Policy) -> dict:
                 # 행이 아예 없으면(양쪽 모두 측정 안 함) 해당 없음으로 본다. 행은 있는데 head 값만 없으면 '모름'
                 sev = "warn" if rule.when_missing == "warn" else "not_ready"
                 add(f"metric.{rule.metric}", sev, f"{rule.metric} 미측정: head 값이 없어 규칙을 판정하지 못했다{_MISSING_HINT.get(rule.metric, '')}. 통과로 보지 않는다",
-                    enforced=approved or sev == "not_ready")
+                    enforced=True)
             continue
         both_zero = row.get("base") == 0 and row.get("head") == 0        # 예: 규칙만 쓴 실행·무료 모델 — 변화 없음
         if rule.threshold_key in ("max_drop_pp", "max_increase_pct") and row.get("change") is None and rule.when_missing != "skip" and not both_zero:
             sev = "warn" if rule.when_missing == "warn" else "not_ready"
             add(f"metric.{rule.metric}", sev, f"{rule.metric} 변화량을 계산할 수 없다(base 값이 없거나 0). 통과로 보지 않는다",
-                enforced=approved or sev == "not_ready")
+                enforced=True)
             continue
         paired = _paired_violation(rule, row, res, policy, detail)
         msg = paired[0] if paired else _violation(rule, row)
@@ -213,7 +213,7 @@ def decide(res: dict, policy: Policy) -> dict:
                 if adj:
                     sev, why = adj
                     msg = f"{msg} -> {why}"
-            add(f"metric.{rule.metric}", sev, msg, enforced=approved)
+            add(f"metric.{rule.metric}", sev, msg, enforced=True)      # 하락 규칙은 승인 여부와 관계없이 항상 적용한다(방안 A, 2026-11-18)
     _budget_check(res, policy, reasons, approved)
     out = _finish(policy, reasons, approved)
     if detail:
@@ -277,7 +277,7 @@ def _budget_check(res: dict, policy: Policy, reasons: list, approved: bool) -> N
         else:
             total = agent_t + judge_t
             if total > b["max_run_tokens"]:
-                reasons.append({"rule": "budget.run_tokens", "severity": sev, "enforced": approved,
+                reasons.append({"rule": "budget.run_tokens", "severity": sev, "enforced": True,
                                 "message": f"head 실행 토큰 {total:,} > 상한 {b['max_run_tokens']:,} (에이전트 {agent_t:,} + 판정 {judge_t:,})"})
     if "max_run_cost_usd" in b:
         from . import judge_usage as ju
@@ -288,7 +288,7 @@ def _budget_check(res: dict, policy: Policy, reasons: list, approved: bool) -> N
         else:
             total = agent_c + (judge_c or 0.0)
             if total > b["max_run_cost_usd"]:
-                reasons.append({"rule": "budget.run_cost", "severity": sev, "enforced": approved,
+                reasons.append({"rule": "budget.run_cost", "severity": sev, "enforced": True,
                                 "message": f"head 실행 비용 ${total:.6f} > 상한 ${b['max_run_cost_usd']:g} (에이전트 ${agent_c:.6f} + 판정 ${(judge_c or 0.0):.6f})"})
 
 
@@ -298,7 +298,7 @@ def _finish(policy: Policy, reasons: list[dict], approved_dataset: bool = False,
     for r in reasons:
         sev = r["severity"]
         if sev == "fail" and not r["enforced"]:
-            continue      # 승인 전 threshold 위반은 참고용
+            continue      # enforced=False 는 예전에 저장된 결정(승인 전 참고용)을 읽을 때만 나온다. 지금 정책은 만들지 않는다
         if PRECEDENCE[sev] > PRECEDENCE[decision]:
             decision = sev
     return {"decision": decision, "exit_code": EXIT_CODE[decision], "approved": approved,

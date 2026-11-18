@@ -765,8 +765,12 @@ def list_project_decisions(limit: int = 100, ctx: Ctx = Depends(project_access(R
 
 
 def _overridable(d: ReleaseDecision) -> bool:
-    """승인 부재(not_ready)·비교 불가·형식 오류·필수 지표 누락은 override 할 수 없다. 승인된 threshold 위반(fail/warn)만 가능하다."""
+    """승인 부재(not_ready, 또는 fail 에 승인 부재 사유가 함께 있는 경우)·비교 불가·형식 오류·필수 지표 누락은 override 할 수 없다. 승인된 threshold 위반(fail/warn)만 가능하다."""
     if d.decision not in (Decision.fail, Decision.warn):
+        return False
+    # 승인 부재(approval.*)가 함께 있으면 override 할 수 없다: 승인 전에도 하락이 fail 로 막히게 됐으므로(2026-11-18 방안 A),
+    # fail 이어도 승인 안 된 결정을 override 로 통과시키면 승인 절차를 건너뛰게 된다.
+    if any(str(r.get("rule", "")).startswith("approval.") for r in d.reasons):
         return False
     for r in d.reasons:
         if r["severity"] == "fail" and r["enforced"] and not (r["rule"].startswith("metric.") and "누락" not in r["message"]):

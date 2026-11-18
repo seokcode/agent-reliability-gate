@@ -35,19 +35,33 @@ def comp(base, head):
 DIGEST = comp("base.json", "head.json")["head"]["dataset"]["digest"]
 
 
-def test_unapproved_is_not_ready_regardless_of_score_and_blocks_exit():
-    for head in ("head.json", "full2b.json"):     # 악화·개선 어느 쪽이든
-        out = pol.decide(comp("base.json", head), pol.load(spec()))
-        assert out["decision"] == "not_ready" and out["exit_code"] == 1 and out["approved"] is False
-    # 승인 전 threshold 위반은 참고용으로만 남는다
+def _no_cost(s):
+    s["rules"] = [r for r in s["rules"] if r["metric"] != "cost"]       # 이 비교의 비용 증가(warn)를 빼서 '위반 없음'으로 만든다
+    return s
+
+
+def test_unapproved_without_violation_is_not_ready_and_blocks_exit():
+    """승인은 pass 를 내는 데만 필요하다: 위반이 없는 개선(full2b)은 승인 전이면 not_ready 다."""
+    out = pol.decide(comp("base.json", "full2b.json"), pol.load(_no_cost(spec())))
+    assert out["decision"] == "not_ready" and out["exit_code"] == 1 and out["approved"] is False
+    assert not any(r["rule"].startswith("metric.") for r in out["reasons"])
+
+
+def test_unapproved_regression_is_fail_not_just_not_ready():
+    """방안 A(2026-11-18): 하락 규칙은 승인 여부와 관계없이 항상 적용한다. 승인 전에도 큰 하락은 fail 이고 사유가 차단 사유로 남는다."""
     out = pol.decide(comp("base.json", "head.json"), pol.load(spec()))
-    assert any(r["rule"] == "metric.correctness" and r["enforced"] is False for r in out["reasons"])
+    assert out["decision"] == "fail" and out["exit_code"] == 1 and out["approved"] is False
+    assert any(r["rule"] == "metric.correctness" and r["severity"] == "fail" and r["enforced"] is True for r in out["reasons"])
+    assert any(r["rule"].startswith("approval.") and r["severity"] == "not_ready" for r in out["reasons"])    # 승인 안 됨도 함께 남는다
 
 
 def test_dataset_mismatch_is_not_ready_even_if_thresholds_approved():
-    out = pol.decide(comp("base.json", "head.json"), pol.load(spec(dataset_digest="deadbeef", thresholds_approved=True)))
+    out = pol.decide(comp("base.json", "full2b.json"), pol.load(_no_cost(spec(dataset_digest="deadbeef", thresholds_approved=True))))
     assert out["decision"] == "not_ready"
     assert any("승인된 데이터셋" in r["message"] for r in out["reasons"])
+    # 다른 데이터셋이어도 하락은 막는다(방안 A): 같은 승인 상태에서 악화 비교는 fail
+    bad = pol.decide(comp("base.json", "head.json"), pol.load(spec(dataset_digest="deadbeef", thresholds_approved=True)))
+    assert bad["decision"] == "fail" and any("승인된 데이터셋" in r["message"] for r in bad["reasons"])
 
 
 def test_approved_regression_fails_with_exit_code_1():
@@ -139,9 +153,18 @@ def test_cli_exit_codes(tmp_path, capsys):
         allow_not_ready = False
 
     a = A(); a.cmp = str(cmp_path); a.policy = str(unapproved)
-    assert cli.cmd_gate(a) == 1                       # not_ready -> release 차단
+    assert cli.cmd_gate(a) == 1                       # 승인 전 + 악화 -> fail(방안 A), release 차단
+    a.allow_not_ready = True
+    assert cli.cmd_gate(a) == 1                       # --allow-not-ready 는 not_ready 만 풀어 준다. fail 은 그대로 1
+    improved = tmp_path / "cmp_ok.json"
+    improved.write_text(json.dumps(comp("base.json", "full2b.json")), encoding="utf-8")
+    nocost = tmp_path / "p2.yaml"
+    nocost.write_text(json.dumps(_no_cost(spec())), encoding="utf-8")
+    a.cmp = str(improved); a.policy = str(nocost); a.allow_not_ready = False
+    assert cli.cmd_gate(a) == 1                       # 승인 전 + 위반 없음 -> not_ready
     a.allow_not_ready = True
     assert cli.cmd_gate(a) == 0                       # PR 코멘트 용도
+    a.cmp = str(cmp_path); a.allow_not_ready = False
     a.allow_not_ready = False; a.policy = str(ok)
     assert cli.cmd_gate(a) == 1                       # 승인된 정책에서 악화 -> fail
     a.policy = str(tmp_path / "missing.yaml")

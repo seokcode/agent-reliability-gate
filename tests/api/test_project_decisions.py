@@ -46,7 +46,7 @@ def test_lists_decisions_newest_first_with_effective_decision_and_no_comparison_
     assert [r["id"] for r in rows] == [d2["id"], d1["id"]]                                      # 최신순
     assert {"id", "comparison_id", "decision", "effective_decision", "reasons", "overridden_by", "created_at"} <= set(rows[0])
     assert "result" not in rows[0] and "cases" not in str(rows[0])                              # 비교 결과 본문은 싣지 않는다
-    assert rows[0]["decision"] == "not_ready" and rows[0]["effective_decision"] == "not_ready"  # 승인 전
+    assert rows[0]["decision"] == "fail" and rows[0]["effective_decision"] == "fail"  # 승인 전이어도 악화는 fail(방안 A, 2026-11-18)
 
 
 def test_limit_is_applied_and_clamped(api, project):
