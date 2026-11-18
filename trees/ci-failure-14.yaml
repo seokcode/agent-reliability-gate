@@ -1,0 +1,82 @@
+# CI 실패 원인 14종 결정 트리 v2(초안, 승인 안 됨). arg/labels.py 의 DEFINITIONS·BOUNDARIES 에서 사람이 직접 만들었다(solar-pro4 의 자동 초안이 3회 시도 뒤에도
+# 구조 검증을 통과하지 못했다). v1 은 노드 질문에 답 후보별 정의가 없고 첫 노드가 정규식이라 실제 로그 94건에서 24.5% 였다(docs/decision-tree.md).
+# v2 는 답 후보에 라벨 정의(answer_help)를 붙이고 첫 노드를 모델 노드로 바꿨다. 정확도 주장은 검증용 분할 측정(scripts/tree_vs_single.py) 전에는 하지 않는다.
+version: 1
+name: ci-failure-14
+labels: [dependency_conflict, compile_error, test_failure, image_pull_error, oom_killed, missing_secret_or_config, network_error, permission_denied,
+         unsupported, build_error, not_found, rate_exceeded, other, unspecified_failure]
+root: q1
+max_depth: 6
+nodes:
+  q1:
+    question: 로그에 실패의 원인을 설명하는 줄이 있는가
+    method: model
+    branches: {explained: q2, wrapper_only: leaf_unspecified}
+    answer_help:
+      explained: 도구가 실패한 이유(오류 메시지, 위반 내용, 실패한 검사)를 설명하는 줄이 있다
+      wrapper_only: 종료 코드·task 실패 같은 래퍼 줄뿐이고 실패한 단계의 원인 설명이 없다(예 `Process completed with exit code 1.` 만 있음)
+    source_rule: arg/labels.py:DEFINITIONS.unspecified_failure
+  q2:
+    question: 실패를 일으킨 원인은 어느 범주인가
+    method: model
+    branches:
+      access: q_access
+      resource: q_resource
+      code: q_code
+      network: leaf_network
+      other: leaf_other
+    answer_help:
+      access: 인증·권한 거부(401, 403, Bad credentials, Resource not accessible) 또는 호출 한도 초과(429)
+      resource: 메모리 부족, 컨테이너 이미지, 패키지·모듈 해석·버전 충돌, 버전·이미지·플랫폼의 지원 종료, 파일·디렉터리·명령어·산출물을 못 찾음
+      code: 소스 코드가 컴파일·타입 검사에서 실패, 테스트 단언 실패, 또는 빌드·패키징·배포 파이프라인 구성·도구(Docker 빌드 단계, 번들러, make, wheel 빌드) 실패
+      network: 연결 실패, 시간 초과, DNS 해석 실패, TLS 오류, 연결 끊김, 외부 서비스 장애
+      other: 위에 없음. 검사 도구(린트, 서식, 취약점 스캐너, 정책·라이선스 검사 등)가 실패 내용을 설명하며 의도적으로 실패시킨 경우도 여기다
+    source_rule: arg/labels.py:DEFINITIONS, BOUNDARIES
+  q_access:
+    question: 자격 증명이 없거나 틀린가(401), 인정되지만 권한이 부족한가(403), 호출 한도를 넘었는가(429)
+    method: model
+    branches: {unauthenticated: leaf_secret, forbidden: leaf_permission, rate_limited: leaf_rate}
+    answer_help:
+      unauthenticated: 필요한 시크릿·토큰·자격 증명·환경 변수·설정 값이 없거나 비었거나 만료·무효(401, Bad credentials)
+      forbidden: 자격 증명은 인정되나 권한이 없음(403, Resource not accessible, insufficient scopes)
+      rate_limited: 호출 한도·쿼터 초과(429 Too Many Requests, API rate limit exceeded)
+    source_rule: arg/labels.py:BOUNDARIES[4], BOUNDARIES[5]
+  q_resource:
+    question: 어떤 자원 문제인가
+    method: model
+    branches:
+      out_of_memory: leaf_oom
+      image: leaf_image
+      package_or_version: leaf_dependency
+      deprecated: leaf_unsupported
+      file_or_command_missing: leaf_not_found
+    answer_help:
+      out_of_memory: 메모리 부족으로 프로세스가 종료됨
+      image: 컨테이너 이미지를 받거나 해석하지 못함
+      package_or_version: 패키지·모듈을 해석하지 못함 또는 라이브러리·도구 버전이 충돌하거나 요구를 만족하지 못함(lockfile, ERESOLVE, engine node)
+      deprecated: 버전·이미지·플랫폼·형식 자체가 폐기·지원 종료(deprecated, end-of-life)라 쓸 수 없음
+      file_or_command_missing: 파일·디렉터리·명령어·실행 파일·산출물·리소스를 못 찾음(ENOENT, No such file or directory, command not found, artifact not found)
+    source_rule: arg/labels.py:BOUNDARIES[0..3]
+  q_code:
+    question: 어느 단계가 실패했는가
+    method: model
+    branches: {compile: leaf_compile, test: leaf_test, build: leaf_build}
+    answer_help:
+      compile: 소스 코드 자체가 컴파일·타입 검사·문법 검사에서 실패(tsc, rustc, javac, go build 의 코드 오류)
+      test: 테스트가 돌았고 단언이 실패
+      build: 빌드·패키징·배포 파이프라인 단계가 구성·도구 문제로 실패(Docker 빌드 단계, 번들러 설정, make/cmake, wheel 빌드)
+    source_rule: arg/labels.py:BOUNDARIES[6]
+  leaf_unspecified: {label: unspecified_failure, template: "원인 설명 줄이 없다. 마지막 줄: {quote}", slots: [quote]}
+  leaf_other: {label: other, template: "실패 원인: {quote}", slots: [quote]}
+  leaf_network: {label: network_error, template: "네트워크 오류: {quote}", slots: [quote]}
+  leaf_secret: {label: missing_secret_or_config, template: "자격 증명이 없거나 틀리다: {quote}", slots: [quote]}
+  leaf_permission: {label: permission_denied, template: "권한이 없다: {quote}", slots: [quote]}
+  leaf_rate: {label: rate_exceeded, template: "호출 한도 초과: {quote}", slots: [quote]}
+  leaf_oom: {label: oom_killed, template: "메모리 부족: {quote}", slots: [quote]}
+  leaf_image: {label: image_pull_error, template: "이미지를 받지 못함: {quote}", slots: [quote]}
+  leaf_dependency: {label: dependency_conflict, template: "패키지·버전 문제: {quote}", slots: [quote]}
+  leaf_unsupported: {label: unsupported, template: "지원 종료·폐기: {quote}", slots: [quote]}
+  leaf_not_found: {label: not_found, template: "찾을 수 없음: {quote}", slots: [quote]}
+  leaf_compile: {label: compile_error, template: "컴파일·타입 검사 실패: {quote}", slots: [quote]}
+  leaf_test: {label: test_failure, template: "테스트 실패: {quote}", slots: [quote]}
+  leaf_build: {label: build_error, template: "빌드·패키징 실패: {quote}", slots: [quote]}

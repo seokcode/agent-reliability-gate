@@ -1,0 +1,740 @@
+{
+ "model": "solar-pro4",
+ "cases": 94,
+ "gold_note": "정답은 파일의 expected_root_cause(잠정 라벨일 수 있음), 사람 확정 아님. 실행 1회라 반복 변동은 포함하지 않았다.",
+ "single": {
+  "correct": 75,
+  "accuracy": 0.7978723404255319,
+  "wilson95": [
+   0.7057474647924858,
+   0.8666062170769847
+  ],
+  "none": 3,
+  "calls": 0,
+  "pt": 0,
+  "ct": 0
+ },
+ "tree": {
+  "correct": 23,
+  "accuracy": 0.24468085106382978,
+  "wilson95": [
+   0.1689334300235954,
+   0.3404776998025726
+  ],
+  "status": {
+   "ok": 93,
+   "invalid_answer": 1
+  },
+  "lenient_correct": 30,
+  "calls": 250,
+  "pt": 336610,
+  "ct": 10711
+ },
+ "split": {
+  "fix": {
+   "cases": 54,
+   "single": 0.7592592592592593,
+   "tree": 0.24074074074074073,
+   "single_wilson95": [
+    0.6305222087076177,
+    0.8535584529614926
+   ],
+   "tree_wilson95": [
+    0.14644154703850742,
+    0.36947779129238245
+   ]
+  },
+  "validation": {
+   "cases": 40,
+   "single": 0.85,
+   "tree": 0.25,
+   "single_wilson95": [
+    0.7092737396097997,
+    0.9293890829149256
+   ],
+   "tree_wilson95": [
+    0.14186967895549518,
+    0.40194259066970106
+   ]
+  }
+ },
+ "reused_single": true,
+ "paired": {
+  "both_correct": 14,
+  "single_only": 61,
+  "tree_only": 9
+ },
+ "cross_call_rate_from_single": {
+  "units": 94,
+  "cross_needed": 66,
+  "cross_rate": 0.7021276595744681,
+  "by_condition": {
+   "ambiguous_label": 53,
+   "high_risk": 10,
+   "format_error": 3
+  },
+  "cross_done": 0,
+  "disagree": 0,
+  "disagree_rate": null
+ },
+ "per_case": [
+  {
+   "id": "logsage-AutoGPT-pair_2",
+   "gold": "compile_error",
+   "single": "compile_error",
+   "tree": "compile_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-bruno-pair_1",
+   "gold": "compile_error",
+   "single": "compile_error",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-bubbletea-pair_1",
+   "gold": "unspecified_failure",
+   "single": "unspecified_failure",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-bubbletea-pair_2",
+   "gold": "unspecified_failure",
+   "single": "unspecified_failure",
+   "tree": "other",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-bubbletea-pair_4",
+   "gold": "dependency_conflict",
+   "single": "dependency_conflict",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-certbot-pair_1",
+   "gold": "missing_secret_or_config",
+   "single": "missing_secret_or_config",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-certbot-pair_2",
+   "gold": "missing_secret_or_config",
+   "single": "missing_secret_or_config",
+   "tree": "other",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-certbot-pair_3",
+   "gold": "missing_secret_or_config",
+   "single": "missing_secret_or_config",
+   "tree": "missing_secret_or_config",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-certbot-pair_4",
+   "gold": "missing_secret_or_config",
+   "single": "missing_secret_or_config",
+   "tree": "other",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-cockroach-pair_3",
+   "gold": "not_found",
+   "single": "other",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-code-server-pair_1",
+   "gold": "compile_error",
+   "single": "compile_error",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-code-server-pair_2",
+   "gold": "compile_error",
+   "single": "compile_error",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-code-server-pair_3",
+   "gold": "compile_error",
+   "single": "compile_error",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-commander.js-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "unspecified_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-commander.js-pair_2",
+   "gold": "dependency_conflict",
+   "single": "dependency_conflict",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-commander.js-pair_3",
+   "gold": "dependency_conflict",
+   "single": "dependency_conflict",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-commander.js-pair_4",
+   "gold": "dependency_conflict",
+   "single": "dependency_conflict",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-cypress-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-cypress-pair_2",
+   "gold": "other",
+   "single": "other",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-cypress-pair_3",
+   "gold": "other",
+   "single": "other",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-cypress-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-dify-pair_1",
+   "gold": "not_found",
+   "single": "not_found",
+   "tree": "unspecified_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-dify-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "compile_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-django-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-docling-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "unspecified_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-elasticsearch-pair_1",
+   "gold": "network_error",
+   "single": "network_error",
+   "tree": "network_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-elasticsearch-pair_2",
+   "gold": "network_error",
+   "single": "network_error",
+   "tree": "network_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-fabric-pair_3",
+   "gold": "other",
+   "single": "unspecified_failure",
+   "tree": "unspecified_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-fabric-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "other",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-fuels-ts-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-fuels-ts-pair_2",
+   "gold": "other",
+   "single": "unspecified_failure",
+   "tree": "other",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-fzf-pair_1",
+   "gold": "dependency_conflict",
+   "single": "compile_error",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-gpt4all-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-gpt4all-pair_2",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-gpt4all-pair_3",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-gpt4all-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-grafana-pair_1",
+   "gold": "unspecified_failure",
+   "single": "unspecified_failure",
+   "tree": "unspecified_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-htmx-pair_2",
+   "gold": "network_error",
+   "single": "network_error",
+   "tree": "network_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-ink-kit-pair_1",
+   "gold": "compile_error",
+   "single": "compile_error",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-ink-kit-pair_2",
+   "gold": "compile_error",
+   "single": "compile_error",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-ink-kit-pair_3",
+   "gold": "other",
+   "single": "other",
+   "tree": "compile_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-julia-pair_2",
+   "gold": "other",
+   "single": "other",
+   "tree": "compile_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-julia-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "other",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-laravel-pair_1",
+   "gold": "not_found",
+   "single": "build_error",
+   "tree": "unspecified_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-laravel-pair_2",
+   "gold": "not_found",
+   "single": "build_error",
+   "tree": "unspecified_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-laravel-pair_3",
+   "gold": "not_found",
+   "single": "build_error",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-laravel-pair_4",
+   "gold": "not_found",
+   "single": "build_error",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-LLMs-from-scratch-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-LLMs-from-scratch-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-lx-music-desktop-pair_1",
+   "gold": "dependency_conflict",
+   "single": "dependency_conflict",
+   "tree": "dependency_conflict",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-markitdown-pair_3",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-meilisearch-pair_1",
+   "gold": "missing_secret_or_config",
+   "single": "missing_secret_or_config",
+   "tree": "missing_secret_or_config",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-meilisearch-pair_2",
+   "gold": "missing_secret_or_config",
+   "single": "missing_secret_or_config",
+   "tree": "missing_secret_or_config",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-mongoose-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "compile_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-nvm-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-nvm-pair_3",
+   "gold": "other",
+   "single": "other",
+   "tree": null,
+   "tree_status": "invalid_answer"
+  },
+  {
+   "id": "logsage-open-webui-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "compile_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-open-webui-pair_2",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-pandas-pair_3",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-pandas-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-pixijs-pair_2",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-PowerShell-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-prettier-pair_1",
+   "gold": "compile_error",
+   "single": "compile_error",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-prettier-pair_2",
+   "gold": "dependency_conflict",
+   "single": "dependency_conflict",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-prettier-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-spark-pair_1",
+   "gold": "other",
+   "single": "unsupported",
+   "tree": "other",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-spark-pair_2",
+   "gold": "other",
+   "single": null,
+   "tree": "not_found",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-spark-pair_3",
+   "gold": "other",
+   "single": null,
+   "tree": "other",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-spark-pair_4",
+   "gold": "other",
+   "single": null,
+   "tree": "other",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-stable-diffusion-webui-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "compile_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-stable-diffusion-webui-pair_2",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-stable-diffusion-webui-pair_3",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-stable-diffusion-webui-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "compile_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-starship-pair_1",
+   "gold": "not_found",
+   "single": "build_error",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-starship-pair_2",
+   "gold": "not_found",
+   "single": "build_error",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-starship-pair_3",
+   "gold": "not_found",
+   "single": "build_error",
+   "tree": "not_found",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-starship-pair_4",
+   "gold": "not_found",
+   "single": "build_error",
+   "tree": "not_found",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-stats-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-stats-pair_2",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-stats-pair_3",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-stats-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-styled-components-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-supabase-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "unspecified_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-supabase-pair_3",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-terminal-pair_1",
+   "gold": "permission_denied",
+   "single": "missing_secret_or_config",
+   "tree": "permission_denied",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-terminal-pair_2",
+   "gold": "permission_denied",
+   "single": "missing_secret_or_config",
+   "tree": "permission_denied",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-terminal-pair_3",
+   "gold": "permission_denied",
+   "single": "permission_denied",
+   "tree": "permission_denied",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-terminal-pair_4",
+   "gold": "permission_denied",
+   "single": "missing_secret_or_config",
+   "tree": "permission_denied",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-vault-pair_2",
+   "gold": "unspecified_failure",
+   "single": "unspecified_failure",
+   "tree": "unspecified_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-vault-pair_3",
+   "gold": "unspecified_failure",
+   "single": "unspecified_failure",
+   "tree": "unspecified_failure",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-wtfpython-pair_2",
+   "gold": "other",
+   "single": "other",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-wtfpython-pair_3",
+   "gold": "other",
+   "single": "other",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-wtfpython-pair_4",
+   "gold": "other",
+   "single": "other",
+   "tree": "build_error",
+   "tree_status": "ok"
+  },
+  {
+   "id": "logsage-youtube-dl-pair_1",
+   "gold": "other",
+   "single": "other",
+   "tree": "test_failure",
+   "tree_status": "ok"
+  }
+ ]
+}

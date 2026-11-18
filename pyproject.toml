@@ -21,11 +21,14 @@ dependencies = [
   "opentelemetry-exporter-otlp-proto-http==1.45.1",
 ]
 
+[project.optional-dependencies]
+github-app = ["cryptography>=42"]
+
 [project.scripts]
 arg = "arg.cli:main"
 
 [tool.setuptools]
-packages = ["arg", "arg.datasets", "arg.api", "arg.db", "arg.adapters", "arg.gen", "arg.prompts"]
+packages = ["arg", "arg.datasets", "arg.api", "arg.db", "arg.adapters", "arg.gen", "arg.prompts", "arg.tree", "arg.sdk", "arg.github_app"]
 
 [tool.setuptools.package-data]
 arg = ["schema/*.json", "*.json", "*.yaml", "prompts/templates/*.txt"]

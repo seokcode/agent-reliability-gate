@@ -58,6 +58,8 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
     app.include_router(tenancy_router)
     app.include_router(usage_rollup_router)
     app.include_router(org_members_router)
+    from .github_routes import router as github_router
+    app.include_router(github_router)
 
     @app.get("/metrics", tags=["meta"], include_in_schema=False)
     def metrics(request: Request):

@@ -1,0 +1,41 @@
+# 예시 트리(검증 전, 승인 안 됨). 형식 설명과 `arg tree check` 시험용이다. 후보 이름은 4개만 쓴다.
+# 근거 규칙 출처는 arg/labels.py 의 BOUNDARIES(자격 증명 없음 401 / 권한 부족 403)와 unspecified_failure 정의다.
+version: 1
+name: example-ci-failure
+labels: [unspecified_failure, missing_secret_or_config, permission_denied, other]
+root: q1
+max_depth: 6
+nodes:
+  q1:
+    question: 도구가 출력한 실패 메시지 줄이 있는가, 종료 코드·래퍼 줄뿐인가
+    method: rule
+    patterns: ['(?im)^(?!.*Process completed with exit code).*\b(error|failed|denied|forbidden|unauthorized|not found)\b']
+    branches: {yes: q2, no: leaf_unspecified}
+    source_rule: arg/labels.py:DEFINITIONS.unspecified_failure
+  q2:
+    question: 권한 또는 인증을 거부하는 메시지인가
+    method: rule
+    patterns: ['(?i)\b(401|403|unauthorized|forbidden|bad credentials|permission denied|insufficient (scope|permission))']
+    branches: {yes: q3, no: leaf_other}
+    source_rule: arg/labels.py:BOUNDARIES[4]
+  q3:
+    question: 자격 증명이 없거나 틀린 것(401)인가, 인정되지만 권한이 부족한 것(403)인가
+    method: model
+    branches: {"401": leaf_secret, "403": leaf_permission}
+    source_rule: arg/labels.py:BOUNDARIES[4]
+  leaf_unspecified:
+    label: unspecified_failure
+    template: "원인 설명 줄이 없다. 마지막 줄: {quote}"
+    slots: [quote]
+  leaf_other:
+    label: other
+    template: "실패 원인: {quote}"
+    slots: [quote]
+  leaf_secret:
+    label: missing_secret_or_config
+    template: "자격 증명이 없거나 틀리다: {quote}"
+    slots: [quote]
+  leaf_permission:
+    label: permission_denied
+    template: "자격 증명은 인정되나 권한이 없다: {quote}"
+    slots: [quote]

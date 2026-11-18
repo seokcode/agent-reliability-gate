@@ -108,10 +108,26 @@ def cmd_run(a):
         return 2
     cases = a.cases or str(ac.data_dir() / "ci_failure_cases.jsonl")
     from . import prompts as _prompts
+    _agent_fn = None
+    if a.entry:
+        from .sdk import entry as _entry
+        try:
+            _agent_fn = _entry.make_agent_fn(a.entry)
+        except (ValueError, ImportError) as e:
+            print(f"arg run: --entry 를 불러오지 못했다: {e}", file=sys.stderr)
+            return 2
+        a.model = a.model or "entry"
+        a.prompt = a.prompt or "entry"
+    elif not a.model or not a.prompt:
+        print("arg run: --model 과 --prompt 가 필요하다(내 함수를 쓰려면 --entry)", file=sys.stderr)
+        return 2
     try:
         _vars = _prompts.parse_vars(a.prompt_var)
-        _agent_text, _agent_res = _prompts.resolve_agent(a.prompt, a.prompts_dir,
-                                                         _prompts.read_override(a.prompt_override) if a.prompt_override else None, _vars)
+        if _agent_fn is not None:
+            _agent_text, _agent_res = "", None
+        else:
+            _agent_text, _agent_res = _prompts.resolve_agent(a.prompt, a.prompts_dir,
+                                                             _prompts.read_override(a.prompt_override) if a.prompt_override else None, _vars)
         _jset = _prompts.resolve_judge(_prompts.read_override(a.judge_prompt) if a.judge_prompt else None, _vars)
         if _jset.problems:
             raise _prompts.PromptError("판정 프롬프트에 문제가 있다: " + "; ".join(_jset.problems))
@@ -123,7 +139,7 @@ def cmd_run(a):
         print(_notice, file=sys.stderr)      # 한 번만: 실행 시작에
     from . import versions as _ver
     _pname, _pver = _ver.split_ref(a.prompt_ref or a.prompt)
-    if _pver is None and _agent_res is None:
+    if _pver is None and _agent_res is None and _agent_fn is None:
         print(f"[프롬프트 버전] `{_pname}`: 버전 정보 없음(파일 이름으로 실행, 내용 지문만 기록). "
               f"`--prompt {_pname}@vN`(파일 {_pname}@vN.txt) 또는 프롬프트 저장소의 버전을 쓰면 결과에 버전이 기록된다", file=sys.stderr)
     t0 = time.time()
@@ -133,13 +149,23 @@ def cmd_run(a):
             print(f"[판정 모델 안내] {n}", file=sys.stderr)
         for w in judges.warnings(a.judge, a.cross_judge):
             print(f"[판정 모델 경고] {w}", file=sys.stderr)
+        _pre = None
+        from . import preflight as _pf
+        if _pf.enabled() and getattr(a, "preflight", "on") != "off":
+            try:
+                _pre = _pf.ensure({"agent": None if _agent_fn else a.model, "judge": a.judge, "cross_judge": a.cross_judge})
+            except _pf.PreflightError as e:
+                print(f"arg run: {e}", file=sys.stderr)
+                return 2
+            for w in _pre["warnings"]:
+                print(f"[모델 사전 검증 경고] {w}", file=sys.stderr)
         raw = runner.run(a.model, a.prompt, cases, a.repeats, a.workers, a.judge, a.max_tokens, a.temperature, a.limit,
                          run_id=run_id, ref=a.ref, prompts_dir=a.prompts_dir, log=lambda m: print(m, flush=True),
                          tags=tags or None, guard=guard if guard.active else None, max_input_chars=a.max_input_chars,
                          cross_judge=a.cross_judge, cross_labels=a.cross_labels, t1_rules=a.t1_rules,
                          cross_recheck=a.cross_recheck, prompt_res=_agent_res, judge_set=_jset,
                          prompt_ref=a.prompt_ref, prompt_source=a.prompt_source,
-                         prompt_text=_agent_text if _agent_res is not None else None)
+                         prompt_text=(_agent_text if (_agent_res is not None or _agent_fn is not None) else None), agent_fn=_agent_fn)
     except BudgetExceeded as e:
         print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
         return 1
@@ -164,6 +190,9 @@ def cmd_run(a):
     doc = adapter.convert(raw, a.ref, run_id, trace_lookup=checker)
     adapter.validate(doc)
     _w(out, doc)
+    if _pre:
+        # 결과 JSON 에 넣으면 아직 배포되지 않은 서버의 스키마(additionalProperties false)가 업로드를 거부한다(CI 422 로 확인). 옆 파일로 남긴다
+        _w(out.with_suffix(".preflight.json"), {k: _pre[k] for k in ("ok", "results", "warnings")})
     obs = [c["trace_ref"]["observed"] for c in doc["cases"] if c.get("trace_ref")]
     pend = [c for c in doc["cases"] if (c.get("human_review") or {}).get("status") == "pending"]
     print(f"wrote {out} (schema valid) | cases={len(doc['cases'])} | " +
@@ -1142,12 +1171,20 @@ def main(argv=None):
     st.set_defaults(fn=cmd_setup)
     from . import prompt_cmd as _pc
     _pc.add_parser(sub)
+    from .tree import cmd as _tree_cmd
+    _tree_cmd.add_parser(sub)
+    from .sdk import cmd as _sdk_cmd
+    _sdk_cmd.add_parser(sub)
+    from . import refs_cmd as _refs_cmd
+    _refs_cmd.add_parser(sub)
     jg = sub.add_parser("judges", help="판정 모델 구성(메인 + 고위험 교차)과 우리가 한 검증 요약, 경고를 보여 준다")
     jg.add_argument("--main"); jg.add_argument("--cross"); jg.add_argument("--cross-labels")
     jg.set_defaults(fn=cmd_judges)
     r = sub.add_parser("run", help="에이전트 실행 + 채점 + 공통 JSON")
+    r.add_argument("--preflight", choices=["on", "off"], default="on", help="실행 전 모델 사전 검증(키·목록·시험 호출 1회). 환경변수 ARG_PREFLIGHT=off 로도 끈다")
     r.add_argument("--ref", required=True); r.add_argument("--run-id")
-    r.add_argument("--model", required=True); r.add_argument("--prompt", required=True)
+    r.add_argument("--model"); r.add_argument("--prompt")
+    r.add_argument("--entry", metavar="모듈:함수", help="내 Python 함수로 답한다(`def f(log: str) -> str`). 함수 안에서 arg.sdk.complete 를 쓰면 토큰·비용이 합산된다. 이때 --model·--prompt 는 생략할 수 있다")
     r.add_argument("--cases"); r.add_argument("--prompts-dir")
     r.add_argument("--prompt-ref", metavar="name@vN", help="결과에 기록할 프롬프트 이름·버전(기본: --prompt 값). 프롬프트 저장소의 버전을 임시 파일로 내려받아 실행하는 Job 이 쓴다. 버전은 이름 뒤 `@v정수` 로 적는다")
     r.add_argument("--prompt-source", choices=["registry", "file", "builtin"], help="프롬프트 출처 기록(기본: 내장 템플릿이면 builtin, 아니면 file)")

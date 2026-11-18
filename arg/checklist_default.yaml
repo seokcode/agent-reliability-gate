@@ -239,6 +239,13 @@ items:
     severity: warn
     method: builtin
     rule: agent_regression_evidence
+  - id: ai_tree_changed
+    domain: ai_quality
+    title: 결정 트리 파일을 바꿨다면 `arg tree check` 와 승인(`arg tree approve`)이 필요하다(base·head 는 같은 트리 하나로 비교한다, D-29)
+    severity: warn
+    method: pattern
+    pattern: '\S'
+    paths: ['**/trees/**/*.yaml', '**/trees/**/*.yml', '**/*decision*tree*.yaml', '**/*decision*tree*.yml']
   - id: ai_llm_prompt_contract
     domain: ai_quality
     title: (LLM) 프롬프트를 바꿨다면 출력 형식 약속(라벨 집합·구조)이 깨지지 않는가

@@ -145,7 +145,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
         cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False,
         max_input_chars=ac.DEFAULT_MAX_INPUT_CHARS, prompt_res=None, judge_set=None, prompt_text=None,
-        prompt_ref=None, prompt_source=None):
+        prompt_ref=None, prompt_source=None, agent_fn=None):
     from deepeval import evaluate
     from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig, ErrorConfig
     from deepeval.metrics import BaseMetric, GEval
@@ -228,9 +228,12 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         if guard is not None:
             guard.check()
         evidence, cut, n_chars = ac.cap_input(case["evidence"], max_input_chars)
-        r = ac.call_llm(model, _prompts.fill_log(tmpl, evidence), temperature, max_tokens,
-                        metadata={"trace_name": f"arg-{ref}", "generation_name": gen,
-                                  "tags": ["arg", ref, run_id], "session_id": run_id})
+        if agent_fn is not None:      # `arg run --entry`: 사용자 함수가 답한다(arg/sdk/entry.py). 모델 호출은 그 함수 안에서 일어난다
+            r = agent_fn({**case, "evidence": evidence}, rep)
+        else:
+            r = ac.call_llm(model, _prompts.fill_log(tmpl, evidence), temperature, max_tokens,
+                            metadata={"trace_name": f"arg-{ref}", "generation_name": gen,
+                                      "tags": ["arg", ref, run_id], "session_id": run_id})
         if guard is not None:
             guard.add(r["prompt_tokens"], r["completion_tokens"], r["cost_header"] if r["cost_header"] is not None else r.get("cost_estimate"))
         label, evid, label_mode = ac.parse_label_ex(r["text"], labels)
