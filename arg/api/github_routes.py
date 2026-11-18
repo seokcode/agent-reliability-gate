@@ -24,7 +24,6 @@ router = APIRouter(prefix="/github", tags=["github-app"])
 
 
 def _default_handler(db) -> Handler:
-    from .. import common as ac
     app_id = os.environ.get("ARG_GITHUB_APP_ID")
     pem = _auth.load_private_key()
     if not app_id or not pem:
@@ -32,9 +31,8 @@ def _default_handler(db) -> Handler:
     client = GitHubClient()
     tokens = _auth.TokenProvider(app_id, _auth.rs256_signer(pem), client.http)
 
-    def llm(model, prompt):
-        return ac.call_llm(model, prompt, temperature=0.0, max_tokens=300)["text"]
-    return Handler(SqlStore(db), tokens, client, llm, AppSettings.from_env())
+    from ..github_app.llm import default_llm
+    return Handler(SqlStore(db), tokens, client, default_llm(), AppSettings.from_env())
 
 
 @router.post("/webhook")
