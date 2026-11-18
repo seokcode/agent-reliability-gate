@@ -383,3 +383,22 @@
 | 단계 | 한 일 | 이유 | 확인한 것 | 확인하지 못한 것 |
 |---|---|---|---|---|
 | 비밀번호 변경 강제 | `users.must_change_password`(마이그레이션 0016), `PATCH /auth/password`, 쿠키 세션 가드(변경 전 403), `create-admin --require-password-change`(`--random` 이면 자동, Helm 부트스트랩 Job 이 붙임), 웹 콘솔 변경 화면 | 오픈소스 공개 전 필수: 임시 무작위 비밀번호를 그대로 쓰는 것을 막는다(동석님 검토 `공개-전-필요사항-검토.md`) | PW-0 로 코드에 변경 기능이 없음을 먼저 확인. API 시험 12개(SQLite), CLI·마이그레이션 시험, 프론트 시험 8개, 타입 검사 통과. 변경 필수 세션이 `/v1/*` 에서 403, 변경 뒤 세션 교체, 감사 기록에 비밀번호 값 없음, CSRF·Bearer 거부, 실패 시도 카운터 | PostgreSQL 변형 시험은 이 PC 에 DB 가 없어 건너뜀(CI 에서 확인 필요). 운영 클러스터 배포와 마이그레이션 적용은 하지 않음. 기존 설치 계정에 강제하는 CLI 는 없음. API 키는 강제 대상이 아님 |
+
+## 2026-11-18 제품 핵심 구현 (브랜치 `feat/product-core`, PR 하나)
+
+사용자 지시: 단계별 PR 대신 한 PR 로, 계획서(`plan/arg-agenda-1to5-plan-1116.md`)의 미구현 항목을 구현한다. 모델 호출이 드는 측정과 배포는 하지 않았다(승인 대상).
+
+| 영역 | 구현 | 시험 |
+|---|---|---|
+| 모델 사전 검증(P0-1) | `arg/preflight.py`: 키 -> 모델 목록 -> 시험 호출 1회, match/alias_only/mismatch/unavailable, 재사용 시간 제한, `arg run` 연결, 결과 `run.preflight` | `tests/test_preflight.py` |
+| 결정 트리(P1) | `arg/tree/`(형식·check·walk·draft·extract·report·approve), `arg tree`, `trees/example-ci-failure.yaml` | `tests/test_tree.py` |
+| 단계 판정·기준 답·사람 질문(P2·P3) | `arg/tiers.py`, `arg/refanswer.py`, `arg/human_queue.py`, `arg/answer_type.py`, `arg/judges_jev.py`(공급자 미연결), `arg refs` | `tests/test_tiers_refanswer.py`, `tests/test_refs_jev.py` |
+| GitHub App(P5) | `arg/github_app/`, `POST /github/webhook`, 마이그레이션 0017(테이블 3개, id 는 BigInteger) | `tests/test_github_app.py`, `tests/api/test_github_webhook.py` |
+| SDK·`--entry`·`arg server`(P9·P11) | `arg/sdk/`, `arg run --entry`, `arg calls`, `arg server`(SQLite 기본) | `tests/test_sdk.py` |
+| 트리 변경 PR(D-29) | 체크리스트 `ai_tree_changed`, 트리 한 개로 base·head 비교 | `tests/test_checklist*.py` |
+
+시험이 잡은 결함: (1) GitHub App 로그 마스킹에서 기존 마스커가 PEM 헤더를 먼저 바꿔 비공개 키 본문이 남음 -> 마스킹 순서 고정. (2) `parse_label_ex` 가 읽지 못한 첫 줄을 라벨처럼 돌려줌 -> 후보 이름이 아니면 라벨 없음. (3) YAML 1.1 이 `yes`/`no` 키를 불리언으로 읽음 -> 문자열로 되돌림. (4) GitHub run·job id 가 21억을 넘어 Integer 로는 모자람 -> BigInteger.
+
+임시 기본값(테스트 때 사용자와 확정, 결정 대기): D-1 fork PR 코멘트 끔, D-2 질문 상한 20, D-7 표본 5, D-13a 사전 검증 재사용 3600초, D-23 SDK 사전 검증 `warn`.
+
+**하지 않은 것:** 대시보드 트리 보기·검토 화면(설계안 확인 필요), 결과 JSON 스키마의 기준 답·경로 필드, 사람 답의 DB 저장, 기록의 서버 업로드, jev 공급자 연결, P1-0·P7 측정(모델 호출 승인 필요), 실제 GitHub 설치·배포·M4 재실행(승인 필요), PyPI(라이선스 #6).

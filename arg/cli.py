@@ -1174,6 +1174,8 @@ def main(argv=None):
     _tree_cmd.add_parser(sub)
     from .sdk import cmd as _sdk_cmd
     _sdk_cmd.add_parser(sub)
+    from . import refs_cmd as _refs_cmd
+    _refs_cmd.add_parser(sub)
     jg = sub.add_parser("judges", help="판정 모델 구성(메인 + 고위험 교차)과 우리가 한 검증 요약, 경고를 보여 준다")
     jg.add_argument("--main"); jg.add_argument("--cross"); jg.add_argument("--cross-labels")
     jg.set_defaults(fn=cmd_judges)

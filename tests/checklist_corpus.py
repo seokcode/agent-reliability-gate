@@ -5,6 +5,10 @@
 
 # (item_id, path, line, expected_fire)
 CORPUS = [
+    # --- 결정 트리 변경(D-29): 트리 파일이 바뀌면 경고, 다른 YAML 은 아님
+    ("ai_tree_changed", "trees/ci-failure.yaml", "  q1: {question: 새 질문}", True),
+    ("ai_tree_changed", "config/decision_tree.yaml", "root: q1", True),
+    ("ai_tree_changed", "config/app.yaml", "root: q1", False),
     # --- 코드·명령 실행 (Injection)
     ("sec_code_exec", "app/a.py", "result = eval(request.args['q'])", True),
     ("sec_code_exec", "app/a.py", "exec(user_code)", True),
