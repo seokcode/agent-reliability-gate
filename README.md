@@ -113,3 +113,6 @@ cd frontend && npm ci && npm test && npm run build
 ## 계획과 설계
 
 기능 경계·검증 기준·현재 인프라 상태는 [인프라 설계](docs/infra-design.md)와 [배포 가이드](docs/cloud/README.md)에서 확인할 수 있습니다.
+
+- 어디에 붙는지(되는 것·안 되는 것): [적용 지점](docs/integration-points.md)
+- 직접 만든 것과 붙여 쓰는 것: [경계](docs/architecture-boundary.md)
