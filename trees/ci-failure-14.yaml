@@ -1,0 +1,59 @@
+# CI 실패 원인 14종 결정 트리(초안, 승인 안 됨). arg/labels.py 의 DEFINITIONS·BOUNDARIES 에서 사람이 직접 만들었다(solar-pro4 의 자동 초안이 3회 시도 뒤에도
+# 구조 검증을 통과하지 못해, docs/decision-tree.md 의 '측정 결과' 참고). 정확도 주장은 측정(`scripts/tree_vs_single.py`) 전에는 하지 않는다.
+version: 1
+name: ci-failure-14
+labels: [dependency_conflict, compile_error, test_failure, image_pull_error, oom_killed, missing_secret_or_config, network_error, permission_denied,
+         unsupported, build_error, not_found, rate_exceeded, other, unspecified_failure]
+root: q1
+max_depth: 6
+nodes:
+  q1:
+    question: 도구가 출력한 실패 메시지 줄이 있는가(종료 코드·task 실패 같은 래퍼 줄뿐이 아닌가)
+    method: rule
+    patterns: ['(?im)^(?!.*(?:Process completed with exit code|exited with code|exit status \d+\s*$)).*\b(?:error|failed|failure|denied|forbidden|unauthorized|not found|cannot|unable|fatal|exception|timeout|timed out|killed|refused)\b']
+    branches: {yes: q2, no: leaf_unspecified}
+    source_rule: arg/labels.py:DEFINITIONS.unspecified_failure
+  q2:
+    question: 실패를 일으킨 원인은 어느 범주인가
+    method: model
+    branches:
+      access: q_access            # 인증·권한 거부, 호출 한도 초과
+      resource: q_resource        # 메모리, 이미지, 패키지, 파일·산출물, 지원 종료
+      code: q_code                # 컴파일, 빌드, 테스트
+      network: leaf_network
+      other: leaf_other           # 위에 없음, 검사 도구가 서식·린트·취약점·정책으로 일부러 실패
+    source_rule: arg/labels.py:DEFINITIONS, BOUNDARIES
+  q_access:
+    question: 자격 증명이 없거나 틀린가(401), 인정되지만 권한이 부족한가(403), 호출 한도를 넘었는가(429)
+    method: model
+    branches: {unauthenticated: leaf_secret, forbidden: leaf_permission, rate_limited: leaf_rate}
+    source_rule: arg/labels.py:BOUNDARIES[4], BOUNDARIES[5]
+  q_resource:
+    question: 어떤 자원 문제인가
+    method: model
+    branches:
+      out_of_memory: leaf_oom
+      image: leaf_image
+      package_or_version: leaf_dependency      # 패키지·모듈 해석 실패, 버전 충돌
+      deprecated: leaf_unsupported              # 버전·이미지·플랫폼이 폐기·지원 종료
+      file_or_command_missing: leaf_not_found   # 파일·디렉터리·명령어·산출물·리소스를 못 찾음
+    source_rule: arg/labels.py:BOUNDARIES[0..3]
+  q_code:
+    question: 어느 단계가 실패했는가
+    method: model
+    branches: {compile: leaf_compile, test: leaf_test, build: leaf_build}
+    source_rule: arg/labels.py:BOUNDARIES[6]
+  leaf_unspecified: {label: unspecified_failure, template: "원인 설명 줄이 없다. 마지막 줄: {quote}", slots: [quote]}
+  leaf_other: {label: other, template: "실패 원인: {quote}", slots: [quote]}
+  leaf_network: {label: network_error, template: "네트워크 오류: {quote}", slots: [quote]}
+  leaf_secret: {label: missing_secret_or_config, template: "자격 증명이 없거나 틀리다: {quote}", slots: [quote]}
+  leaf_permission: {label: permission_denied, template: "권한이 없다: {quote}", slots: [quote]}
+  leaf_rate: {label: rate_exceeded, template: "호출 한도 초과: {quote}", slots: [quote]}
+  leaf_oom: {label: oom_killed, template: "메모리 부족: {quote}", slots: [quote]}
+  leaf_image: {label: image_pull_error, template: "이미지를 받지 못함: {quote}", slots: [quote]}
+  leaf_dependency: {label: dependency_conflict, template: "패키지·버전 문제: {quote}", slots: [quote]}
+  leaf_unsupported: {label: unsupported, template: "지원 종료·폐기: {quote}", slots: [quote]}
+  leaf_not_found: {label: not_found, template: "찾을 수 없음: {quote}", slots: [quote]}
+  leaf_compile: {label: compile_error, template: "컴파일·타입 검사 실패: {quote}", slots: [quote]}
+  leaf_test: {label: test_failure, template: "테스트 실패: {quote}", slots: [quote]}
+  leaf_build: {label: build_error, template: "빌드·패키징 실패: {quote}", slots: [quote]}

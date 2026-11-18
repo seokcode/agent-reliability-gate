@@ -98,6 +98,8 @@ def cmd_draft(a) -> int:
     from .. import common as ac
     from .. import labels as L
     labels = [x.strip() for x in a.labels.split(",") if x.strip()] if a.labels else list(L.ALL)
+    if a.review_model in ("none", ""):
+        a.review_model = None
     bounds = pathlib.Path(a.boundaries).read_text(encoding="utf-8") if a.boundaries else "\n".join(f"- {b}" for b in L.BOUNDARIES)
     defs = {k: v for k, v in L.DEFINITIONS.items() if k in labels}
     calls = 1 + (1 if a.review_model else 0)
@@ -131,6 +133,32 @@ def cmd_draft(a) -> int:
     return 0
 
 
+def cmd_review(a) -> int:
+    """이미 있는 트리 YAML 을 다른 모델이 검토한다(지적만, 고치지 않는다). 초안 모델과 검토 모델의 제공사(게이트웨이)가 다를 때 따로 실행하는 용도다."""
+    from .. import common as ac
+    tree = _load(a.tree)
+    if tree is None:
+        return 2
+    print(f"교차 검토: 모델 {a.model}, 호출 1회. " + ("" if a.yes else "계획만 출력했다. --yes 를 붙이면 호출한다."))
+    if not a.yes:
+        return 0
+    from .. import preflight
+    if preflight.enabled():
+        try:
+            preflight.ensure({"tree_review": a.model})
+        except preflight.PreflightError as e:
+            print(f"arg tree: {e}", file=sys.stderr)
+            return 2
+    text = pathlib.Path(a.tree).read_text(encoding="utf-8")
+    items = _draft.cross_review(lambda m, p: ac.call_llm(m, p, temperature=0.0, max_tokens=a.max_tokens)["text"], a.model, text, tree.labels)
+    if a.out:
+        pathlib.Path(a.out).write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"지적 {len(items)}건")
+    for r in items:
+        print(f"[{r['kind']}] {r['node'] or '-'}: {r['note']}")
+    return 0
+
+
 def add_parser(sub) -> None:
     t = sub.add_parser("tree", help="결정 트리: 구조 검증·시험 요약·승인·초안 생성")
     ts = t.add_subparsers(dest="tree_cmd", required=True)
@@ -148,3 +176,6 @@ def add_parser(sub) -> None:
     p.add_argument("--model", default="solar-pro4"); p.add_argument("--review-model", default="gpt-6-luna")
     p.add_argument("--max-tokens", type=int, default=3000); p.add_argument("--yes", action="store_true", help="호출 비용을 승인하고 실행")
     p.set_defaults(fn=cmd_draft)
+    p = ts.add_parser("review", help="트리 YAML 을 다른 모델이 검토(지적만). 기본은 계획만 출력, --yes 를 줘야 호출")
+    p.add_argument("tree"); p.add_argument("--model", default="gpt-6-luna"); p.add_argument("--max-tokens", type=int, default=2000)
+    p.add_argument("--out"); p.add_argument("--yes", action="store_true"); p.set_defaults(fn=cmd_review)

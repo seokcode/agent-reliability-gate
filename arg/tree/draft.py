@@ -41,6 +41,9 @@ RULES = """\
 - 모든 후보 이름은 어느 리프에든 닿아야 한다. 모든 노드는 시작 노드에서 도달할 수 있어야 한다. 순환은 없다.
 - 질문 노드마다 source_rule 을 적는다(경계 규칙 원문에 근거가 있는 것만). 근거를 모르면 비워 둔다. 지어내지 않는다.
 - 권장 조치가 타당한지는 묻지 않는다. 로그에서 확인되는 원인만 묻는다.
+- 깊이(시작 노드에서 리프까지 노드 수)는 6 이하로 한다. 한 질문 노드의 분기는 2~4개다.
+- 라벨을 하나씩 차례로 묻는 사슬("A 인가? 아니면 B 인가? 아니면 C 인가?") 구조를 만들지 않는다. 먼저 비슷한 라벨을 묶는 범주(예: 권한·인증, 네트워크, 빌드·코드, 환경·설정)를
+  묻고, 범주 안에서 세부로 갈라 마지막에 리프(라벨)에 닿게 한다.
 """
 
 
@@ -56,13 +59,19 @@ def extract_yaml(text: str) -> str:
 
 
 def generate(llm: LLM, model: str, labels: list[str], boundaries: str, definitions: dict[str, str] | None = None,
-             max_attempts: int = 2) -> dict:
+             max_attempts: int = 3) -> dict:
     """초안 YAML 을 만들고 `arg tree check` 를 통과할 때까지 최대 max_attempts 번 시도한다.
     반환: {tree, yaml, check, attempts, calls}. 끝내 실패하면 TreeError(마지막 검증 오류 포함)."""
     prompt = build_draft_prompt(labels, boundaries, definitions)
-    last_err = ""
+    last_err, last_yaml = "", ""
     for attempt in range(1, max_attempts + 1):
-        text = llm(model, prompt + (f"\n이전 시도의 검증 오류(고쳐서 다시 출력):\n{last_err}\n" if last_err else ""))
+        retry = ""
+        if last_err:
+            retry = f"\n이전 시도의 검증 오류:\n{last_err}\n"
+            if last_yaml:
+                retry = f"\n이전 시도의 YAML:\n{last_yaml}\n이 YAML 을 고친다. 아래 오류만 고친 YAML 전체를 다시 출력한다.{retry}"
+        text = llm(model, prompt + retry)
+        last_yaml = extract_yaml(text)
         y = extract_yaml(text)
         try:
             tree = loads(y)
