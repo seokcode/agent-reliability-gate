@@ -390,7 +390,7 @@
 
 | 영역 | 구현 | 시험 |
 |---|---|---|
-| 모델 사전 검증(P0-1) | `arg/preflight.py`: 키 -> 모델 목록 -> 시험 호출 1회, match/alias_only/mismatch/unavailable, 재사용 시간 제한, `arg run` 연결, 결과 `run.preflight` | `tests/test_preflight.py` |
+| 모델 사전 검증(P0-1) | `arg/preflight.py`: 키 -> 모델 목록 -> 시험 호출 1회, match/alias_only/mismatch/unavailable, 재사용 시간 제한, `arg run` 연결, 결과 옆 파일 `<out>.preflight.json`(결과 JSON 에 넣으면 배포 전 서버가 422 로 거부해 뺐다) | `tests/test_preflight.py` |
 | 결정 트리(P1) | `arg/tree/`(형식·check·walk·draft·extract·report·approve), `arg tree`, `trees/example-ci-failure.yaml` | `tests/test_tree.py` |
 | 단계 판정·기준 답·사람 질문(P2·P3) | `arg/tiers.py`, `arg/refanswer.py`, `arg/human_queue.py`, `arg/answer_type.py`, `arg/judges_jev.py`(공급자 미연결), `arg refs` | `tests/test_tiers_refanswer.py`, `tests/test_refs_jev.py` |
 | GitHub App(P5) | `arg/github_app/`, `POST /github/webhook`, 마이그레이션 0017(테이블 3개, id 는 BigInteger) | `tests/test_github_app.py`, `tests/api/test_github_webhook.py` |
@@ -401,4 +401,4 @@
 
 임시 기본값(테스트 때 사용자와 확정, 결정 대기): D-1 fork PR 코멘트 끔, D-2 질문 상한 20, D-7 표본 5, D-13a 사전 검증 재사용 3600초, D-23 SDK 사전 검증 `warn`.
 
-**하지 않은 것:** 대시보드 트리 보기·검토 화면(설계안 확인 필요), 결과 JSON 스키마의 기준 답·경로 필드, 사람 답의 DB 저장, 기록의 서버 업로드, jev 공급자 연결, P1-0·P7 측정(모델 호출 승인 필요), 실제 GitHub 설치·배포·M4 재실행(승인 필요), PyPI(라이선스 #6).
+**하지 않은 것:** 대시보드 트리 보기·검토 화면(설계안 확인 필요), 결과 JSON 스키마 변경(기준 답·경로·사전 검증 필드: 서버를 먼저 배포한 뒤에야 가능), 사람 답의 DB 저장, 기록의 서버 업로드, jev 공급자 연결, P1-0·P7 측정(모델 호출 승인 필요), 실제 GitHub 설치·배포·M4 재실행(승인 필요), PyPI(라이선스 #6).

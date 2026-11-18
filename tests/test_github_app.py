@@ -137,7 +137,7 @@ def test_upsert_comment_updates_marker_comment_else_creates():
 def test_mask_hides_tokens_keys_passwords_and_private_keys():
     raw = (f"2026-11-17T01:02:03.4567890Z git push https://x:{FAKE_TOKEN}@github.com\n"
            f"aws key {FAKE_AWS}\nAuthorization: Bearer abcdefghijklmnop1234\npassword=hunter2hunter2\n"
-           "-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----\n\x1b[31mred\x1b[0m\nnormal line\n")
+           "-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----\n\x1b[31mred\x1b[0m\nnormal line\n")  # arg: allow-secret
     out = logs.prepare(raw)
     for secret in (FAKE_TOKEN, FAKE_AWS, "abcdefghijklmnop1234", "hunter2hunter2", "MIIEabc"):
         assert secret not in out, secret

@@ -43,16 +43,6 @@
             "agent": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
           }
         },
-        "preflight": {
-          "type": "object",
-          "description": "모델 사전 검증 결과(선택, 계획서 8-1). 역할별 요청 이름·응답 식별자·판정. 키 값은 없다.",
-          "additionalProperties": true,
-          "properties": {
-            "ok": {"type": "boolean"},
-            "results": {"type": "array", "items": {"type": "object"}},
-            "warnings": {"type": "array", "items": {"type": "string"}}
-          }
-        },
         "created_at": {
           "type": "string",
           "format": "date-time"

@@ -188,10 +188,11 @@ def cmd_run(a):
                               lf.trace_url(names[c["gen_name"]]) if c["gen_name"] in names else None,
                               True) if c["gen_name"] in names else (None, None, None))
     doc = adapter.convert(raw, a.ref, run_id, trace_lookup=checker)
-    if _pre:
-        doc["run"]["preflight"] = {k: _pre[k] for k in ("ok", "results", "warnings")}
     adapter.validate(doc)
     _w(out, doc)
+    if _pre:
+        # 결과 JSON 에 넣으면 아직 배포되지 않은 서버의 스키마(additionalProperties false)가 업로드를 거부한다(CI 422 로 확인). 옆 파일로 남긴다
+        _w(out.with_suffix(".preflight.json"), {k: _pre[k] for k in ("ok", "results", "warnings")})
     obs = [c["trace_ref"]["observed"] for c in doc["cases"] if c.get("trace_ref")]
     pend = [c for c in doc["cases"] if (c.get("human_review") or {}).get("status") == "pending"]
     print(f"wrote {out} (schema valid) | cases={len(doc['cases'])} | " +
