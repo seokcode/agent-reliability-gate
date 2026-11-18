@@ -180,3 +180,5 @@ arg judge-agreement base.raw.json base.solar-mini4.json   # n, 일치율, kappa,
 - 제공사가 스냅샷 ID 를 주면(예: OpenAI `gpt-4o-2024-08-06`, Anthropic `claude-3-5-sonnet-20241022` 처럼 날짜가 붙은 ID) LiteLLM `model_list` 의 실제 `model` 로 그 ID 를 쓰고, ARG 에는 별칭(`model_name`)을 넘긴다.
 - 스냅샷 ID 를 주지 않는 제공사는 별칭 뒤 변경을 막을 수 없다. 이 경우 `judge_response_models` 와 판정 대조 세트(교차 판정, 사람 감사) 결과를 주기적으로 비교해 변화를 잡는다.
 - **[미확인]** LiteLLM 이 응답 `model` 에 별칭이 아니라 제공사가 돌려준 실제 ID 를 담는지는 제공사·LiteLLM 버전에 따라 다를 수 있다. 별칭이 그대로 오면 이 기록만으로는 스냅샷 변경을 알 수 없다 — 위처럼 게이트웨이 설정에서 스냅샷 ID 로 고정하는 것이 우선이다.
+
+**실제 로그에서의 재측정(2026-11-18):** 합성 24건 대신 실제 GitHub Actions 로그 94건으로 `gpt-6-luna` 와 `solar-pro4` 의 일치를 다시 쟀더니 **79.8%, kappa 0.44**(합성 95.8%, 0.78)로 #187 기준(0.6)에 못 미쳤다. 상세·한계: [measurements/2026-11-18-real-logs-aa-and-cross.md](measurements/2026-11-18-real-logs-aa-and-cross.md).

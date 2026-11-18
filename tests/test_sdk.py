@@ -218,7 +218,44 @@ def test_arg_server_dry_run_creates_sqlite_and_stamps_head(tmp_path, monkeypatch
     con = sqlite3.connect(db)
     tables = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
     assert {"projects", "github_failures", "alembic_version"} <= tables
-    assert con.execute("select version_num from alembic_version").fetchone()[0] == "0017"
+    assert con.execute("select version_num from alembic_version").fetchone()[0] == "0018"
     con.close()
     monkeypatch.delenv("ARG_DATABASE_URL", raising=False)
     assert cli.main(["server", "--dry-run", "--db", str(db)]) == 0                     # 다시 실행해도 안전
+
+
+# ---------------------------------------------------------------- 프레임워크 연결(arg/sdk/integrations.py)
+def test_record_call_is_framework_neutral_and_never_raises(tmp_path):
+    from arg.sdk import record_call
+    s = Sink(tmp_path / "rec")
+    record_call(model="m", input_text=f"token {SECRET}", output_text="답", prompt_name="p", latency_ms=5.0, source="langchain", sink=s)
+    r = s.read()[0]
+    assert r["kind"] == "integration" and r["source"] == "langchain" and r["prompt"]["name"] == "p" and r["prompt_tokens"] is None
+    assert SECRET not in s.path.read_text(encoding="utf-8")
+    bad = Sink(tmp_path / "file" / "x")
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+    record_call(model="m", input_text="a", sink=bad)         # 예외 없음
+    assert bad.dropped == 1
+
+
+def test_litellm_callback_reads_documented_fields_and_best_effort_response(tmp_path):
+    import datetime as dt
+    from arg.sdk import litellm_success_callback
+    s = Sink(tmp_path / "rec")
+    t0 = dt.datetime(2026, 11, 18, 0, 0, 0)
+    resp = {"model": "solar-pro4-260806", "choices": [{"message": {"content": "other"}}], "usage": {"prompt_tokens": 7, "completion_tokens": 2}}
+    litellm_success_callback({"model": "solar-pro4", "messages": [{"role": "user", "content": "q"}], "response_cost": 0.002,
+                              "litellm_params": {"metadata": {"arg_prompt": "ci_classify"}}}, resp, t0, t0 + dt.timedelta(milliseconds=250), sink=s)
+    r = s.read()[0]
+    assert r["source"] == "litellm" and r["model_requested"] == "solar-pro4" and r["model_response"] == "solar-pro4-260806"
+    assert r["prompt"]["name"] == "ci_classify" and r["cost"] == 0.002 and r["prompt_tokens"] == 7 and r["completion_tokens"] == 2
+    assert r["latency_ms"] == 250.0 and r["output"] == "other" and "q" in r["input"]
+
+
+def test_litellm_callback_leaves_unreadable_fields_empty_instead_of_zero(tmp_path):
+    from arg.sdk import litellm_success_callback
+    s = Sink(tmp_path / "rec")
+    litellm_success_callback({"model": "m", "messages": "hi"}, object(), "not-a-datetime", None, sink=s)     # 문서에 없는 형태
+    r = s.read()[0]
+    assert r["latency_ms"] is None and r["prompt_tokens"] is None and r["cost"] is None and "output" not in r
+    litellm_success_callback(None, None, None, None, sink=s)                                                 # 콜백은 절대 던지지 않는다

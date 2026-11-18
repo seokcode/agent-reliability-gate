@@ -402,3 +402,12 @@
 임시 기본값(테스트 때 사용자와 확정, 결정 대기): D-1 fork PR 코멘트 끔, D-2 질문 상한 20, D-7 표본 5, D-13a 사전 검증 재사용 3600초, D-23 SDK 사전 검증 `warn`.
 
 **하지 않은 것:** 대시보드 트리 보기·검토 화면(설계안 확인 필요), 결과 JSON 스키마 변경(기준 답·경로·사전 검증 필드: 서버를 먼저 배포한 뒤에야 가능), 사람 답의 DB 저장, 기록의 서버 업로드, jev 공급자 연결, P1-0·P7 측정(모델 호출 승인 필요), 실제 GitHub 설치·배포·M4 재실행(승인 필요), PyPI(라이선스 #6).
+
+## 2026-11-18 남은 작업 (브랜치 `feat/real-gate-dataset`)
+
+- **실데이터 게이트 데이터셋 후보:** `data/ci/real/`(LogChunks CC BY 4.0 실제 로그 83건, 신뢰도 high 만, **잠정 라벨**, 라벨 5종, `SOURCES.md` 에 출처 표기), 재현 `scripts/build_pr_gate_real_cases.py`, 시험 `tests/test_pr_gate_real_cases.py`, 전환 절차 `docs/operations.md`. 워크플로·서버에는 연결하지 않았다(라벨 사람 확정과 서버 승인이 먼저).
+- **차단 -> 수정 -> 재평가:** `tests/test_block_fix_reeval.py`, `docs/demo-regression-prs.md`.
+- **프레임워크 연결:** `arg/sdk/integrations.py`(`record_call`, LiteLLM 성공 콜백). LiteLLM 공식 문서로 시그니처·등록 방식·`kwargs` 키를 확인했고, 응답 본문·토큰 읽기와 `start_time` 타입은 문서에 없어 최선 노력. LangChain 등은 인터페이스 미확인이라 전용 코드 없음.
+- **사람 답 DB 저장:** `human_answers` 테이블, 마이그레이션 0018(되돌리기 가능, 로그 원문 저장 안 함), `arg/db/human_store.py`, `tests/db/test_human_store.py`. API 는 없음.
+- **화면 설계안(구현 전 확인용):** `cloud_bro_4/reports/28_서술형경로_화면_설계안_1118.md`.
+- **실제 로그 측정(합의 구성):** A/A 80.9/83.0/83.3%(반복 3 은 22건 미채점), 라벨 변동 6/94, luna-vs-pro4 판정 일치 79.8%·kappa 0.44(합성 95.8%·0.78). `docs/measurements/2026-11-18-real-logs-aa-and-cross.md`.

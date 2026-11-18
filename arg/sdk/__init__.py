@@ -19,6 +19,7 @@ def classify_with_my_stack(log): ...
 from .client import Completion, complete, configure
 from .prompts import Prompt, prompt
 from .sink import Sink, get_sink
+from .integrations import litellm_success_callback, record_call
 from .track import track
 
-__all__ = ["Completion", "Prompt", "Sink", "complete", "configure", "get_sink", "prompt", "track"]
+__all__ = ["Completion", "Prompt", "Sink", "complete", "configure", "get_sink", "litellm_success_callback", "prompt", "record_call", "track"]

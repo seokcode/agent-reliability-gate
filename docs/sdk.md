@@ -23,6 +23,14 @@ def classify_with_my_stack(log): ...
 
 환경 변수: `ARG_SDK_MODEL`(기본 모델), `ARG_SDK_PREFLIGHT`(`warn|stop|off`), `ARG_SDK_RECORD_DIR`, `ARG_SDK_STORE_IO`.
 
+## 프레임워크·라이브러리 연결
+
+| 대상 | 방법 | 확인 상태 |
+|---|---|---|
+| LiteLLM | `litellm.success_callback = [arg.sdk.litellm_success_callback]`, 호출에 `metadata={"arg_prompt": "ci_classify"}` | 시그니처·등록 방식·`kwargs` 의 `model`·`messages`·`response_cost`·`litellm_params.metadata` 는 LiteLLM 공식 문서에서 확인. **응답 본문·토큰을 `completion_response` 에서 읽는 방법과 `start_time` 타입은 문서에 없어** 값이 있을 때만 읽는 최선 노력이다(못 읽으면 필드를 비움). 실제 LiteLLM 으로 돌려 보지 않았다(시험은 가짜 객체) |
+| 그 밖의 프레임워크(LangChain, LangGraph, Strands, AgentCore 등) | 각자의 콜백 안에서 `arg.sdk.record_call(model=..., input_text=..., output_text=..., ...)` 를 부른다 | 이 프레임워크들의 콜백 인터페이스는 **확인하지 않아** 전용 코드가 없다 |
+| 직접 호출·임의 함수 | `@arg.track` 또는 `arg run --entry` | 구현·시험 완료 |
+
 ## PR 평가 진입점
 
 ```bash
@@ -42,7 +50,7 @@ arg run --ref head --entry myapp.classify:run --cases cases.jsonl --judge none -
 ## 한계 (구현하지 않은 것)
 
 - 기록의 **서버 업로드**와 대시보드 표시(O-2~O-5), **기간 비교 품질 평가**, 알림(D-30으로 제외)은 없다.
-- 프레임워크(LangChain·LangGraph 등) 전용 연결부는 없다. `@arg.track` 이나 `--entry` 로 감싸서 쓴다.
+- LangChain·LangGraph·Strands·AgentCore 전용 연결부는 없다(콜백 인터페이스 미확인). `record_call`, `@arg.track`, `--entry` 로 감싸서 쓴다.
 - HTTP·실행 명령 방식 연결부(6.1, D-3)는 없다(Python 진입점만).
 - 사용자 저장소용 워크플로 템플릿(`templates/workflows/arg-pr-eval-entry.yml`)은 예시이고 실제 저장소에서 돌려 보지 않았다.
 - 패키지 이름(D-16a)·PyPI 게시는 라이선스(#6) 확정 후라서 하지 않았다. 설치는 `pip install git+…`.
