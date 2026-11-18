@@ -12,7 +12,7 @@ import datetime as dt
 import enum
 import uuid
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
+from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy import false as sa_false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -495,6 +495,44 @@ class AuditLog(Stamped, Base):
     detail: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
 
 
+class GithubInstallation(Stamped, Base):
+    """ARG GitHub App 설치(계획서 4절). 설치 저장소의 데이터를 프로젝트로 나누기 위한 연결이다. 토큰·비공개 키는 저장하지 않는다."""
+    __tablename__ = "github_installations"
+    installation_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
+    account_login: Mapped[str] = mapped_column(String(200))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+
+
+class GithubDelivery(Stamped, Base):
+    """처리한 웹훅 전달(X-GitHub-Delivery). 같은 값은 한 번만 처리한다."""
+    __tablename__ = "github_deliveries"
+    delivery_id: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    event: Mapped[str] = mapped_column(String(60))
+    outcome: Mapped[str] = mapped_column(String(60))
+
+
+class GithubFailure(Stamped, Base):
+    """워크플로 실패 job 한 건의 수집·분류 결과. log_masked 는 비밀값을 가린 뒤 잘라 둔 실패 구간이다(GitHub 보관 기간이 미확인이라 복사)."""
+    __tablename__ = "github_failures"
+    __table_args__ = (UniqueConstraint("run_id", "job_id", name="uq_github_failure_run_job"),)
+    installation_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    repo_full_name: Mapped[str] = mapped_column(String(300), index=True)
+    pr_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    run_id: Mapped[int] = mapped_column(BigInteger)
+    job_id: Mapped[int] = mapped_column(BigInteger)
+    job_name: Mapped[str] = mapped_column(String(300))
+    head_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    status: Mapped[str] = mapped_column(String(20))              # ok | not_classified | model_check_failed
+    classification: Mapped[dict | None] = mapped_column(JsonType, nullable=True)   # 근거 줄, 경로, 사유, 판정 단계(비밀값 없음)
+    human_review_needed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    log_masked: Mapped[str | None] = mapped_column(Text, nullable=True)
+    comment_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
 EXPECTED_TABLES = {"organizations", "org_members", "teams", "team_members", "projects", "workspaces", "members", "membership_invitations", "users", "sessions", "accounts", "api_keys",
                    "score_configs", "annotation_queues", "annotation_queue_items", "prompts", "prompt_labels",
-                   "datasets", "dataset_items", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log"}
+                   "datasets", "dataset_items", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log",
+                   "github_installations", "github_deliveries", "github_failures"}
