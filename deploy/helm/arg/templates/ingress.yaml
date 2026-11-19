@@ -29,6 +29,11 @@ spec:
           - path: /auth
             pathType: Prefix
             backend: { service: { name: arg-api, port: { number: 8000 } } }
+          {{- if .Values.api.githubApp.enabled }}
+          - path: /github
+            pathType: Prefix
+            backend: { service: { name: arg-api, port: { number: 8000 } } }
+          {{- end }}
           - path: /docs
             pathType: Prefix
             backend: { service: { name: arg-api, port: { number: 8000 } } }

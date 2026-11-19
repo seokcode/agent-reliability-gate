@@ -54,6 +54,33 @@ GitHub App 만들기는 GitHub 웹에서 로그인한 사용자의 확인(저장
 
 매니페스트의 권한은 `pull_requests: write` 와 `issues: write` 를 **둘 다** 넣었다. PR 코멘트에 어느 쪽이 필요한지 문서에 적혀 있지 않아서(위 '미확인')이며, 설치 후 확인되면 불필요한 쪽을 뺀다(최소 권한 원칙).
 
+## Kubernetes(Helm) 배포
+
+차트(`deploy/helm/arg`)가 GitHub App 을 지원한다(기본 꺼짐). 켜면 API 파드에 환경 변수·비밀 마운트가 생기고 Ingress 에 `/github` 경로(API 로)가 추가된다. 웹훅 주소가 웹 앱이 아니라 API 로 가야 하기 때문이다.
+
+1. Secret 을 릴리스 네임스페이스에 만든다. 값은 셸 기록·채팅에 남기지 않는다(파일에서 읽는다):
+
+```bash
+kubectl -n <릴리스 네임스페이스> create secret generic arg-github-app   --from-file=private-key.pem=<App 비공개 키 파일>   --from-file=webhook-secret=<웹훅 비밀값을 담은 파일>   --from-file=gateway-key=<모델 게이트웨이 키를 담은 파일>
+```
+
+2. values 로 켠다:
+
+```yaml
+api:
+  githubApp:
+    enabled: true
+    appId: "<App id>"
+    gatewayUrl: "https://api.upstage.ai"   # 또는 api.upstage.ai 와 다른 분류용 게이트웨이. api.upstream.litellmBaseUrl 이 있으면 그 값을 쓴다
+    model: solar-pro4
+    crossModel: ""        # 같은 게이트웨이에서 쓸 수 있는 교차 모델. luna 는 OpenAI 라 Upstage 게이트웨이에서는 못 쓴다 -> 비우면 교차 없이 분류한다
+```
+
+3. 외부 HTTPS(GitHub API, 모델 게이트웨이) egress 는 기존 `networkPolicy.externalEgressPorts`(기본 443, 사설 대역 제외) 규칙이 이미 연다. 이 값을 비우거나 좁혔다면 GitHub API 와 게이트웨이 주소가 허용되는지 확인한다.
+4. 웹훅 주소는 `https://<ingress.host>/github/webhook` 이고, `api.publicOrigin`·TLS 가 설정돼 있어야 GitHub 가 호출할 수 있다.
+
+시험: `tests/test_helm_chart.py`(환경 변수·비밀 마운트·`/github` 경로·기본 꺼짐·필수 값). **실제 클러스터에는 설치해 보지 않았다.**
+
 ## 보안
 
 - 서명이 틀린 요청은 거부한다. 비밀값이 설정되지 않았으면 503 이다(서명 없이 받지 않는다).

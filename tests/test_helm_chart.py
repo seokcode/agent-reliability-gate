@@ -577,3 +577,52 @@ def test_bootstrap_admin_only_if_no_admin_flag_follows_value(extra, expected):
     cmd = _bootstrap_command(*extra)
     assert ("--only-if-no-admin" in cmd) is expected
     assert "--if-not-exists" in cmd
+
+
+# ---------------------------------------------------------------- GitHub App(웹훅 경로·환경 변수·비밀 마운트). 외부 443 egress 는 기존 externalEgressPorts 규칙을 쓴다
+GH = ["--set", "api.githubApp.enabled=true", "--set", "api.githubApp.appId=12345", "--set", "api.githubApp.gatewayUrl=https://api.upstage.ai"]
+
+
+def _api(ds):
+    return next(d for d in ds if d["kind"] == "Deployment" and d["metadata"]["name"] == "arg-api")["spec"]["template"]["spec"]
+
+
+def test_github_app_is_off_by_default_and_adds_nothing():
+    ds = docs("--set", "ingress.enabled=true", "--set", "ingress.host=arg.example.test")
+    c = _api(ds)["containers"][0]
+    names = {e["name"] for e in c["env"]}
+    assert not any(n.startswith("ARG_GITHUB") for n in names) and "ARG_GATEWAY_KEY" not in names
+    assert all(v["name"] != "github-app" for v in _api(ds)["volumes"])
+    ing = next(d for d in ds if d["kind"] == "Ingress")
+    assert all(p["path"] != "/github" for p in ing["spec"]["rules"][0]["http"]["paths"])
+
+
+def test_github_app_wires_env_secret_mount_and_ingress():
+    ds = docs(*GH, "--set", "ingress.enabled=true", "--set", "ingress.host=arg.example.test")
+    spec = _api(ds)
+    c = spec["containers"][0]
+    env = {e["name"]: e for e in c["env"]}
+    assert env["ARG_GITHUB_APP_ID"]["value"] == "12345" and env["ARG_GATEWAY_URL"]["value"] == "https://api.upstage.ai"
+    assert env["ARG_GITHUB_WEBHOOK_SECRET"]["valueFrom"]["secretKeyRef"] == {"name": "arg-github-app", "key": "webhook-secret"}
+    assert env["ARG_GATEWAY_KEY"]["valueFrom"]["secretKeyRef"]["key"] == "gateway-key"
+    assert env["ARG_GITHUB_APP_PRIVATE_KEY_FILE"]["value"] == "/run/secrets/github-app/private-key.pem"
+    assert "value" not in env["ARG_GITHUB_WEBHOOK_SECRET"] and "value" not in env["ARG_GATEWAY_KEY"]         # 비밀값이 차트에 없다
+    assert any(m["name"] == "github-app" and m["readOnly"] for m in c["volumeMounts"])
+    vol = next(v for v in spec["volumes"] if v["name"] == "github-app")
+    assert vol["secret"]["secretName"] == "arg-github-app" and vol["secret"]["defaultMode"] == 0o400
+    ing = next(d for d in ds if d["kind"] == "Ingress")
+    assert any(p["path"] == "/github" and p["backend"]["service"]["name"] == "arg-api" for p in ing["spec"]["rules"][0]["http"]["paths"])
+
+
+
+def test_github_app_requires_app_id_and_gateway_url():
+    out = render(*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "api.githubApp.enabled=true", values=PROD)
+    assert out.returncode != 0 and "appId" in out.stderr
+    out = render(*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "api.githubApp.enabled=true", "--set", "api.githubApp.appId=1", values=PROD)
+    assert out.returncode != 0 and "gatewayUrl" in out.stderr
+
+
+def test_github_app_does_not_duplicate_gateway_url_when_litellm_base_url_is_set():
+    ds = docs("--set", "api.githubApp.enabled=true", "--set", "api.githubApp.appId=1", "--set", "api.upstream.litellmBaseUrl=http://gw.test:4000")
+    names = [e["name"] for e in _api(ds)["containers"][0]["env"]]
+    assert names.count("ARG_GATEWAY_URL") == 1
