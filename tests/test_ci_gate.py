@@ -76,3 +76,14 @@ def test_cli_exit_code_follows_server_decision(tmp_path, monkeypatch):
     rc = cli.main(["ci-gate", "--api", "https://arg.example", "--project", "p", "--dataset-id", "d", "--policy-id", "pol",
                    "--base", str(FX / "base.json"), "--head", str(FX / "head.json"), "--out", str(out), "--md", str(md)])
     assert rc == 0 and json.loads(out.read_text())["decision"] == "warn" and md.read_text().startswith("**ARG PR 평가: WARN**")
+
+
+@pytest.mark.parametrize("decision,flag,expected", [("not_ready", False, 1), ("not_ready", True, 0), ("fail", True, 1), ("fail", False, 1),
+                                                      ("pass", True, 0), ("warn", True, 0)])
+def test_allow_not_ready_only_releases_not_ready_and_is_off_by_default(tmp_path, monkeypatch, decision, flag, expected):
+    """0단계(보고만) 옵션: 승인 전이라 not_ready 인 결정만 종료 코드 0 으로 둔다. fail(하락 규칙 위반)은 풀리지 않고, 옵션을 안 주면 그대로 막는다."""
+    monkeypatch.setenv("ARG_API_TOKEN", "t" * 20)
+    monkeypatch.setattr(cg, "http_client", lambda api, token: FakeServer(decision))
+    args = ["ci-gate", "--api", "https://arg.example", "--project", "p", "--dataset-id", "d", "--policy-id", "pol",
+            "--base", str(FX / "base.json"), "--head", str(FX / "head.json")]
+    assert cli.main(args + (["--allow-not-ready"] if flag else [])) == expected

@@ -99,7 +99,8 @@ def run(argv: list[str], api: Callable = gh_api) -> int:
     ap.add_argument("--comment-file", type=pathlib.Path)
     ap.add_argument("--context", default="arg/gate")
     ap.add_argument("--target-url")
-    ap.add_argument("--not-ready-state", choices=["failure", "pending", "error"], default="failure")
+    ap.add_argument("--not-ready-state", choices=["failure", "pending", "error", "success"], default="failure",
+                    help="success 는 0단계(보고만): not_ready 를 성공 상태로 게시하고 설명에 판정 불가를 남긴다")
     ap.add_argument("--fork", action="store_true", help="fork PR: 토큰이 읽기 전용이라 게시를 건너뛴다")
     ap.add_argument("--strict", action="store_true", help="권한 오류도 실패로 처리한다(기본은 경고만)")
     ap.add_argument("--marker", default=MARKER, help="upsert 코멘트를 찾는 마커(HTML 주석). 워크플로마다 다르게")
