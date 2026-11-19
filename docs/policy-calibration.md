@@ -168,3 +168,5 @@ arg policy approve policies/proposal.yaml --by "홍길동" --evidence "..." --th
 - **연결:** #167 의 반복 실행 결과(모델별 반복 사이 sd)는 7절 표에 연결했습니다(2026-11-17). 흔들림 판정 방식을 바꾸는 것은 #189 의 별도 결정입니다.
 
 **실제 로그 A/A(2026-11-18):** 실제 로그 94건, `solar-pro4`, 반복 3회에서 정답률이 80.9%·83.0%·83.3%(반복 3 은 22건 미채점)였고 같은 케이스의 라벨이 바뀐 건이 6/94 였다. 반복 사이 범위가 약 2~2.5%p 라 허용 하락 3%p 와 같은 크기다. 상세: [measurements/2026-11-18-real-logs-aa-and-cross.md](measurements/2026-11-18-real-logs-aa-and-cross.md).
+
+**실데이터 게이트 세트 A/A(2026-11-19):** LogChunks 실제 로그 50건, CI 와 같은 설정으로 3번: correctness 80.7%·79.3%·81.3%(범위 2.0%p), macro 는 라벨 4종 중 두 라벨이 1~3건이라 범위 2.8%p. 표본이 3개라 임계값을 바꾸는 근거로는 약하다. 상세·한계: [measurements/2026-11-19-real-gate-set-aa.md](measurements/2026-11-19-real-gate-set-aa.md).
