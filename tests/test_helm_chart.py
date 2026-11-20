@@ -705,3 +705,14 @@ def test_explicit_gateway_settings_win_over_the_in_cluster_default():
 def test_litellm_requires_a_pinned_image():
     out = render(*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "gateway.litellm.enabled=true", values=PROD)
     assert out.returncode != 0 and "digest" in out.stderr
+
+
+# ---------------------------------------------------------------- 모델·제공사 설정(/v1/llm)의 키 암호화 마스터 키
+def test_secret_keys_env_is_absent_by_default_and_wired_from_a_secret_when_named():
+    base = {e["name"] for e in _api(docs())["containers"][0]["env"]}
+    assert "ARG_SECRET_KEYS" not in base and "ARG_LLM_ALLOW_PRIVATE_HOSTS" not in base
+    ds = docs("--set", "api.secrets.secretKeys.name=arg-secret-keys", "--set", "api.llmAllowPrivateHosts=arg-litellm.arg-data.svc")
+    env = {e["name"]: e for e in _api(ds)["containers"][0]["env"]}
+    ref = env["ARG_SECRET_KEYS"]["valueFrom"]["secretKeyRef"]
+    assert ref == {"name": "arg-secret-keys", "key": "keys"} and "value" not in env["ARG_SECRET_KEYS"]    # 값은 차트에 없다
+    assert env["ARG_LLM_ALLOW_PRIVATE_HOSTS"]["value"] == "arg-litellm.arg-data.svc"
