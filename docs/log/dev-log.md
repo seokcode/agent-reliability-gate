@@ -412,3 +412,10 @@
 - **화면 설계안(구현 전 확인용):** `cloud_bro_4/reports/28_서술형경로_화면_설계안_1118.md`.
 - **실제 로그 측정(합의 구성):** A/A 80.9/83.0/83.3%(반복 3 은 22건 미채점), 라벨 변동 6/94, luna-vs-pro4 판정 일치 79.8%·kappa 0.44(합성 95.8%·0.78). `docs/measurements/2026-11-18-real-logs-aa-and-cross.md`.
 - **차트 GitHub App 지원:** `api.githubApp`(기본 꺼짐) -> 환경 변수·비밀 마운트·Ingress `/github`. 코드는 이 값을 읽는데 차트에 주입 경로가 없었다(배포 문서 점검 중 발견). 외부 443 egress 는 기존 규칙으로 충분해 추가하지 않았다. `tests/test_helm_chart.py` 4개 추가.
+- **실데이터 게이트 세트(50건) A/A:** correctness 80.7/79.3/81.3%(범위 2.0%p), 라벨 변동 14/150, macro 범위 2.8%p. `docs/measurements/2026-11-19-real-gate-set-aa.md`. 워크플로 연결은 하지 않음(서버 승인 전 `not_ready` 처리 방침 결정 대기).
+
+## 2026-11-20 클러스터 안 LiteLLM 게이트웨이 (이슈 #324 의 인프라 부분)
+- 차트 `gateway.litellm`(기본 꺼짐): Deployment·Service·ConfigMap·NetworkPolicy, 게이트웨이 주소와 API·Job 네트워크 정책 자동 연결(직접 지정한 값이 우선). 시험 `tests/test_helm_chart.py` 6개 추가(63개 통과).
+- 로컬 도커로 확인: 차트의 보안 제약 아래 기동, 한 게이트웨이에 Upstage+OpenAI 를 등록해 사전 검증 3/3 통과, `arg run --cross-judge gpt-6-luna` 에서 `cross_status=ok`·`same_provider=False`. 운영 적용은 하지 않음. 상세 `docs/model-gateway.md` 8절.
+- Zadara 값에서 GitHub App 교차 모델을 `solar-mini4` 로 명시(기본 luna 는 현재 운영 게이트웨이에서 사전 검증이 멈춘다).
+

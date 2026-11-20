@@ -58,13 +58,13 @@ spec:
         - { port: 53, protocol: TCP }
     # ARG PostgreSQL (5432 만): 외부 DB CIDR 또는 클러스터 안 DB 파드
     {{- include "arg.dbEgress" . | nindent 4 }}
-    {{- with .Values.networkPolicy.gateway.namespace }}
+    {{- with (include "arg.gatewayNamespace" .) }}
     # 클러스터 안 모델 게이트웨이(networkPolicy.gateway). 지정한 네임스페이스(+파드 라벨)의 지정 포트만 연다.
     - to:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ . }}
-          {{- with $.Values.networkPolicy.gateway.podLabels }}
+          {{- with (include "arg.gatewayPodLabels" $ | fromYaml) }}
           podSelector:
             matchLabels:
               {{- toYaml . | nindent 14 }}
@@ -329,13 +329,13 @@ spec:
       ports:
         - port: 8000
           protocol: TCP
-    {{- with .Values.networkPolicy.gateway.namespace }}
+    {{- with (include "arg.gatewayNamespace" .) }}
     # 클러스터 안 모델 게이트웨이(networkPolicy.gateway). 지정한 네임스페이스(+파드 라벨)의 지정 포트만 연다.
     - to:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ . }}
-          {{- with $.Values.networkPolicy.gateway.podLabels }}
+          {{- with (include "arg.gatewayPodLabels" $ | fromYaml) }}
           podSelector:
             matchLabels:
               {{- toYaml . | nindent 14 }}

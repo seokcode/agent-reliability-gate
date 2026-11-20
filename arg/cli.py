@@ -1018,6 +1018,9 @@ def cmd_ci_gate(a):
         pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
         pathlib.Path(a.md).write_text(md, encoding="utf-8")
     print(md)
+    if getattr(a, "allow_not_ready", False) and res["decision"] == "not_ready":
+        print("\n(--allow-not-ready: 승인 전이라 not_ready 를 통과로 둔다. 하락 규칙 위반이면 fail 이라 이 옵션으로 풀리지 않는다)")
+        return 0
     return res["exit_code"]
 
 
@@ -1262,6 +1265,7 @@ def main(argv=None):
     cig.add_argument("--dataset-id", required=True); cig.add_argument("--policy-id", required=True)
     cig.add_argument("--base", required=True); cig.add_argument("--head", required=True)
     cig.add_argument("--base-sha"); cig.add_argument("--head-sha"); cig.add_argument("--out"); cig.add_argument("--md")
+    cig.add_argument("--allow-not-ready", action="store_true", help="0단계(보고만): 승인 전이라 not_ready 인 결정을 종료 코드 0 으로 둔다. fail(하락·상한 위반)은 풀리지 않는다")
     cig.set_defaults(fn=cmd_ci_gate)
     rjd = sub.add_parser("rejudge", help="저장된 출력(raw)을 다른 판정 모델로 다시 채점(#187, 판정 호출 비용 발생)")
     rjd.add_argument("--raw", required=True); rjd.add_argument("--cases", required=True); rjd.add_argument("--judge", required=True)

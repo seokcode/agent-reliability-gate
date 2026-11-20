@@ -105,3 +105,9 @@ def test_script_never_prints_token_values(tmp_path, monkeypatch, capsys):
     gs.run(["--gate", str(gate(tmp_path, "pass")), "--repo", "o/r", "--sha", "s"], api=FakeGh())
     out = capsys.readouterr()
     assert "SECRETTOKEN" not in out.out + out.err
+
+
+def test_not_ready_state_success_is_available_for_report_only_stage_but_never_changes_fail():
+    assert gs.status_payload("not_ready", "x", "arg/gate", None, "success")["state"] == "success"
+    assert gs.status_payload("fail", "x", "arg/gate", None, "success")["state"] == "failure"      # 하락 위반은 이 옵션과 무관하게 failure
+    assert gs.status_payload("not_ready", "x", "arg/gate", None)["state"] == "failure"            # 기본은 그대로 failure

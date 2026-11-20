@@ -27,6 +27,8 @@ api:
   insecureCookies: false  # HTTPS(Let's Encrypt, 2026-11-12)라 세션 쿠키에 Secure/__Host- 를 쓴다
   # Traefik(K3s 파드 CIDR 10.42.0.0/16)에서 온 X-Forwarded-For 만 믿는다. traefik-client-ip.yaml 과 함께 써야 실제 IP 가 들어온다.
   trustedProxies: "10.42.0.0/16"
+  githubApp:              # 기본 꺼짐. 켤 때(docs/github-app.md)는 enabled/appId/gatewayUrl 을 --set 으로 준다
+    crossModel: solar-mini4  # 이 게이트웨이는 Upstage 뿐이라 기본 교차 gpt-6-luna 를 못 쓴다(#257 실측, evalJob.crossJudge 와 같은 이유). 같은 제공사라 독립성이 약하다
   # publicOrigin 은 설치 시 --set api.publicOrigin=https://<host> 로 주입(접속 host 와 같아야 쿠키 CSRF 통과).
   secrets:
     databaseUrl: { name: arg-db-external, key: url }   # postgresql+psycopg://arg_app:<pw>@<DB VM 사설 IP>:5432/arg?sslmode=require
@@ -67,7 +69,16 @@ ingress:
 # 교차 판정(#262): 이 배포의 게이트웨이는 Upstage 직접 주소라 기본값 gpt-6-luna(OpenAI)를 부를 수 없다(#257 실측: 항상 unavailable).
 # 같은 제공사 solar-mini4 로 둔다. 독립성이 약하다(docs/judges.md: 메인과 함께 틀림 69.4%) — 결과·웹에 '같은 제공사'로 표시된다.
 evalJob:
-  crossJudge: solar-mini4
+  crossJudge: solar-mini4   # 게이트웨이가 Upstage 뿐이라 luna 불가(#257). luna 를 쓰려면 아래 gateway.litellm 을 켜고(docs/model-gateway.md 8절) 이 값을 gpt-6-luna 로 바꾼다
   # 추론 모델은 답 전에 추론 토큰을 써서 기본 상한 120 에서 빈 응답이 된다(#167 실측: syn-pro 판정 120건 모두 실패)
   maxTokens:
     syn-pro: 1024
+
+# 클러스터 안 LiteLLM 게이트웨이(기본 꺼짐). 켜기 전에 docs/model-gateway.md 8절의 절차(Secret, 마스터 키, 데이터 반출 확인)를 따른다.
+# gateway:
+#   litellm:
+#     enabled: true
+#     image: { digest: "sha256:<확인한 digest>" }
+#     providers:
+#       openai: { enabled: true }
+
