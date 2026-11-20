@@ -485,9 +485,19 @@ def _resolve_prompt(ctx: Ctx, raw: str) -> tuple[Prompt | None, str, list[str]]:
     return None, raw, [f"프롬프트 {raw} 가 프롬프트 저장소에 없어 파일 이름으로 실행된다(버전 정보 없음). 저장소에 올리면 버전이 붙는다"]
 
 
-def _cluster_cross_judge() -> str:
+def _llm_role_set(db) -> bool:
+    from ..llm import service as _llm
+    return _llm.effective_role(db, "cross_judge") is not None
+
+
+def _cluster_cross_judge(db=None) -> str:
     """클러스터 Job 이 실제로 쓸 교차 판정 모델(#262): 차트 값이 없으면 arg run 기본값. 예산 추정이 Job 과 같은 값을 써야 한다."""
     from .. import judges
+    if db is not None:      # 웹에서 지정한 교차 판정 모델이 있으면 그것(다음 실행부터 적용, 재배포 없음). 없거나 제공사가 꺼져 있으면 아래 Helm 값
+        from ..llm import service as _llm
+        role = _llm.effective_role(db, "cross_judge")
+        if role:
+            return role
     return os.environ.get("ARG_EVAL_CROSS_JUDGE") or judges.DEFAULT_CROSS
 
 
@@ -501,7 +511,7 @@ def _month_spend(ctx: Ctx) -> tuple[float, int]:
     for r in ctx.db.scalars(q):
         if r.status in (RunStatus.queued, RunStatus.running):
             d = ctx.db.get(Dataset, r.dataset_id) if r.dataset_id else None
-            est = pb.estimate_run(d.n_cases, r.repeats, r.model, r.judge, _cluster_cross_judge()) if d else None
+            est = pb.estimate_run(d.n_cases, r.repeats, r.model, r.judge, _cluster_cross_judge(ctx.db)) if d else None
             if est is None:
                 unknown += 1
             else:
@@ -530,7 +540,7 @@ def _budget_gate(ctx: Ctx, ds: Dataset, model: str, repeats: int, judge: str | N
         return []
     from .. import project_budget as pb
     spent, unknown = _month_spend(ctx)
-    est = pb.estimate_run(ds.n_cases, repeats, model, judge, _cluster_cross_judge())
+    est = pb.estimate_run(ds.n_cases, repeats, model, judge, _cluster_cross_judge(ctx.db))
     res = pb.check(ctx.project.monthly_budget_usd, spent, unknown, est)
     if not res.allowed:
         audit.record(ctx.db, ctx.principal.subject, "run.budget_refused", "project", ctx.project.id, ctx.project.id,
@@ -572,7 +582,8 @@ def _start_run(ctx: Ctx, request: Request, ds: Dataset, policy_id, ref: str, mod
         run.job_name = ex.submit(RunRequest(run_id=str(run.id), project_slug=ctx.project.slug, ref=ref, model=model, prompt_id=prompt_id,
                                             repeats=repeats, judge=judge, dataset_name=ds.name, dataset_version=ds.version,
                                             dataset_digest=ds.digest, dataset_source_uri=ds.source_uri, dataset_id=str(ds.id),
-                                            prompt_source="registry" if prompt_row else None))
+                                            prompt_source="registry" if prompt_row else None,
+                                            cross_judge=_cluster_cross_judge(ctx.db) if _llm_role_set(ctx.db) else None))
         if ex.name != "noop":
             run.status, run.started_at = RunStatus.running, _now()
     except Exception as e:   # 내부 오류 문자열은 길이만 제한한다
