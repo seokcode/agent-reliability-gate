@@ -109,7 +109,7 @@ gateway:
     enabled: false
     image: { repository: ghcr.io/berriai/litellm, digest: "", tag: "" }   # 운영은 digest 고정(image.allowTag=true 일 때만 tag)
     masterKeySecret: { name: arg-litellm, key: master-key }                # 필수. ARG 가 쓰는 게이트웨이 접근 키. 평가 Job 의 arg-eval-model-key 와 같은 값
-    providerKeysSecret: arg-litellm-provider-keys                          # 선택. 키 이름: UPSTAGE_API_KEY, OPENAI_API_KEY ... (환경 변수로 들어간다)
+    providerKeysSecret: arg-litellm-provider-keys                          # arg: allow-secret (Secret 이름이지 값이 아니다) 선택. 키 이름: UPSTAGE_API_KEY, OPENAI_API_KEY ... (환경 변수로 들어간다)
     providers:                    # 제공사별 사용 여부. enabled 가 아닌 제공사의 모델은 목록에서 빠진다
       upstage: { enabled: true,  keyEnv: UPSTAGE_API_KEY, apiBase: "https://api.upstage.ai/v1" }
       openai:  { enabled: false, keyEnv: OPENAI_API_KEY,  apiBase: "" }    # 켜기 전에 데이터 반출(평가 프롬프트·로그가 OpenAI 로 전송됨)을 허용할지 정한다
