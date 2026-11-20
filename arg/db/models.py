@@ -14,6 +14,7 @@ import uuid
 
 from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy import false as sa_false
+from sqlalchemy import true as sa_true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -544,7 +545,36 @@ class HumanAnswer(Stamped, Base):
     answered_by: Mapped[str] = mapped_column(String(200))
 
 
+class LlmProvider(Stamped, Base):
+    """모델 제공사 연결(이슈 #324). API 키는 `arg/secretbox.py` 로 암호화한 값만 저장한다(평문·복호화 값은 어디에도 두지 않는다).
+    models_cache 는 마지막 연결 테스트에서 조회한 호출 가능 모델 ID 목록이다(허용·차단 패턴 적용 후)."""
+    __tablename__ = "llm_providers"
+    name: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(30))                      # openai | upstage | anthropic | openai_compatible
+    base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    secret_ciphertext: Mapped[str] = mapped_column(Text)
+    key_fingerprint: Mapped[str] = mapped_column(String(16))           # 평문 sha256 앞 8자(키가 바뀌었는지 구분용)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
+    allow_patterns: Mapped[list] = mapped_column(JsonType, default=list)
+    deny_patterns: Mapped[list] = mapped_column(JsonType, default=list)
+    models_cache: Mapped[list | None] = mapped_column(JsonType, nullable=True)
+    last_test_status: Mapped[str | None] = mapped_column(String(20), nullable=True)      # ok | error
+    last_test_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    last_test_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(200))
+
+
+class LlmModelRole(Stamped, Base):
+    """용도별 모델 지정(cross_judge, main_judge, default_agent). 교차 판정 모델은 다음 실행부터 적용된다(재배포 없음)."""
+    __tablename__ = "llm_model_roles"
+    role: Mapped[str] = mapped_column(String(30), unique=True)
+    model_id: Mapped[str] = mapped_column(String(200))
+    provider_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("llm_providers.id", ondelete="SET NULL"), nullable=True)
+    updated_by: Mapped[str] = mapped_column(String(200))
+
+
 EXPECTED_TABLES = {"organizations", "org_members", "teams", "team_members", "projects", "workspaces", "members", "membership_invitations", "users", "sessions", "accounts", "api_keys",
                    "score_configs", "annotation_queues", "annotation_queue_items", "prompts", "prompt_labels",
                    "datasets", "dataset_items", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log",
-                   "github_installations", "github_deliveries", "github_failures", "human_answers"}
+                   "github_installations", "github_deliveries", "github_failures", "human_answers",
+                   "llm_providers", "llm_model_roles"}
