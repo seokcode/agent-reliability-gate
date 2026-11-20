@@ -419,3 +419,9 @@
 - 로컬 도커로 확인: 차트의 보안 제약 아래 기동, 한 게이트웨이에 Upstage+OpenAI 를 등록해 사전 검증 3/3 통과, `arg run --cross-judge gpt-6-luna` 에서 `cross_status=ok`·`same_provider=False`. 운영 적용은 하지 않음. 상세 `docs/model-gateway.md` 8절.
 - Zadara 값에서 GitHub App 교차 모델을 `solar-mini4` 로 명시(기본 luna 는 현재 운영 게이트웨이에서 사전 검증이 멈춘다).
 
+
+## 2026-11-20 모델·제공사 설정 백엔드 (이슈 #324, 화면 제외)
+- `arg/secretbox.py`(키 암호화), `arg/netguard.py`(SSRF 방어), 테이블 `llm_providers`·`llm_model_roles`(마이그레이션 0019), `arg/llm/`(종류·서비스), `/v1/llm` API(관리자만, 감사). 교차 판정 용도는 `RunRequest.cross_judge` 로 다음 실행부터 적용(지정 없으면 Helm 값).
+- 시험 39개(`tests/test_llm_providers.py`, `tests/api/test_llm_routes.py`). 의존성 `cryptography==50.0.2` 추가(`requirements.lock`, `pyproject.toml`).
+- 한계: LiteLLM 과 동기화하지 않음(DB 모드 인프라 선행), 화면 없음(설계안 확인 대기), 실제 제공사 호출 확인 없음. `docs/llm-providers.md`.
+

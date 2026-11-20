@@ -195,7 +195,7 @@ class KubernetesExecutor:
         manifest = build_job_manifest(req, image=self.image, namespace=self.namespace, api_url=self.api_url,
                                       service_account=self.service_account, timeout_seconds=self.timeout_seconds,
                                       gateway_url=_c.cfg("ARG_GATEWAY_URL") or None, model_secret=self.model_secret,
-                                      cross_judge=_c.cfg("ARG_EVAL_CROSS_JUDGE") or None,
+                                      cross_judge=req.cross_judge or _c.cfg("ARG_EVAL_CROSS_JUDGE") or None,
                                       max_tokens=max_tokens_for(req.model, _c.cfg("ARG_EVAL_MAX_TOKENS", "")))
         code, body = self._http("POST", self._jobs(), manifest)
         if code not in (200, 201):
