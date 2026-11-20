@@ -106,3 +106,30 @@ imagePullSecrets:
 {{- define "arg.publicEgressExcept" -}}
 ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"]
 {{- end -}}
+
+{{/* 모델 게이트웨이 주소: api.upstream.litellmBaseUrl 이 있으면 그것, 없고 클러스터 안 LiteLLM(gateway.litellm)이 켜져 있으면 그 서비스, 둘 다 아니면 빈 문자열. */}}
+{{- define "arg.gatewayUrl" -}}
+{{- if .Values.api.upstream.litellmBaseUrl -}}
+{{- .Values.api.upstream.litellmBaseUrl -}}
+{{- else if .Values.gateway.litellm.enabled -}}
+{{- printf "http://arg-litellm.%s.svc:4000" .Release.Namespace -}}
+{{- end -}}
+{{- end -}}
+
+{{/* 게이트웨이 네트워크 정책 대상: networkPolicy.gateway 를 직접 줬으면 그것, 아니면 클러스터 안 LiteLLM 이 켜져 있을 때 릴리스 네임스페이스의 arg-litellm 파드. */}}
+{{- define "arg.gatewayNamespace" -}}
+{{- if .Values.networkPolicy.gateway.namespace -}}
+{{- .Values.networkPolicy.gateway.namespace -}}
+{{- else if .Values.gateway.litellm.enabled -}}
+{{- .Release.Namespace -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "arg.gatewayPodLabels" -}}
+{{- if .Values.networkPolicy.gateway.podLabels -}}
+{{- toYaml .Values.networkPolicy.gateway.podLabels -}}
+{{- else if .Values.gateway.litellm.enabled -}}
+app.kubernetes.io/name: arg-litellm
+{{- end -}}
+{{- end -}}
+

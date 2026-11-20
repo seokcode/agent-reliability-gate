@@ -93,3 +93,25 @@ Stage A(#87)가 코드 식별자를, 이 단계가 **환경변수**를 중립화
 - Helm values 키(`api.upstream.litellmBaseUrl`, `langfuseHost`)는 배포본과 연결되어 있어 **이름을 바꾸지 않았고**, 컨테이너 환경변수 이름만 새 이름으로 주입합니다.
 - 이 단계에서 **하지 않은 것**: 결과 JSON 스키마 값(`langfuse_trace`, `litellm_header`, `runner: deepeval`), 기본 judge 값(`solar-pro4`), `arg/langfuse.py` 구현 모듈명, `x-litellm-*` HTTP 헤더.
 - 검증 한계: 단위 시험과 로컬 k3d 에서 확인했고, Zadara 배포본 E2E 는 접근할 수 없어 확인하지 못했습니다.
+
+## 8. 클러스터 안 LiteLLM 게이트웨이 (차트 `gateway.litellm`, 2026-11-20)
+
+운영(Zadara)은 게이트웨이가 Upstage 직접 주소라 Solar 계열만 쓸 수 있고, 기본 교차 모델 `gpt-6-luna`(OpenAI)는 `unavailable` 이다(#257). 제공사를 더 붙이는 정해진 길은 **게이트웨이에서 모델을 등록**하는 것(4절)이라, 차트에 클러스터 안 LiteLLM 프록시 배포 옵션을 추가했다(이슈 #324 의 인프라 부분). **기본 꺼짐**이다.
+
+- 켜면: LiteLLM `Deployment`·`Service`(`arg-litellm:4000`)·`ConfigMap`(model_list)·`NetworkPolicy` 가 생기고, `ARG_GATEWAY_URL` 과 API·평가 Job 의 네트워크 정책이 자동으로 이 서비스를 가리킨다. `api.upstream.litellmBaseUrl` 이나 `networkPolicy.gateway` 를 직접 주면 그 값이 우선한다.
+- 보안: 비루트(65532), 읽기 전용 루트 파일시스템, 권한 전부 제거, 서비스 계정 토큰 없음, 들어오는 것은 ARG API 파드와 평가 Job 네임스페이스뿐, 나가는 것은 DNS 와 공인 HTTPS(제공사 API)뿐. 제공사 키·마스터 키는 Secret 에서만 읽고 차트에 값이 없다.
+- 상태 없음(DB 없음): 모델은 `gateway.litellm.models` 로만 정한다. 화면에서 모델·제공사를 바꾸는 기능(이슈 #324 의 나머지)은 이 템플릿 범위 밖이다.
+
+**켜는 절차**(값은 파일에서 읽고 셸 기록·채팅에 남기지 않는다):
+1. 릴리스 네임스페이스에 Secret 두 개: `arg-litellm`(키 `master-key`: ARG 가 쓰는 게이트웨이 접근 키), `arg-litellm-provider-keys`(키 `UPSTAGE_API_KEY`, 쓰려면 `OPENAI_API_KEY`).
+2. 평가 Job 네임스페이스(`arg-eval`)의 `arg-eval-model-key` 를 **같은 마스터 키 값**으로 맞춘다(Job 의 `ARG_GATEWAY_KEY`).
+3. values: `gateway.litellm.enabled=true`, `gateway.litellm.image.digest=<고정 digest>`, OpenAI 를 쓰면 `gateway.litellm.providers.openai.enabled=true`, 교차 모델은 `evalJob.crossJudge=gpt-6-luna`(GitHub App 은 `api.githubApp.crossModel`).
+4. **데이터 반출 확인**: OpenAI 를 켜면 평가 프롬프트·응답(CI 로그의 일부)이 OpenAI 로 전송된다. 허용할지 먼저 정한다.
+5. 배포 뒤 #257 시나리오(Z4)를 다시 돌려 `cross_status` 가 `unavailable` 이 아니고 `judge_cross_calls > 0` 인지 확인한다(M4).
+
+**이미지:** `ghcr.io/berriai/litellm`. 2026-11-20 에 `main-stable` 을 받았을 때의 digest 는 `sha256:81ce9f779284689bbd209a3b366060d5fc5140bf2d8b9725650f35e2409a2248` 이다(태그가 움직이므로 배포 때 다시 확인하고 digest 로 고정한다).
+
+**확인한 것**(로컬 도커, 실제 키로 각각 소량 호출): (1) 차트가 만든 설정으로, 차트와 같은 보안 제약(`--read-only --user 65532 --cap-drop ALL --security-opt no-new-privileges`)에서 LiteLLM 이 정상 기동하고 `/health/liveliness`·`/health/readiness` 가 200, 키 없이 `/v1/models` 는 401. (2) 한 게이트웨이에서 `solar-pro4`·`solar-mini4`·`gpt-6-luna` 가 노출되고 ARG 의 모델 사전 검증이 셋 모두 통과. (3) `arg run --cross-judge gpt-6-luna` 로 `cross_status=ok`, `cross_same_provider=False`, luna 호출 2회.
+
+**확인하지 못한 것:** 실제 클러스터(Zadara 단일 노드, 2 vCPU·4GiB)에서의 자원 여유와 기동, 쿠버네티스의 NetworkPolicy 가 이 규칙대로 동작하는지(차트 렌더 시험만 했다), 노드의 ghcr.io 이미지 pull, 실제 운영 키로의 장기 사용. 운영에는 적용하지 않았다.
+

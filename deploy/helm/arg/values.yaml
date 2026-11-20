@@ -104,6 +104,23 @@ evalJob:
     requestsCpu: "2"
     requestsMemory: 4Gi
 
+gateway:
+  litellm:                        # 클러스터 안 모델 게이트웨이(LiteLLM 프록시). 기본 꺼짐. 켜면 ARG_GATEWAY_URL 과 네트워크 정책이 자동으로 이 서비스를 가리킨다
+    enabled: false
+    image: { repository: ghcr.io/berriai/litellm, digest: "", tag: "" }   # 운영은 digest 고정(image.allowTag=true 일 때만 tag)
+    masterKeySecret: { name: arg-litellm, key: master-key }                # 필수. ARG 가 쓰는 게이트웨이 접근 키. 평가 Job 의 arg-eval-model-key 와 같은 값
+    providerKeysSecret: arg-litellm-provider-keys                          # 선택. 키 이름: UPSTAGE_API_KEY, OPENAI_API_KEY ... (환경 변수로 들어간다)
+    providers:                    # 제공사별 사용 여부. enabled 가 아닌 제공사의 모델은 목록에서 빠진다
+      upstage: { enabled: true,  keyEnv: UPSTAGE_API_KEY, apiBase: "https://api.upstage.ai/v1" }
+      openai:  { enabled: false, keyEnv: OPENAI_API_KEY,  apiBase: "" }    # 켜기 전에 데이터 반출(평가 프롬프트·로그가 OpenAI 로 전송됨)을 허용할지 정한다
+    models:                       # alias 는 ARG 가 부르는 이름(그대로 전달). 단가는 제공사 문서 값이며 없으면 비용은 0 이 아니라 '모름'
+      - { alias: solar-pro4,  provider: upstage, model: openai/solar-pro4,  inputCostPerToken: 0.0000003, outputCostPerToken: 0.0000012 }
+      - { alias: solar-mini4, provider: upstage, model: openai/solar-mini4, inputCostPerToken: 0.0000001, outputCostPerToken: 0.0000004 }
+      - { alias: gpt-6-luna,  provider: openai,  model: openai/gpt-6-luna }
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { cpu: "1", memory: 1Gi }
+
 networkPolicy:
   enabled: true
   dbNamespace: arg-data           # ARG PostgreSQL 이 있는 네임스페이스(5432 만 허용)

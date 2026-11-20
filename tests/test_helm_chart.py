@@ -626,3 +626,82 @@ def test_github_app_does_not_duplicate_gateway_url_when_litellm_base_url_is_set(
     ds = docs("--set", "api.githubApp.enabled=true", "--set", "api.githubApp.appId=1", "--set", "api.upstream.litellmBaseUrl=http://gw.test:4000")
     names = [e["name"] for e in _api(ds)["containers"][0]["env"]]
     assert names.count("ARG_GATEWAY_URL") == 1
+
+
+# ---------------------------------------------------------------- 클러스터 안 LiteLLM 게이트웨이(gateway.litellm, #324 의 인프라 부분)
+LG = ["--set", "gateway.litellm.enabled=true", "--set", "gateway.litellm.image.digest=sha256:" + "d" * 64]
+
+
+def _by(ds, kind, name):
+    return next(d for d in ds if d["kind"] == kind and d["metadata"]["name"] == name)
+
+
+def test_litellm_gateway_is_off_by_default_and_adds_nothing():
+    ds = docs()
+    assert not any(d["metadata"]["name"] == "arg-litellm" for d in ds if d.get("metadata"))
+    api = _api(ds)["containers"][0]
+    assert "ARG_GATEWAY_URL" not in {e["name"] for e in api["env"]}
+
+
+def test_litellm_gateway_workload_is_locked_down_and_keys_come_from_secrets():
+    ds = docs(*LG)
+    dep = _by(ds, "Deployment", "arg-litellm")["spec"]["template"]["spec"]
+    sc = dep["securityContext"]
+    assert sc["runAsNonRoot"] is True and sc["runAsUser"] == 65532 and sc["seccompProfile"]["type"] == "RuntimeDefault"
+    assert dep["automountServiceAccountToken"] is False
+    c = dep["containers"][0]
+    cs = c["securityContext"]
+    assert cs["allowPrivilegeEscalation"] is False and cs["readOnlyRootFilesystem"] is True and cs["capabilities"]["drop"] == ["ALL"]
+    assert c["image"].endswith("@sha256:" + "d" * 64) and set(c["resources"]["limits"]) == {"cpu", "memory"}
+    env = {e["name"]: e for e in c["env"]}
+    assert env["LITELLM_MASTER_KEY"]["valueFrom"]["secretKeyRef"] == {"name": "arg-litellm", "key": "master-key"}
+    assert "value" not in env["LITELLM_MASTER_KEY"]                                                     # 키 값이 차트에 없다
+    assert c["envFrom"] == [{"secretRef": {"name": "arg-litellm-provider-keys", "optional": True}}]      # 제공사 키는 Secret 에서만
+    assert {m["name"] for m in c["volumeMounts"]} == {"config", "tmp"}
+
+
+def test_litellm_config_lists_only_enabled_providers_and_never_contains_key_values():
+    cfg = yaml.safe_load(_by(docs(*LG), "ConfigMap", "arg-litellm-config")["data"]["config.yaml"])
+    names = [m["model_name"] for m in cfg["model_list"]]
+    assert names == ["solar-pro4", "solar-mini4"]                                          # openai 는 기본 꺼짐: luna 가 목록에 없다
+    pro = cfg["model_list"][0]["litellm_params"]
+    assert pro["model"] == "openai/solar-pro4" and pro["api_base"] == "https://api.upstage.ai/v1" and pro["api_key"] == "os.environ/UPSTAGE_API_KEY"
+    assert cfg["general_settings"]["master_key"] == "os.environ/LITELLM_MASTER_KEY"
+    on = yaml.safe_load(_by(docs(*LG, "--set", "gateway.litellm.providers.openai.enabled=true"), "ConfigMap", "arg-litellm-config")["data"]["config.yaml"])
+    luna = next(m for m in on["model_list"] if m["model_name"] == "gpt-6-luna")["litellm_params"]
+    assert luna["model"] == "openai/gpt-6-luna" and luna["api_key"] == "os.environ/OPENAI_API_KEY" and "api_base" not in luna
+    assert "input_cost_per_token" not in luna                                                # 단가를 모르면 비워 둔다(0 으로 두지 않는다)
+
+
+def test_litellm_enabled_points_arg_and_network_policies_at_the_in_cluster_gateway():
+    ds = docs(*LG, "--set", "api.githubApp.enabled=true", "--set", "api.githubApp.appId=1")
+    env = [e for e in _api(ds)["containers"][0]["env"] if e["name"] == "ARG_GATEWAY_URL"]
+    assert len(env) == 1 and env[0]["value"] == "http://arg-litellm.arg-app.svc:4000"                    # 중복 없이 한 번, GitHub App 도 같은 주소
+    svc = _by(ds, "Service", "arg-litellm")["spec"]
+    assert svc["ports"][0]["port"] == 4000 and svc["selector"] == {"app.kubernetes.io/name": "arg-litellm"}
+    for pol in ("arg-api", "arg-eval-job"):
+        np = _by(ds, "NetworkPolicy", pol)
+        rule = next(r for r in np["spec"]["egress"] if any(p.get("port") == 4000 for p in r.get("ports", [])))
+        t = rule["to"][0]
+        assert t["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] == "arg-app"
+        assert t["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "arg-litellm"}, pol
+    gw = _by(ds, "NetworkPolicy", "arg-litellm")["spec"]
+    assert gw["policyTypes"] == ["Ingress", "Egress"] and gw["ingress"][0]["ports"] == [{"port": 4000, "protocol": "TCP"}]
+    srcs = gw["ingress"][0]["from"]
+    assert {"podSelector": {"matchLabels": {"app.kubernetes.io/name": "arg-api"}}} in srcs
+    assert any(s.get("namespaceSelector", {}).get("matchLabels", {}).get("kubernetes.io/metadata.name") == "arg-eval" for s in srcs)
+
+
+def test_explicit_gateway_settings_win_over_the_in_cluster_default():
+    ds = docs(*LG, "--set", "api.upstream.litellmBaseUrl=http://other-gw.test:4000", "--set", "networkPolicy.gateway.namespace=gw",
+              "--set", "networkPolicy.gateway.podLabels.app=fake-gw")
+    env = [e for e in _api(ds)["containers"][0]["env"] if e["name"] == "ARG_GATEWAY_URL"]
+    assert len(env) == 1 and env[0]["value"] == "http://other-gw.test:4000"
+    np = _by(ds, "NetworkPolicy", "arg-api")
+    rule = next(r for r in np["spec"]["egress"] if any(p.get("port") == 4000 for p in r.get("ports", [])))
+    assert rule["to"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] == "gw" and rule["to"][0]["podSelector"]["matchLabels"] == {"app": "fake-gw"}
+
+
+def test_litellm_requires_a_pinned_image():
+    out = render(*DIGESTS, "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "gateway.litellm.enabled=true", values=PROD)
+    assert out.returncode != 0 and "digest" in out.stderr

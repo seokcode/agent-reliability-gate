@@ -100,7 +100,7 @@ spec:
             - name: ARG_CORS_ORIGINS
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.api.upstream.litellmBaseUrl }}
+            {{- with (include "arg.gatewayUrl" .) }}
             - name: ARG_GATEWAY_URL
               value: {{ . | quote }}
             {{- end }}
@@ -139,7 +139,7 @@ spec:
                   key: webhook-secret
             - name: ARG_GITHUB_APP_PRIVATE_KEY_FILE
               value: /run/secrets/github-app/private-key.pem
-            {{- if not .Values.api.upstream.litellmBaseUrl }}
+            {{- if not (include "arg.gatewayUrl" .) }}
             # api.upstream.litellmBaseUrl 이 있으면 그 주소가 ARG_GATEWAY_URL 로 이미 들어간다(같은 이름을 두 번 넣지 않는다)
             - name: ARG_GATEWAY_URL
               value: {{ required "api.githubApp.gatewayUrl 이 필요하다(또는 api.upstream.litellmBaseUrl)" .Values.api.githubApp.gatewayUrl | quote }}
