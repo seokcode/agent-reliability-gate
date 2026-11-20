@@ -57,10 +57,12 @@ api:
     tokensFile:  { name: arg-api-tokens, key: tokens.json }    # 필수. {sha256(token): {subject, platform_admin}}
     metricsToken: { name: "", key: token }                     # 선택. 이름을 주면 /metrics 가 Bearer 를 요구한다
     otlpHeaders: { name: "", key: headers }                    # 선택. OTLP 수집기 인증 헤더(OTEL_EXPORTER_OTLP_HEADERS, 예: "authorization=Bearer ..."). otlpEndpoint 가 있을 때만 쓰인다
+    secretKeys: { name: "", key: keys }                        # 선택. 모델·제공사 설정(/v1/llm)의 API 키 암호화 마스터 키(Fernet 키, 쉼표로 여러 개). 이름을 주면 ARG_SECRET_KEYS 로 들어간다
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: "1", memory: 512Mi }
   otlpEndpoint: ""                # OTEL_EXPORTER_OTLP_ENDPOINT. 비우면 trace 꺼짐
+  llmAllowPrivateHosts: ""        # ARG_LLM_ALLOW_PRIVATE_HOSTS. 제공사로 등록할 사설 게이트웨이 호스트(쉼표). 클러스터 안 LiteLLM 을 제공사로 쓸 때만, 예: arg-litellm.arg-data.svc
 
 web:
   replicas: 1

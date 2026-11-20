@@ -26,3 +26,9 @@
 - 라우팅 설정(폴백·재시도), 사용량·비용 요약, 프로젝트별 허용 제공사 제한은 구현하지 않았다.
 - 종류별 모델 목록 헤더(특히 Anthropic)는 시험에서 가짜 응답으로만 확인했고 **실제 제공사 호출로 확인하지 않았다.**
 - 같은 키를 환경 변수 `ARG_SECRET_KEYS` 로 관리하는 방식이라, 마스터 키가 새면 DB 암호문도 풀린다. 외부 비밀 관리자 연동은 없다.
+
+## 운영 배포 (Helm)
+- 마스터 키 만들기: `python -c "from arg import secretbox; print(secretbox.generate_key())"` 결과를 Secret 에 넣는다(값은 채팅·저장소에 쓰지 않는다). 예: `kubectl -n arg-data create secret generic arg-secret-keys --from-file=keys=<파일>`.
+- 값: `api.secrets.secretKeys.name=arg-secret-keys`. 클러스터 안 LiteLLM 을 제공사로 등록하려면 `api.llmAllowPrivateHosts` 에 그 서비스 호스트를 넣는다.
+- 키를 회전하려면 새 키를 쉼표 앞에 추가하고(첫 번째가 암호화 키) 옛 키는 모든 제공사 키를 다시 저장한 뒤에 제거한다.
+- **마스터 키를 잃으면 저장된 제공사 키를 복호화할 수 없다.** 키를 안전한 곳에 따로 백업한다.
