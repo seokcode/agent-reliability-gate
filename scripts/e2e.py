@@ -97,9 +97,22 @@ def main() -> int:
     check("비교 생성", st == 201, str(st))
     cid = cmp_["id"]
 
+    # 승인 전에도 하락·상한 규칙은 적용된다(2026-11-18 방안 A). 회귀가 있으면 fail(승인 부재 사유 동반), 위반이 없으면 not_ready.
     st, d1 = call(api, tok["eval"], "POST", f"/projects/{s}/comparisons/{cid}/decision", {"policy_id": po["id"]})
-    check("① 미승인 → not_ready, 종료 코드 1", st == 201 and d1["decision"] == "not_ready" and d1["exit_code"] == 1, f"{st} {d1.get('decision')}")
+    rules1 = {r.get("rule", "") for r in d1.get("reasons", [])} if isinstance(d1, dict) else set()
+    check("① 미승인 + 회귀 → fail, 종료 코드 1, 승인 부재 사유 동반",
+          st == 201 and d1["decision"] == "fail" and d1["exit_code"] == 1 and any(x.startswith("approval.") for x in rules1) and any(x.startswith("metric.") for x in rules1),
+          f"{st} {d1.get('decision')} {sorted(rules1)}")
     st, _ = call(api, tok["approver"], "POST", f"/projects/{s}/decisions/{d1['id']}/override", {"reason": "승인 없이 통과시키려는 시도(거절되어야 함)"})
+    check("① 승인 부재 fail 은 override 불가(409)", st == 409, str(st))
+
+    st, clean = call(api, tok["eval"], "POST", f"/projects/{s}/runs", {"dataset_id": ds["id"], "ref": "head", "model": base["run"]["agent"]["model"], "prompt_id": base["run"]["agent"]["prompt_id"], "repeats": base["run"]["repeats"]})
+    if st == 202:
+        st, _ = call(api, tok["eval"], "POST", f"/projects/{s}/runs/{clean['id']}/result", {"status": "succeeded", "result": base})
+    st2, cmp_clean = call(api, tok["eval"], "POST", f"/projects/{s}/comparisons", {"base_run_id": run_ids["base"], "head_run_id": clean.get("id")}) if st == 200 else (st, {})
+    st3, dc = call(api, tok["eval"], "POST", f"/projects/{s}/comparisons/{cmp_clean.get('id')}/decision", {"policy_id": po["id"]}) if st2 == 201 else (st2, {})
+    check("① 미승인 + 위반 없음 → not_ready, 종료 코드 1", st3 == 201 and dc.get("decision") == "not_ready" and dc.get("exit_code") == 1, f"{st3} {dc.get('decision')}")
+    st, _ = call(api, tok["approver"], "POST", f"/projects/{s}/decisions/{dc.get('id')}/override", {"reason": "승인 없이 통과시키려는 시도(거절되어야 함)"}) if dc.get("id") else (0, {})
     check("① not_ready 는 override 불가(409)", st == 409, str(st))
 
     st, _ = call(api, tok["eval"], "POST", f"/projects/{s}/datasets/{ds['id']}/approve", {"evidence": "e2e 시험"})

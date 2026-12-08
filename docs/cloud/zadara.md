@@ -252,7 +252,7 @@ helm upgrade arg deploy/helm/arg -n arg-data --reuse-values \
 kubectl -n arg-data port-forward svc/arg-api 18000:8000
 # /healthz → {"status":"ok"}, /readyz → {"database":true,...}
 set -a; . scripts/secrets/tokens.env; set +a
-python3 scripts/e2e.py --api http://127.0.0.1:18000   # 33/33 통과 기대(결정 흐름 + 검토 큐·점수 척도)
+python3 scripts/e2e.py --api http://127.0.0.1:18000   # 35/35 통과 기대(결정 흐름 + 검토 큐·점수 척도; 2026-11-18 정책 변경 후 스크립트 기준)
 ```
 
 **외부(공개 URL)에서 확인할 때**: `/healthz`·`/readyz` 는 Ingress 가 API 로 보내지 않는다 — `https://<host>/readyz` 는 웹 SPA 의 `index.html` 이 200 으로 답하므로 **API·DB 상태가 아니다**. `/readyz` 는 요청마다 모델 게이트웨이를 호출해(3초 시간 제한) 공개하지 않는다. 외부에서는 `/v1`·`/auth` 를 쓴다:
