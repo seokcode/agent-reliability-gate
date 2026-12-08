@@ -23,6 +23,8 @@ QUALITY_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rul
 ALL_METRICS = QUALITY_METRICS | {"latency", "latency_trace", "tokens", "cost"}
 THRESHOLD_KEYS = ("max_drop_pp", "max_increase_pct", "min_value", "max_value")
 SEVERITIES = ("warn", "fail")
+# 정책 mode(#328): enforce(기본) = 결정대로 종료 코드로 차단, observe = 실제 결정은 그대로 기록하되 종료 코드는 항상 0(병합을 막지 않는다)
+MODES = ("enforce", "observe")
 # optional 지표의 값이 없을 때(#190): skip = 해당 없음(조용히 건너뜀), warn/not_ready = 모름(사유와 함께 표시). optional 하나가 두 뜻을 섞던 것을 나눈다
 WHEN_MISSING = ("skip", "warn", "not_ready")
 _MISSING_HINT = {"cost": "(가격이 등록되지 않은 모델은 비용을 0원으로 보지 않는다)", "tokens": "(게이트웨이가 토큰 사용량을 돌려주지 않았다)"}
@@ -56,6 +58,7 @@ class Policy:
     noise_method: str = "within_noise"               # 선택(#189): within_noise(기본) | paired_noninferiority(케이스 단위 짝지은 비열등성 검정)
     noninferiority: dict = field(default_factory=dict)   # 선택: confidence, resamples, seed (paired_noninferiority 일 때)
     small_drop: dict = field(default_factory=lambda: dict(smalldrop.DEFAULTS))   # 선택: 작은 하락을 warn 으로 낮추는 설정(arg/smalldrop.py). 없으면 꺼짐
+    mode: str = "enforce"                            # 선택(#328): enforce | observe
 
     @property
     def thresholds_approved(self) -> bool:
@@ -113,9 +116,12 @@ def load(path_or_dict) -> Policy:
             raise PolicyError(f"budget.{k} 는 0 보다 큰 숫자여야 한다")
     if budget.get("severity", "fail") not in SEVERITIES:
         raise PolicyError(f"budget.severity 는 {SEVERITIES} 중 하나")
+    mode = data.get("mode", "enforce")
+    if mode not in MODES:
+        raise PolicyError(f"mode 는 {MODES} 중 하나여야 한다 (받은 값: {mode!r})")
     method, ni = _noise_cfg(data)
     return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data, dict(budget),
-                  method, ni, smalldrop.normalize(data.get("small_drop")))
+                  method, ni, smalldrop.normalize(data.get("small_drop")), mode)
 
 
 def _noise_cfg(data: dict) -> tuple[str, dict]:
@@ -301,7 +307,8 @@ def _finish(policy: Policy, reasons: list[dict], approved_dataset: bool = False,
             continue      # enforced=False 는 예전에 저장된 결정(승인 전 참고용)을 읽을 때만 나온다. 지금 정책은 만들지 않는다
         if PRECEDENCE[sev] > PRECEDENCE[decision]:
             decision = sev
-    return {"decision": decision, "exit_code": EXIT_CODE[decision], "approved": approved,
+    observe = policy.mode == "observe"      # 관찰 모드: 결정은 그대로 두고 종료 코드만 비차단으로 낸다
+    return {"decision": decision, "exit_code": 0 if observe else EXIT_CODE[decision], "mode": policy.mode, "approved": approved,
             "policy": {"name": policy.name, "version": policy.version, "noise_method": policy.noise_method}, "reasons": reasons}
 
 
@@ -313,6 +320,8 @@ def markdown(result: dict) -> str:
     for r in result["reasons"]:
         tag = "" if r["enforced"] else " _(참고: 승인 전이라 차단하지 않음)_"
         lines.append(f"- [{r['severity']}] `{r['rule']}`: {r['message']}{tag}")
+    if result.get("mode") == "observe":
+        lines.insert(1, f"> 관찰 모드: 실제 결정은 **{icon}** 이지만 병합을 차단하지 않고 기록만 한다.")
     nm = result["policy"].get("noise_method", "within_noise")
     lines.append(f"\n_흔들림 판정 방식: `{nm}`" + (" (케이스 단위 짝지은 비열등성, 하한 ≥ -δ 이면 통과)" if nm == "paired_noninferiority" else "") + "_")
     for metric, d in (result.get("noninferiority") or {}).items():

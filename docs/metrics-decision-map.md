@@ -18,6 +18,19 @@
 
 비교 불가 조건은 `arg/compare.py:comparability` 에 있습니다: 데이터셋 지문, 러너, 판정 모델 별칭·응답 식별자, 판정 프롬프트, 반복 횟수, T1 규칙, 입력 길이 상한(잘린 입력이 있을 때, #245).
 
+### 정책 `mode` (#328)
+
+정책 최상위의 `mode` 는 결정 값이 아니라 **종료 코드와 차단 여부**만 바꾼다.
+
+| mode | 결정(`decision`) | 종료 코드·commit status | 용도 |
+|---|---|---|---|
+| `enforce`(기본) | 위 표 그대로 | fail·not_ready 는 1 | 병합을 막는 운영 |
+| `observe` | **같다**(fail 은 fail 로 기록) | 항상 0 | 첫 적용: 병합을 막지 않고 판정만 기록. PR 코멘트에 "관찰 모드" 문구가 붙는다 |
+
+- 결정 레코드에 `mode` 가 남고, `GET .../decisions/stats` 는 `by_mode` 와 `observed_would_block`(enforce 였다면 막혔을 건수)을 준다. `blocked_ratio` 는 mode 와 관계없이 결정 값 기준이라 observe 기간에는 실제 차단 비율이 아니다.
+- 정책 검증이 어긋난 값(`shadow` 등)은 등록 시 422 로 거절한다. `mode` 가 없으면 `enforce` 다.
+- `observe` 에서도 override 규칙, 승인 부재 사유, 비교 불가·필수 지표 누락 판정은 그대로 기록된다. 단 종료 코드가 0 이므로 CI 가 이 결정으로 실패하지 않는다. observe 에서 enforce 로 바꾸려면 새 정책 버전을 등록한다(정책 spec 은 수정 API 가 없다).
+
 ## 1. 지표별 경로
 
 | 지표 | 출처(어댑터) | 비교 표 | 기본 정책 규칙 | 결정에 반영? |

@@ -113,6 +113,12 @@ def main() -> int:
     check("② 승인 후 회귀 → fail, 종료 코드 1", st == 201 and d2["decision"] == "fail" and d2["exit_code"] == 1, f"{st} {d2.get('decision')}")
     st, o = call(api, tok["approver"], "POST", f"/projects/{s}/decisions/{d2['id']}/override", {"reason": "e2e 시험: 승인된 fail 의 예외 승인"})
     check("③ 승인된 fail 은 사유와 함께 override 가능", st == 200 and o["effective_decision"] == "pass", f"{st}")
+    # 관찰 모드(#328): 같은 회귀 비교도 실제 결정은 fail 로 기록하되 종료 코드는 0(병합을 막지 않는다).
+    obs_spec = {**spec, "name": "e2e-observe", "mode": "observe"}
+    st, po_obs = call(api, tok["eval"], "POST", f"/projects/{s}/policies", {"spec": obs_spec, "git_ref": "e2e/observe"})
+    st2, d_obs = call(api, tok["eval"], "POST", f"/projects/{s}/comparisons/{cid}/decision", {"policy_id": po_obs.get("id")}) if st == 201 else (st, {})
+    check("관찰 모드: 회귀의 실제 결정은 fail, 종료 코드 0, mode=observe",
+          st2 == 201 and d_obs.get("decision") == "fail" and d_obs.get("exit_code") == 0 and d_obs.get("mode") == "observe", f"{st2} {d_obs.get('decision')} {d_obs.get('exit_code')}")
     st, log = call(api, tok["approver"], "GET", f"/projects/{s}/audit?limit=200")
     actions = {x["action"] for x in log} if isinstance(log, list) else set()
     check("감사 로그에 승인·결정·override 기록", {"dataset.approve", "decision.create", "decision.override"} <= actions, str(sorted(actions)))
