@@ -117,8 +117,13 @@ def main() -> int:
     obs_spec = {**spec, "name": "e2e-observe", "mode": "observe"}
     st, po_obs = call(api, tok["eval"], "POST", f"/projects/{s}/policies", {"spec": obs_spec, "git_ref": "e2e/observe"})
     st2, d_obs = call(api, tok["eval"], "POST", f"/projects/{s}/comparisons/{cid}/decision", {"policy_id": po_obs.get("id")}) if st == 201 else (st, {})
+    check("관찰 모드: 기준값 승인 전에는 observe 가 적용되지 않는다(enforce, 종료 코드 1)", st2 == 201 and d_obs.get("mode") == "enforce" and d_obs.get("exit_code") == 1, f"{st2} {d_obs.get('mode')}")
+    call(api, tok["approver"], "POST", f"/projects/{s}/policies/{po_obs.get('id')}/approve-thresholds", {"evidence": "e2e 시험: 관찰 모드 정책 승인"})
+    st2, d_obs = call(api, tok["eval"], "POST", f"/projects/{s}/comparisons/{cid}/decision", {"policy_id": po_obs.get("id")})
     check("관찰 모드: 회귀의 실제 결정은 fail, 종료 코드 0, mode=observe",
           st2 == 201 and d_obs.get("decision") == "fail" and d_obs.get("exit_code") == 0 and d_obs.get("mode") == "observe", f"{st2} {d_obs.get('decision')} {d_obs.get('exit_code')}")
+    st, stats = call(api, tok["viewer"], "GET", f"/projects/{s}/decisions/stats")
+    check("관찰 모드: stats 에 by_mode 와 observed_would_block", st == 200 and stats.get("by_mode", {}).get("observe") == 1 and stats.get("observed_would_block") == 1, f"{st} {stats.get('by_mode')} {stats.get('observed_would_block')}")
     st, log = call(api, tok["approver"], "GET", f"/projects/{s}/audit?limit=200")
     actions = {x["action"] for x in log} if isinstance(log, list) else set()
     check("감사 로그에 승인·결정·override 기록", {"dataset.approve", "decision.create", "decision.override"} <= actions, str(sorted(actions)))

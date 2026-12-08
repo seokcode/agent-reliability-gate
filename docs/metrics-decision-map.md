@@ -28,6 +28,9 @@
 | `observe` | **같다**(fail 은 fail 로 기록) | 항상 0 | 첫 적용: 병합을 막지 않고 판정만 기록. PR 코멘트에 "관찰 모드" 문구가 붙는다 |
 
 - 결정 레코드에 `mode` 가 남고, `GET .../decisions/stats` 는 `by_mode` 와 `observed_would_block`(enforce 였다면 막혔을 건수)을 준다. `blocked_ratio` 는 mode 와 관계없이 결정 값 기준이라 observe 기간에는 실제 차단 비율이 아니다.
+- **효력 조건**: `observe` 는 approver 가 그 정책의 기준값을 승인(`approve-thresholds`)한 뒤에만 적용된다. 미승인 정책은 `mode: observe` 라도 enforce 로 판정하고 그렇게 기록한다(evaluator·CI 토큰만으로 차단을 끌 수 없게).
+- **GitHub status**: `scripts/gate_status.py` 는 관찰 모드 결과를 `success` 로 게시하고 설명에 실제 결정을 남긴다.
+- **주의(정책 파일 경로)**: `arg gate --policy <파일>` 은 파일의 `mode` 를 그대로 믿는다. 워크플로가 PR head 의 `policies/*.yaml` 을 읽으면 PR 이 한 줄로 observe 를 켤 수 있으므로, base 브랜치의 정책을 읽거나 `policies/**` 에 CODEOWNERS 를 걸어라. 서버 정책(`ci-gate --policy-id`)은 위 승인 조건을 따른다.
 - 정책 검증이 어긋난 값(`shadow` 등)은 등록 시 422 로 거절한다. `mode` 가 없으면 `enforce` 다.
 - `observe` 에서도 override 규칙, 승인 부재 사유, 비교 불가·필수 지표 누락 판정은 그대로 기록된다. 단 종료 코드가 0 이므로 CI 가 이 결정으로 실패하지 않는다. observe 에서 enforce 로 바꾸려면 새 정책 버전을 등록한다(정책 spec 은 수정 API 가 없다).
 

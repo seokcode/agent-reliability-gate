@@ -20,4 +20,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_column('release_decisions', 'mode')
+    with op.batch_alter_table('release_decisions') as batch:      # SQLite 의 오래된 버전은 DROP COLUMN 이 없다
+        batch.drop_column('mode')

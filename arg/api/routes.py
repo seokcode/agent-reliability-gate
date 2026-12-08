@@ -725,6 +725,8 @@ def _effective_policy(ctx: Ctx, policy_row: Policy, comparison: Comparison) -> p
     digest = ((comparison.result.get("head") or {}).get("dataset") or {}).get("digest")
     approved_ds = ctx.db.scalar(select(Dataset).where(Dataset.project_id == ctx.project.id, Dataset.digest == digest, Dataset.approved.is_(True))) if digest else None
     spec["approval"] = {"dataset_digest": digest if approved_ds else None, "thresholds_approved": bool(policy_row.thresholds_approved)}
+    if not policy_row.thresholds_approved:
+        spec["mode"] = "enforce"      # observe(#328)는 approver 가 기준값을 승인한 정책에서만 효력이 있다. 미승인 정책으로 차단을 끌 수 없다
     return pol.load(spec)
 
 
