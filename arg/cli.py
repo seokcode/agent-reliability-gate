@@ -398,6 +398,49 @@ def cmd_scenario(a):
     return 0 if all(r.get("match") is not False for r in rows) else 1
 
 
+def cmd_adapt_trace(a):
+    """에이전트 실행 기록(JSON)에서 tool_calls 를 뽑아 ARG 입력 모양으로 낸다(P2)."""
+    from . import trace_adapter as ta
+    _stdout()
+    try:
+        calls = ta.extract(_r(a.trace), a.format, keep_args=a.keep_args)
+    except (ta.TraceError, OSError, ValueError) as e:
+        print(f"기록 변환 오류: {e}", file=sys.stderr)
+        return 2
+    if a.out:
+        _w(a.out, {"tool_calls": calls})
+    print(json.dumps({"tool_calls": calls}, ensure_ascii=False))
+    return 0
+
+
+def cmd_groundedness(a):
+    """답이 근거 안에 있는지 판정 모델로 케이스마다 채점해 결과 문서에 groundedness_judge 지표를 더한다(P4). 호출은 --yes 가 있어야 한다."""
+    from . import groundedness as gr
+    _stdout()
+    try:
+        doc = _r(a.result)
+        contexts = {}
+        for ln in pathlib.Path(a.contexts).read_text(encoding="utf-8").splitlines():
+            if ln.strip():
+                o = json.loads(ln)
+                contexts[o["case_id"]] = str(o["context"])
+    except (OSError, ValueError, KeyError) as e:
+        print(f"입력 오류: {e}", file=sys.stderr)
+        return 2
+    targets = gr.plan(doc, contexts)
+    n = len(targets[: a.max_cases] if a.max_cases else targets)
+    est = sum(len(gr.build_prompt(contexts[c["case_id"]], c["output"])) for c in targets[: n]) // 3
+    print(f"판정 대상 {n}건(근거 없는 케이스 제외), 판정 모델 {a.judge}, 입력 약 {est:,} 토큰. 호출 비용이 든다.")
+    if not a.yes:
+        print("--yes 를 주면 호출한다. 지금은 호출하지 않았다.")
+        return 0
+    from . import common as ac
+    res, stats = gr.score_doc(doc, contexts, lambda p: ac.call_llm(a.judge, p, 0.0, 400)["text"], a.max_cases)
+    _w(a.out, res)
+    print(json.dumps(stats, ensure_ascii=False))
+    return 0
+
+
 def cmd_convert(a):
     from . import adapter
     doc = adapter.convert(_r(a.raw), a.ref, a.run_id)
@@ -1358,6 +1401,13 @@ def main(argv=None):
     ppa.add_argument("--from-cmp", help="이 비교 JSON 의 head 데이터셋 지문을 승인 대상으로 사용"); ppa.add_argument("--yes", action="store_true")
     ppa.set_defaults(fn=cmd_policy)
 
+    atr = sub.add_parser("adapt-trace", help="에이전트 실행 기록(LangChain 메시지·OpenAI chat·OpenAI Responses 모양)에서 tool_calls 를 뽑는다(모델 호출 없음)")
+    atr.add_argument("trace", help="실행 기록 JSON 파일"); atr.add_argument("--format", required=True, choices=["langchain-messages", "openai-chat", "openai-responses"])
+    atr.add_argument("--keep-args", action="store_true", help="도구 인자도 남긴다(기본은 이름만)"); atr.add_argument("--out"); atr.set_defaults(fn=cmd_adapt_trace)
+    grd = sub.add_parser("groundedness", help="답이 근거 안에 있는지 판정 모델로 채점해 결과 문서에 groundedness_judge 지표를 더한다(RAG 근거 충실도, 호출 비용 발생)")
+    grd.add_argument("result", help="arg 결과 JSON"); grd.add_argument("--contexts", required=True, help="JSONL: {case_id, context}")
+    grd.add_argument("--judge", required=True, help="판정 모델 이름"); grd.add_argument("--out", required=True); grd.add_argument("--max-cases", type=int)
+    grd.add_argument("--yes", action="store_true", help="판정 모델 호출을 승인한다(없으면 건수·토큰만 보여 주고 끝)"); grd.set_defaults(fn=cmd_groundedness)
     cig = sub.add_parser("ci-gate", help="PR 의 base·head 결과를 ARG 서버에 올려 서버에서 비교·결정(#193). 토큰은 env ARG_API_TOKEN")
     cig.add_argument("--api", required=True, help="ARG API 주소(https)"); cig.add_argument("--project", required=True)
     cig.add_argument("--dataset-id", required=True); cig.add_argument("--policy-id", required=True)

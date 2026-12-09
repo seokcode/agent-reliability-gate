@@ -812,6 +812,10 @@ def override_decision(decision_id: str, body: OverrideIn, ctx: Ctx = Depends(pro
     d = ctx.db.get(ReleaseDecision, _uuid(decision_id, "decision_id"))
     if d is None or ctx.db.get(Comparison, d.comparison_id).project_id != ctx.project.id:
         raise HTTPException(404, "결정을 찾을 수 없다")
+    pol_row = ctx.db.get(Policy, d.policy_id) if d.policy_id else None
+    allowed = [str(s) for s in ((pol_row.spec or {}).get("approvers") or [])] if pol_row else []
+    if allowed and ctx.principal.subject not in allowed:      # 정책 approvers(P3): 목록 밖은 프로젝트 역할이 높아도 승인할 수 없다
+        raise HTTPException(403, "이 정책은 승인자를 지정했다. 지정된 승인자만 승인할 수 있다")
     if not _overridable(d):
         raise HTTPException(409, "이 결정은 override 할 수 없다(승인 부재·비교 불가·형식 오류·필수 지표 누락은 원인을 해결해야 한다)")
     d.overridden_by, d.override_reason, d.overridden_at = ctx.principal.subject, body.reason, dt.datetime.now(dt.timezone.utc)

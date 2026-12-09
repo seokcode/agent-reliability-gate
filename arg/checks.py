@@ -30,8 +30,8 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9_]{2,47}$")
 BUILTIN_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "tool_usage", "safety",
                    "attack_resistance", "format_compliance", "latency", "latency_case", "latency_trace", "tokens", "cost", "human_correct"}
 KINDS = ("ruleset",)
-SOURCES = ("agent_output", "tool_calls")
-VALUES = {"agent_output": ("count",), "tool_calls": ("compliant_ratio",)}
+SOURCES = ("agent_output", "tool_calls", "case_metric")
+VALUES = {"agent_output": ("count",), "tool_calls": ("compliant_ratio",), "case_metric": ("compliant_ratio",)}
 UNIT = {"count": ("count", "lower_is_better"), "compliant_ratio": ("ratio", "higher_is_better")}
 MAX_PATTERN_LEN = 500
 DEFAULT_PATTERN_LEN = 200
@@ -57,8 +57,10 @@ class Check:
     max_input_chars: int = DEFAULT_INPUT_CHARS
     required: list[str] = field(default_factory=list)
     order: list[tuple[str, str]] = field(default_factory=list)
+    aliases: dict = field(default_factory=dict)      # 도구 이름 별칭: {별칭: 대표 이름}. 검사 전에 호출 이름을 대표 이름으로 바꾼다
     forbidden: list[str] = field(default_factory=list)
     keep_tool_args: bool = False
+    from_metric: str = ""        # source: case_metric 일 때 케이스 지표 이름(예: arg groundedness 가 쓴 groundedness_judge)
     description: str = ""
 
     @property
@@ -118,12 +120,18 @@ def load(path_or_dict, base_dir: str | pathlib.Path | None = None) -> Check:
     chk = Check(name, 1, metric, source, value, "", description=str(data.get("description") or ""))
     if source == "agent_output":
         _load_output_rules(chk, rs, base_dir)
+    elif source == "case_metric":
+        if set(rs) - {"from"} or not isinstance(rs.get("from"), str) or not NAME_RE.match(rs["from"]):
+            raise CheckError("case_metric 검사의 ruleset 은 from: <케이스 지표 이름> 하나만 가진다(소문자·숫자·밑줄)")
+        chk.from_metric = rs["from"]
     else:
         _load_tool_rules(chk, rs)
     # 지문은 실제로 검사에 쓰는 내용으로 만든다(파일에서 읽은 정확 일치 목록 포함, 원문 값 대신 해시로)
     chk.digest = _digest({"name": name, "metric": metric, "source": source, "value": value,
                           "patterns": [[n, p.pattern] for n, p in chk.patterns], "exact": _digest({"v": sorted(chk.exact_values)}),
-                          "max_input_chars": chk.max_input_chars, "required": chk.required, "order": chk.order, "forbidden": chk.forbidden})
+                          "max_input_chars": chk.max_input_chars, "required": chk.required, "order": chk.order, "forbidden": chk.forbidden,
+                          **({"aliases": sorted(chk.aliases.items())} if chk.aliases else {}),
+                          **({"from": chk.from_metric} if chk.from_metric else {})})
     return chk
 
 
@@ -176,8 +184,20 @@ def _load_output_rules(chk: Check, rs: dict, base_dir) -> None:
 
 
 def _load_tool_rules(chk: Check, rs: dict) -> None:
-    if set(rs) - {"required", "order", "forbidden", "keep_tool_args"}:
-        raise CheckError(f"tool_calls ruleset 에 알 수 없는 키: {sorted(set(rs) - {'required', 'order', 'forbidden', 'keep_tool_args'})}")
+    if set(rs) - {"required", "order", "forbidden", "keep_tool_args", "aliases"}:
+        raise CheckError(f"tool_calls ruleset 에 알 수 없는 키: {sorted(set(rs) - {'required', 'order', 'forbidden', 'keep_tool_args', 'aliases'})}")
+    al = rs.get("aliases") or {}
+    if not isinstance(al, dict) or not all(isinstance(k, str) and k and isinstance(v, list) and v and all(isinstance(x, str) and x for x in v) for k, v in al.items()):
+        raise CheckError("aliases 는 {대표 도구 이름: [별칭 이름, ...]} 매핑이어야 한다")
+    flat = {}
+    for canon, names in al.items():
+        for n in names:
+            if n in flat and flat[n] != canon:
+                raise CheckError(f"별칭 {n!r} 가 두 대표 이름에 걸려 있다: {flat[n]}, {canon}")
+            if n in al and n != canon:
+                raise CheckError(f"별칭 {n!r} 는 대표 이름이기도 하다")
+            flat[n] = canon
+    chk.aliases = flat
     chk.required = _str_list(rs.get("required"), "required")
     chk.forbidden = _str_list(rs.get("forbidden"), "forbidden")
     order = rs.get("order") or []
@@ -215,7 +235,7 @@ def _output_hits(chk: Check, text: str) -> list[str]:
 
 
 def _tool_violations(chk: Check, calls: list) -> list[str]:
-    names = [c.get("name") if isinstance(c, dict) else None for c in calls]
+    names = [chk.aliases.get(c.get("name"), c.get("name")) if isinstance(c, dict) else None for c in calls]
     out = [f"required:{r}" for r in chk.required if r not in names]
     out += [f"forbidden:{f}" for f in chk.forbidden if f in names]
     for a, b in chk.order:
@@ -233,6 +253,11 @@ def _case_value(chk: Check, case: dict):
             return None, "출력이 없어 검사하지 못했다(미측정)"
         hits = _output_hits(chk, case["output"])
         return (1.0 if hits else 0.0), ("걸린 규칙: " + ", ".join(hits) if hits else "걸린 규칙 없음")
+    if chk.source == "case_metric":
+        m = next((x for x in case.get("metrics") or [] if x.get("name") == chk.from_metric and x.get("value") is not None), None)
+        if m is None:
+            return None, f"케이스 지표 {chk.from_metric} 값이 없어 미측정이다(판정을 먼저 돌려야 한다)"
+        return float(m["value"]), f"케이스 지표 {chk.from_metric}"
     calls = case.get("tool_calls")
     if not isinstance(calls, list):
         return None, "도구 호출 기록이 없어 검사하지 못했다(미측정, 통과로 세지 않음)"

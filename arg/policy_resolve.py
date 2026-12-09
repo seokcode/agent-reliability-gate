@@ -34,7 +34,7 @@ from . import policy as pol
 MAX_DEPTH = 5
 # 자식이 덮어쓸 수 있는 최상위 키(얕은 덮어쓰기). rules·approval·checks·mode 는 따로 처리한다
 SCALAR_KEYS = ("require_comparable", "on_warn", "improvement", "small_drop", "noise_method", "noninferiority", "budget", "description",
-               "judge_reliability", "human_review", "observe_integrity")
+               "judge_reliability", "human_review", "observe_integrity", "allowed_models", "approvers")
 TEAM_KEYS = {"version", "name", "inherit", "rules", "approval", "checks", "mode", "allow_team_observe", *SCALAR_KEYS}
 # 규칙을 완화하는 방향: 허용 하락·증가·최대값은 커지면 완화, 최소값은 작아지면 완화
 _LOOSER = {"max_drop_pp": 1, "max_increase_pct": 1, "max_value": 1, "min_value": -1}
