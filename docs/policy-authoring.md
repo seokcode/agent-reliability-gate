@@ -145,7 +145,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - 기록이 없으면 그 케이스는 **미측정** 이다(통과로 세지 않는다). `required: true` 규칙이면 미측정은 통과가 아니다. 기록을 저장하지 않는 팀은 도구 호출 검사를 켜지 않거나(`checks` 에서 뺀다), 규칙을 `optional: true` + `when_missing: warn` 으로 둔다.
 - `ruleset.order: [[A, B]]`: A, B 가 모두 호출됐는데 B 가 A 보다 먼저면 위반. B 가 호출됐는데 A 가 없으면 위반. B 가 호출되지 않았으면 위반이 아니다. `forbidden` 은 하나라도 호출되면 위반, `required` 는 하나라도 빠지면 위반이다.
 - 도구 이름은 **정확히 일치** 해야 한다. 이름을 바꾸는 PR(예: `lookup_order` → `gateway_lookup`)은 `required`·`order` 규칙에서 위반으로 잡힌다(시나리오 s13). 이름이 바뀌면 템플릿도 함께 바꾼다(별칭 기능은 없다).
-- 같은 `metric` 을 쓰는 템플릿 두 개를 한 정책에서 켜는 경우의 합산은 검증하지 않았으므로, 한 템플릿에 규칙을 합쳐 쓰기를 권한다(예제 `agent_action_guard` 가 order·forbidden 을 함께 둔다).
+- 같은 `metric` 을 쓰는 템플릿 두 개를 한 정책에서 켜면 "평가 템플릿 지표 이름이 겹친다" 오류가 난다(패널 41번 팀에서 확인). 한 템플릿에 규칙을 합쳐 쓴다(예제 `agent_action_guard` 가 order·forbidden 을 함께 둔다).
 
 ### 7.4 결정 값과 관찰 모드
 
@@ -173,3 +173,9 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - 자체 러너: `arg gate cmp.json --policy <파일>` 은 GitHub Actions 와 무관하게 비교 결과 파일만 있으면 돈다(`docs/ci-runner.md`). 종료 코드로 CI 가 막고 푼다(`arg gate` 도움말 참고).
 - 처음 설치 시간과 PR 대기 시간 실측: `docs/adoption-burden-and-no-partner-logs.md`.
 - 한계: 추론 제공자를 바꾸는 PR(s9)은 품질·도구·토큰이 같으면 통과한다. 제공자가 프롬프트를 보관·유출하는 위험은 ARG 가 보지 못하므로 조직의 제공자 허용 목록 같은 별도 통제가 필요하다.
+
+### 7.9 형식 오류가 자주 난 곳 (패널에서 실제로 난 오류)
+- `improvement.any_decrease` 는 `cost_pct`, `tokens_pct` 중 하나 이상을 가진 매핑이어야 한다.
+- `source: agent_output` 템플릿의 `value` 는 `count` 만 된다. `source: tool_calls` 는 `compliant_ratio` 를 쓴다.
+- 평가 템플릿의 `metric` 이름은 한 정책 안에서 겹치면 안 된다(상속한 부모 템플릿 포함).
+- 상속하는 정책의 `rules` 는 `add`/`remove`/`override` 만 가질 수 있다. `rules:` 아래 목록을 바로 쓰려면 `inherit` 를 쓰지 않는다.

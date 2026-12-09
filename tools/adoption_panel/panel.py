@@ -279,6 +279,7 @@ def check(out_dir, scn_root) -> dict:
 def run(out_dir, scn_root, base_policies) -> dict:
     """팀 정책 검증과 시나리오 판정. 팀 파일이 형식 검사를 통과한 팀만 돈다."""
     import shutil
+    import yaml
     from arg import policy as pol
     from arg import scenario as sc
     st = _state(out_dir)
@@ -304,7 +305,7 @@ def run(out_dir, scn_root, base_policies) -> dict:
         entry = {"card": c, "validation_error": None, "scenarios": {}}
         try:
             rows = sc.run_all(scn_root, [work / "policies" / f"{tid}.yaml"], cdir)
-        except (pol.PolicyError, sc.ScenarioError, ValueError) as e:
+        except (pol.PolicyError, sc.ScenarioError, ValueError, yaml.YAMLError) as e:
             entry["validation_error"] = str(e)[:300]
             res["teams"][tid] = entry
             continue
