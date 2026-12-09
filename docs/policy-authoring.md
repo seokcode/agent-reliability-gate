@@ -197,6 +197,16 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - `when_missing` 은 `optional: true` 인 규칙에만 쓴다. 상속 없이 `cost` 규칙을 직접 적으면서 `when_missing: not_ready` 를 쓰려면 `optional: true` 도 함께 적는다(예제 `team-cost-sensitive` 는 조직 기본의 `optional: true` 를 물려받아 생략된 것이다). 필수 규칙의 미측정은 항상 fail 이다.
 - `rules.add` 에는 부모에 없는 지표만 쓴다. 이미 있는 지표의 값을 바꾸려면 `override`, 부모에 없는 지표를 새로 만들려면 `add` 다. 둘을 바꿔 쓰면 오류다.
 
+### 7.10 패널 3차에서 반복해서 막힌 곳
+- **규칙의 `severity: require_approval`**: 그 규칙이 위반이면 결정 값은 `warn` 이고 `requires_approval: true` 가 붙는다(정책 `on_warn: require_approval` 과 같은 결과). 결정 값 종류(`pass`/`warn`/`fail`/`not_ready`)는 늘지 않는다. 승인(override) 전에는 통과하지 않는다.
+- **`inherit` 의 `../`**: 경로는 상속을 쓰는 정책 파일이 있는 폴더 기준이고 `../` 하나가 폴더 한 단계 위다. 예: `teams/a/policy.yaml` 이 `org/org-baseline.yaml` 을 상속하면 `inherit: ../../org/org-baseline.yaml`. 이름(`inherit: org-baseline`)은 정책과 같은 폴더에서 `org-baseline.yaml` 을 찾는다. 절대 경로는 거절한다.
+- **`allowed_models.models`**: 이름 목록이 아니라 glob 이다(`fnmatch`). 비교 대상은 결과에 기록된 요청 모델명, 응답 모델명, 게이트웨이 모델명이고 ARG 가 `모델@호스트` 형태로 합치지 않는다. 기록된 이름 그대로 쓴다. 예: `models: ["gpt-*", "solar-pro4"]`. 호스트까지 구분하려면 게이트웨이가 호스트가 든 이름을 기록해야 한다.
+- **`approvers`**: ARG 가 인증한 사용자 이름(principal) 문자열이다. 이메일이나 표시 이름이 아니라 API 토큰·로그인에 쓰는 이름이다. 모르면 비워 두고(역할 approver 면 누구나 승인) 운영자에게 이름을 묻는다.
+- **자체 러너의 비교 파일(`cmp.json`)**: 손으로 쓰지 않는다. 두 결과 문서(`arg-result` 형식)를 만든 뒤 `arg compare base.json head.json --out-dir out --name cmp` 로 만든다(`out/cmp.json` 과 마크다운이 생긴다)(`docs/ci-runner.md`).
+- **라벨 없는 팀의 첫 승인**: 모델 실행 없이 `arg policy approve --cases <케이스 파일>` 로 데이터셋 지문을 승인한다(7.1). 승인 뒤의 결정 값은 위 7.4 표를 따른다.
+- **사내 판정 모델**: `ARG_GATEWAY_URL`·`ARG_GATEWAY_KEY` 로 사내 게이트웨이를 가리키고 `--judge <사내 모델 이름>` 을 쓴다(9.1). 판정 호출 데이터는 사내 밖으로 나가지 않는다.
+- **트레이스가 없는 팀**: 도구 호출 규칙(`source: tool_calls`)은 호출 기록이 있어야 잰다. 없으면 `optional: true`, `when_missing: warn` 으로 두고 미측정을 승인 대기로 보이게 한다. 간접 주입·외부 전송 같은 행동 유형은 기록 없이는 탐지하지 못한다(한계).
+
 ## 8. 새로 추가된 기능 (도입 패널 후속)
 
 ### 8.1 도구 이름 별칭 (`ruleset.aliases`)
