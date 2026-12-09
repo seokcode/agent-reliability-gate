@@ -305,7 +305,12 @@ def run(out_dir, scn_root, base_policies) -> dict:
         exp = json.loads((tdir / "expected.json").read_text(encoding="utf-8"))["expected"]
         entry = {"card": c, "validation_error": None, "scenarios": {}}
         try:
-            rows = sc.run_all(scn_root, [work / "policies" / f"{tid}.yaml"], cdir)
+            raw = yaml.safe_load((tdir / "policy.yaml").read_text(encoding="utf-8")) or {}
+            inh = raw.get("inherit") if isinstance(raw, dict) else None
+            by_path = isinstance(inh, str) and ("/" in inh or "\\" in inh or inh.endswith((".yaml", ".yml")))
+            # 경로로 상속하는 정책은 팀 폴더에서 그대로 읽는다(상대 경로가 팀이 쓴 위치 기준이어야 하므로). 이름으로 상속하면 기존대로 조직 정책 옆에 둔다
+            policy_path = (tdir / "policy.yaml") if by_path else (work / "policies" / f"{tid}.yaml")
+            rows = sc.run_all(scn_root, [policy_path], cdir)
         except (pol.PolicyError, sc.ScenarioError, ValueError, yaml.YAMLError) as e:
             entry["validation_error"] = str(e)[:300]
             res["teams"][tid] = entry
