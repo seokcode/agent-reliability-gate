@@ -111,3 +111,14 @@ def test_not_ready_state_success_is_available_for_report_only_stage_but_never_ch
     assert gs.status_payload("not_ready", "x", "arg/gate", None, "success")["state"] == "success"
     assert gs.status_payload("fail", "x", "arg/gate", None, "success")["state"] == "failure"      # 하락 위반은 이 옵션과 무관하게 failure
     assert gs.status_payload("not_ready", "x", "arg/gate", None)["state"] == "failure"            # 기본은 그대로 failure
+
+
+def test_observe_mode_posts_success_and_keeps_the_real_decision_in_the_description(tmp_path):
+    """#328: 관찰 모드의 fail 은 failure status 로 병합을 막으면 안 된다. 실제 결정은 설명에 남긴다."""
+    p = tmp_path / "gate.json"
+    p.write_text(json.dumps({"decision": "fail", "mode": "observe", "reasons": []}), encoding="utf-8")
+    d, desc = gs.load_gate(p)
+    payload = gs.status_payload(d, desc, "arg/gate", None)
+    assert payload["state"] == "success" and "fail" in desc and "관찰 모드" in desc
+    p.write_text(json.dumps({"decision": "fail", "mode": "enforce", "reasons": []}), encoding="utf-8")
+    assert gs.status_payload(*gs.load_gate(p), "arg/gate", None)["state"] == "failure"

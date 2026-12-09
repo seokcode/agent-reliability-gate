@@ -22,7 +22,7 @@ import sys
 from typing import Callable
 
 MARKER = "<!-- arg-gate -->"
-STATE = {"pass": "success", "warn": "success", "fail": "failure", "not_ready": "failure"}
+STATE = {"pass": "success", "warn": "success", "fail": "failure", "not_ready": "failure", "observed": "success"}
 DESC = {
     "pass": "ARG gate 통과",
     "warn": "ARG gate 경고(차단 아님)",
@@ -54,6 +54,8 @@ def load_gate(path: pathlib.Path) -> tuple[str, str]:
         decision = doc["decision"]
         if decision not in STATE:
             return "error", f"알 수 없는 결정 값: {decision!r}"
+        if doc.get("mode") == "observe":      # 관찰 모드(#328): 실제 결정은 설명에 남기고 status 는 성공으로 게시해 병합을 막지 않는다
+            return "observed", f"ARG gate 관찰 모드: 실제 결정 {decision}, 병합 차단 안 함"
         warn = sum(1 for r in doc.get("reasons", []) if r.get("severity") == "warn" and r.get("enforced"))
         desc = DESC[decision] + (f" ({warn}건)" if decision == "warn" and warn else "")
         return decision, desc

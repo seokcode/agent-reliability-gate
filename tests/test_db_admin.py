@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 # ---------------------------------------------------------------- 순수 로직(엔진 불필요)
 def test_head_revision_is_latest():
-    assert admin.head_revision() == "0019"   # 단일진실: migrations/versions 의 마지막
+    assert admin.head_revision() == "0020"   # 단일진실: migrations/versions 의 마지막
 
 
 def test_expected_tables_count():
@@ -76,7 +76,7 @@ PARAMS = ["sqlite", pytest.param("postgres", marks=pytest.mark.requires_postgres
 @pytest.mark.parametrize("empty_engine", PARAMS, indirect=True)
 def test_current_on_empty_db_reports_no_revision_and_full_drift(empty_engine):
     st = admin.status(engine=empty_engine)
-    assert st.head == "0019"
+    assert st.head == "0020"
     assert st.current is None
     assert st.at_head is False
     # 빈 DB: 모든 EXPECTED_TABLES 가 누락
@@ -93,7 +93,7 @@ def test_current_on_migrated_db_reports_head_and_no_drift(empty_engine):
         cfg = admin.alembic_config()
         command.upgrade(cfg, "head")
     st = admin.status(engine=empty_engine)
-    assert st.current == "0019"
+    assert st.current == "0020"
     assert st.at_head is True
     assert st.drift.ok is True
     assert st.drift.missing == frozenset()
@@ -120,7 +120,7 @@ def test_check_fails_on_empty_db(empty_engine):
     assert res.exit_code == 1      # 연결은 되지만 미마이그레이션
     assert res.reachable is True
     assert res.current is None
-    assert res.pending == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019"]
+    assert res.pending == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020"]
 
 
 @pytest.mark.parametrize("empty_engine", PARAMS, indirect=True)
@@ -132,7 +132,7 @@ def test_check_passes_after_migration(empty_engine):
     res = admin.check()
     assert res.ok is True
     assert res.exit_code == 0
-    assert res.current == "0019"
+    assert res.current == "0020"
     assert res.pending == []
 
 
@@ -162,7 +162,7 @@ def test_upgrade_then_check_passes_postgres(pg_url, monkeypatch):
     res = admin.upgrade(to="head")
     assert res.ok is True, res.error
     assert res.revision_before is None
-    assert res.revision_after == "0019"
+    assert res.revision_after == "0020"
 
     after = admin.check()
     assert after.ok is True and after.exit_code == 0
@@ -170,7 +170,7 @@ def test_upgrade_then_check_passes_postgres(pg_url, monkeypatch):
     # 멱등: 다시 올려도 성공, 리비전 변화 없음
     again = admin.upgrade(to="head")
     assert again.ok is True
-    assert again.revision_before == "0019" and again.revision_after == "0019"
+    assert again.revision_before == "0020" and again.revision_after == "0020"
 
 
 @pytest.mark.requires_postgres

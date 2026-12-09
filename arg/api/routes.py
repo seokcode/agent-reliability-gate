@@ -113,7 +113,7 @@ def run_out(r: EvaluationRun, with_result: bool = False) -> dict:
 
 def decision_out(d: ReleaseDecision) -> dict:
     return {"id": str(d.id), "comparison_id": str(d.comparison_id), "decision": d.decision.value, "reasons": d.reasons,
-            "decided_by": d.decided_by, "overridden_by": d.overridden_by, "override_reason": d.override_reason,
+            "mode": d.mode, "decided_by": d.decided_by, "overridden_by": d.overridden_by, "override_reason": d.override_reason,
             "effective_decision": "pass" if d.overridden_by else d.decision.value, "created_at": _iso(d.created_at),
             "outcome": d.outcome, "outcome_by": d.outcome_by, "outcome_note": d.outcome_note, "outcome_at": _iso(d.outcome_at)}
 
@@ -725,6 +725,8 @@ def _effective_policy(ctx: Ctx, policy_row: Policy, comparison: Comparison) -> p
     digest = ((comparison.result.get("head") or {}).get("dataset") or {}).get("digest")
     approved_ds = ctx.db.scalar(select(Dataset).where(Dataset.project_id == ctx.project.id, Dataset.digest == digest, Dataset.approved.is_(True))) if digest else None
     spec["approval"] = {"dataset_digest": digest if approved_ds else None, "thresholds_approved": bool(policy_row.thresholds_approved)}
+    if not policy_row.thresholds_approved:
+        spec["mode"] = "enforce"      # observe(#328)는 approver 가 기준값을 승인한 정책에서만 효력이 있다. 미승인 정책으로 차단을 끌 수 없다
     return pol.load(spec)
 
 
@@ -733,7 +735,7 @@ def create_decision(comparison_id: str, body: DecisionIn, request: Request, ctx:
     c = _comparison(ctx, comparison_id)
     pr = _get(ctx.db, Policy, _uuid(body.policy_id, "policy_id"), ctx.project, "정책")
     out = pol.decide(c.result, _effective_policy(ctx, pr, c))
-    d = ReleaseDecision(comparison_id=c.id, policy_id=pr.id, decision=Decision(out["decision"]), reasons=out["reasons"], decided_by=ctx.principal.subject)
+    d = ReleaseDecision(comparison_id=c.id, policy_id=pr.id, decision=Decision(out["decision"]), reasons=out["reasons"], mode=out["mode"], decided_by=ctx.principal.subject)
     ctx.db.add(d)
     ctx.db.flush()
     audit.record(ctx.db, ctx.principal.subject, "decision.create", "decision", d.id, ctx.project.id, {"decision": out["decision"], "comparison": str(c.id)})
@@ -762,7 +764,7 @@ def decision_stats(since: str | None = None, until: str | None = None, ctx: Ctx 
     for d in ctx.db.scalars(q):
         at = d.created_at if d.created_at is None or d.created_at.tzinfo else d.created_at.replace(tzinfo=dt.timezone.utc)
         recs.append(gs.record_from_gate({"decision": d.decision.value, "reasons": d.reasons}, at, overridden=bool(d.overridden_by),
-                                        outcome=d.outcome))
+                                        outcome=d.outcome, mode=d.mode))
     return gs.summarize(recs, t_since, t_until)
 
 

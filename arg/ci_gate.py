@@ -65,7 +65,7 @@ def evaluate(http: Http, project: str, dataset_id: str, policy_id: str, base_doc
     cmp_ = _ok(*http("POST", f"/v1/projects/{project}/comparisons", {"base_run_id": base_id, "head_run_id": head_id}), "비교")
     dec = _ok(*http("POST", f"/v1/projects/{project}/comparisons/{cmp_['id']}/decision", {"policy_id": policy_id}), "결정")
     comparison = (cmp_.get("result") or {}).get("comparison") or {}
-    return {"decision": dec["decision"], "exit_code": dec.get("exit_code", 1), "approved": dec.get("approved"),
+    return {"decision": dec["decision"], "exit_code": dec.get("exit_code", 1), "mode": dec.get("mode", "enforce"), "approved": dec.get("approved"),
             "reasons": dec.get("reasons", []), "policy": {"name": "server", "version": None},
             "ids": {"base_run": base_id, "head_run": head_id, "comparison": cmp_["id"], "decision": dec["id"]},
             "comparison": {"comparable": (comparison.get("comparability") or {}).get("comparable"),
@@ -92,6 +92,8 @@ def _noise(v) -> str:
 def markdown(res: dict, api_url: str, project: str, base_sha: str, head_sha: str) -> str:
     icon = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "not_ready": "NOT READY"}[res["decision"]]
     L = [f"**ARG PR 평가: {icon}** — 이 PR 의 base `{base_sha[:7]}` 와 head `{head_sha[:7]}` 를 각각 실행해 비교했다(서버 결정 `{res['ids']['decision'][:8]}`).", ""]
+    if res.get("mode") == "observe":
+        L += [f"> 관찰 모드: 실제 결정은 **{icon}** 이지만 병합을 차단하지 않고 기록만 한다.", ""]
     score = _summary.line(_summary.summary(res["comparison"]["delta"]))
     if score:
         L += [score, ""]

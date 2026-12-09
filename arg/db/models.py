@@ -478,6 +478,8 @@ class ReleaseDecision(Stamped, Base):
     decided_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
     overridden_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
     override_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 결정 당시 정책 mode(#328): enforce | observe. observe 의 decision 은 실제 결정이고 종료 코드만 비차단이다
+    mode: Mapped[str] = mapped_column(String(10), default="enforce", server_default="enforce")
     # 사람이 나중에 붙이는 판정 결과(#183): correct / false_positive(막았는데 문제없던 변경) / false_negative(통과했는데 회귀였다)
     outcome: Mapped[str | None] = mapped_column(String(20), nullable=True)
     outcome_by: Mapped[str | None] = mapped_column(String(200), nullable=True)

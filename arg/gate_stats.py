@@ -21,12 +21,15 @@ class StatsError(ValueError):
 OUTCOMES = ("correct", "false_positive", "false_negative")
 
 
-def record_from_gate(doc: dict, at: dt.datetime | None, overridden: bool = False, outcome: str | None = None) -> dict:
+MODES = ("enforce", "observe")
+
+
+def record_from_gate(doc: dict, at: dt.datetime | None, overridden: bool = False, outcome: str | None = None, mode: str | None = None) -> dict:
     """`arg gate --out` JSON or an API decision row. Only enforced reasons explain the decision."""
     if doc.get("decision") not in DECISIONS:
         raise StatsError("decision 이 pass/warn/fail/not_ready 가 아니다")
     reasons = [r for r in doc.get("reasons") or [] if r.get("enforced", True)]
-    return {"kind": "gate", "decision": doc["decision"], "at": at, "overridden": overridden, "outcome": outcome,
+    return {"kind": "gate", "decision": doc["decision"], "at": at, "overridden": overridden, "outcome": outcome, "mode": mode or doc.get("mode") or "enforce",
             "reasons": [(r.get("severity"), r.get("rule")) for r in reasons], "not_run": []}
 
 
@@ -81,6 +84,9 @@ def summarize(records: list[dict], since: dt.datetime | None = None, until: dt.d
         "reasons": {k: dict(v.most_common()) for k, v in reasons.items()},
         "not_run": dict(not_run.most_common()),
         "by_kind": dict(collections.Counter(r["kind"] for r in rows)),
+        "by_mode": dict(collections.Counter(r.get("mode", "enforce") for r in rows if r["kind"] == "gate")),
+        # observe 기간에 enforce 였다면 막혔을 결정(fail + not_ready). 관찰만 하던 결정이 얼마나 막았을지 보여 준다
+        "observed_would_block": sum(1 for r in rows if r.get("mode") == "observe" and r["decision"] in ("fail", "not_ready")),
         **_outcomes(rows),
     }
 
@@ -111,6 +117,8 @@ def markdown(s: dict) -> str:
         L += ["", f"**사람이 붙인 결과**(표시 {s['marked']}건, 미표시 {s['unmarked']}건): 오탐 {s['outcomes']['false_positive']}건"
                   f"(막거나 경고한 표시 건 중 {pct(s['false_positive_rate'])}), 미탐 {s['outcomes']['false_negative']}건"
                   f"(통과 표시 건 중 {pct(s['false_negative_rate'])})"]
+    if s.get("by_mode", {}).get("observe"):
+        L += ["", f"관찰 모드 결정 {s['by_mode']['observe']}건(병합을 막지 않음). 그중 enforce 였다면 막혔을 결정 {s['observed_would_block']}건"]
     if s["not_run"]:
         L += ["", "**실행하지 못한 점검(not_run, 통과 아님)**", ""] + [f"- `{k}` {v}건" for k, v in s["not_run"].items()]
     return "\n".join(L)
