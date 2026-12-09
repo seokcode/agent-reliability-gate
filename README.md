@@ -15,7 +15,7 @@ ARG는 네 영역으로 구성되는 오픈소스 제품입니다: **ARG Web**, 
 
 목표 배포 흐름은 `source → CI/릴리스 게이트 → 이미지 레지스트리 → Kubernetes`입니다. 레지스트리는 provider 선택 사항이며(Zadara 경로에서는 GHCR, AWS는 ECR, GCP는 Artifact Registry), Local 개발 cluster와 클라우드 K3s/K8s에 같은 검증 digest를 배포합니다. 특정 클라우드 서비스를 필수로 두지 않습니다. 레지스트리 중립 원칙은 [core 런북](docs/runbook.md), provider별 절차는 [provider 가이드](docs/cloud/README.md)를 참고하세요.
 
-첫 클라우드 인프라 제공자는 Zadara이며, **단일 노드 K3s에 ARG를 실제 배포하고 E2E 20/20을 검증**했습니다(helm install → `/readyz` database:true → E2E; [providers/zadara.md](docs/cloud/zadara.md)). 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. Helm 차트(`deploy/helm/arg`)와 provider 가이드가 저장소에 있습니다. AWS/GCP는 미검증 템플릿([providers/](docs/cloud/README.md))으로, 같은 core 런북을 각 클라우드에서 밟으면 됩니다.
+첫 클라우드 인프라 제공자는 Zadara이며, **단일 노드 K3s에 ARG를 실제 배포하고 E2E 20/20을 검증**했습니다(이 수치는 2026-11-15 측정이며 11/18 정책 변경 이후 클러스터에서 재측정하지 않았습니다. 변경 후 `scripts/e2e.py`는 로컬 프로세스 + PostgreSQL 17에서 35/35, 2026-12-08)(helm install → `/readyz` database:true → E2E; [providers/zadara.md](docs/cloud/zadara.md)). 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. Helm 차트(`deploy/helm/arg`)와 provider 가이드가 저장소에 있습니다. AWS/GCP는 미검증 템플릿([providers/](docs/cloud/README.md))으로, 같은 core 런북을 각 클라우드에서 밟으면 됩니다.
 
 운영자 접속은 provider별로 다릅니다. Zadara 경로는 별도 bastion VM(SSH TCP 443, 승인된 운영자 `/32`만; K3s API 6443은 bastion 사설 IP에서만)을 거쳐 kubectl·PostgreSQL port-forward를 확인했습니다. 실제 주소와 로컬 전용 key 위치는 비공개 인프라 현황 시트의 `접속 정보` 탭에서 관리합니다. provider별 절차는 [provider 가이드](docs/cloud/README.md)를 참고하세요.
 

@@ -47,7 +47,7 @@ kubectl rollout status deploy/arg-api
 kubectl port-forward svc/arg-api 18000:8000 &
 # /healthz → ok, /readyz → database:true
 set -a; . scripts/secrets/tokens.env; set +a
-python scripts/e2e.py --api http://127.0.0.1:18000    # 20/20 통과
+python scripts/e2e.py --api http://127.0.0.1:18000    # 35/35 통과 기대(2026-12-08 재측정, 로컬 프로세스 + PostgreSQL 17)
 # 웹: kubectl port-forward svc/arg-web 8080:8080 → http://127.0.0.1:8080
 ```
 
