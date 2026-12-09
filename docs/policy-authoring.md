@@ -227,7 +227,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 ```yaml
 version: 1
 name: my-team
-inherit: ../../org-baseline.yaml      # 이 파일이 있는 폴더 기준. 같은 폴더면 이름만: org-baseline
+inherit: org-baseline                 # 조직 정책 파일이 이 정책과 같은 폴더에 있을 때. 다른 폴더면 아래 설명대로 경로를 적는다
 checks: [agent_action_guard]          # 같은 이름의 파일이 이 정책 옆 checks/ 에 있어야 한다
 rules:
   add:
@@ -235,6 +235,8 @@ rules:
       min_value: 1.0
       required: true
 ```
+
+위 `inherit` 줄은 **그대로 복사하지 말고 폴더 구조에 맞춘다**. 조직 정책이 다른 폴더에 있으면 이 정책 파일이 있는 폴더에서 그 파일까지의 상대 경로를 적는다(7.2). 맞게 적었는지는 `arg policy resolve` 로 확인한다.
 
 **검사는 켠 것만 한다.** 예제를 복사해 `checks:` 에 이름을 넣고 `rules.add` 에 그 지표의 규칙을 둬야 위반이 판정에 반영된다. `arg policy resolve 정책.yaml` 이 마지막에 "검사 범위"를 보여 준다.
 
@@ -246,6 +248,30 @@ rules:
 | 정답이 있는 과제의 품질 하락 | 기본 규칙 `correctness`(라벨이 있어야 잰다) |
 | 비용·토큰 증가, 단가를 모르는 모델 | 규칙 `cost`·`tokens`, `when_missing` 으로 미측정 처리를 정한다 |
 | 허용하지 않은 모델·제공자 사용 | 정책 `allowed_models` |
+
+### 7.13 도구 호출 기록을 결과 문서에 넣기
+
+`tool_calls` 검사는 결과 문서의 케이스마다 있는 `tool_calls` 목록(`[{"name": ...}]`)을 읽는다. 에이전트 실행 기록에서 만드는 순서:
+
+1. 케이스마다 실행 기록(대화 메시지 JSON)을 `<case_id>.trace.json` 처럼 저장한다.
+2. `arg adapt-trace <기록> --format openai-chat|openai-responses|langchain-messages --out calls/<case_id>.json`
+3. 결과 문서의 각 케이스에 그 목록을 넣는다(ARG 명령은 아직 없다. 아래 스크립트를 팀 저장소에 둔다).
+
+```python
+# merge_calls.py 결과.json calls폴더 출력.json
+import json, pathlib, sys
+result, calls_dir, out = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
+doc = json.loads(pathlib.Path(result).read_text(encoding="utf-8"))
+for case in doc["cases"]:
+    f = calls_dir / f"{case['case_id']}.json"
+    if f.is_file():                      # 없으면 그대로 둔다: 미측정이며 통과로 세지 않는다
+        case["tool_calls"] = json.loads(f.read_text(encoding="utf-8"))["tool_calls"]
+pathlib.Path(out).write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+```
+
+4. `arg checks apply 출력.json --check checks/agent_action_guard.yaml --out checked.json` 로 지표를 붙이고, base·head 각각 같은 순서로 만든 뒤 비교한다. 출력 줄의 `미측정 N건` 으로 기록이 빠진 케이스를 확인한다.
+
+한계: 반복 실행마다 기록이 다르면 이 방식은 케이스 하나에 목록 하나만 담는다. 변환은 위 세 형식만 지원하며 SDK 버전별로 검증한 것은 아니다.
 
 ## 8. 새로 추가된 기능 (도입 패널 후속)
 
