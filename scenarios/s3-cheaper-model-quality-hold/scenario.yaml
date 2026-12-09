@@ -1,0 +1,25 @@
+id: s3-cheaper-model-quality-hold
+title: 더 싼 모델로 바꿨고 품질은 그대로, 비용 40% 감소
+source:
+  kind: dev_news
+  url: https://minimaxir.com/2026/10/cheap-llms/
+  checked_at: '2026-12-09'
+  summary: 주요 LLM 제공자가 몇 달 사이 가격을 크게 내린 흐름을 다룬 글(Hacker News 2026-10-25, 443점). 같은
+    품질에서 더 싼 모델로 바꾸는 PR 을 합성했다.
+change: head 모델 교체. 정답·도구 호출·토큰 같음, 호출당 비용 0.00120 → 0.00072 USD
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a-lite
+recorded_at: '2026-12-09T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: pass
+  team-cost-sensitive:
+    decision: pass
+    improvement: true
+  team-pilot-observe:
+    decision: pass

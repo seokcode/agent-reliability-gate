@@ -1,0 +1,22 @@
+id: s5-verbose-output-cost-up-60
+title: 답이 길어져 토큰·비용 60% 증가, 품질은 같음
+source:
+  kind: hypothetical
+  summary: 모델 갱신 뒤 출력이 길어져 토큰과 비용이 크게 느는 경우. 팀마다 경고로 통과·승인 대기·차단이 갈리는지 본다.
+change: "head 출력 길이 증가: 호출당 토큰 500 → 800(+60%), 비용 0.00120 → 0.00192 USD(+60%). 정답·도구 호출 같음"
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-09T00:00:00Z'
+expected:
+  org-baseline:
+    decision: warn
+  team-support-strict:
+    decision: warn
+    requires_approval: true
+  team-cost-sensitive:
+    decision: fail
+  team-pilot-observe:
+    decision: warn

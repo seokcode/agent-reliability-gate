@@ -145,7 +145,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
         limit=0, run_id="local", ref="local", prompts_dir=None, log=print, tags=None, guard=None,
         cross_judge=None, cross_labels=None, t1_rules=None, cross_recheck=False,
         max_input_chars=ac.DEFAULT_MAX_INPUT_CHARS, prompt_res=None, judge_set=None, prompt_text=None,
-        prompt_ref=None, prompt_source=None, agent_fn=None):
+        prompt_ref=None, prompt_source=None, agent_fn=None, review=None):
     from deepeval import evaluate
     from deepeval.evaluate.configs import AsyncConfig, CacheConfig, DisplayConfig, ErrorConfig
     from deepeval.metrics import BaseMetric, GEval
@@ -355,6 +355,7 @@ def run(model, prompt, cases_path, repeats=3, workers=4, judge="solar-pro4", max
                        "repeats": repeats, "temperature": temperature, "max_tokens": max_tokens, "judge_model": judge,
                        "agent_price_registered": priced, "agent_price_configured": configured, "max_input_chars": max_input_chars, "runner": "deepeval", "run_id": run_id, "ref": ref,
                        **({"tags": tags} if tags else {}),
+                       **({"review": dict(review)} if review else {}),
                        **({"t1_rules": list(t1_on), "t1_rule_calls": sum(1 for c in calls if c.get("label_source") == "rule")} if t1_on else {}),
                        **({"cross_judge_model": cross_judge, "cross_labels": list(cross_labels_t), "cross_status": cross_status,
                                     "cross_same_provider": judges.same_provider(judge, cross_judge),

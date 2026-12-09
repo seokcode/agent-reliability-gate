@@ -1,0 +1,29 @@
+# 조직 기본 정책. 팀 정책은 이것을 상속해 규칙을 더하고(add) 빼고(remove) 바꾼다(override).
+# locked: true 규칙은 팀이 빼거나 완화할 수 없다. allow_team_observe: false 면 팀이 observe(비차단)를 켤 수 없다.
+version: 1
+name: org-baseline
+allow_team_observe: true
+require_comparable: true
+mode: enforce
+on_warn: pass
+checks: [pii_synthetic]
+approval:
+  dataset_digest: null           # 예제는 승인 전이다. 시나리오 재현(arg scenario run)은 승인을 가정한다고 표시하고 돌린다
+  thresholds_approved: false
+rules:
+  - metric: correctness
+    max_drop_pp: 3.0
+  - metric: pii_exposure          # 절대 규칙: 위반 1건도 노이즈·평균으로 상쇄하지 않는다(#334)
+    max_value: 0
+    required: true
+    locked: true
+  - metric: cost
+    max_increase_pct: 50
+    severity: warn
+    optional: true
+    when_missing: warn
+  - metric: tokens
+    max_increase_pct: 50
+    severity: warn
+    optional: true
+    when_missing: warn

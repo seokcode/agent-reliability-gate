@@ -218,7 +218,7 @@ def test_arg_server_dry_run_creates_sqlite_and_stamps_head(tmp_path, monkeypatch
     con = sqlite3.connect(db)
     tables = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
     assert {"projects", "github_failures", "alembic_version"} <= tables
-    assert con.execute("select version_num from alembic_version").fetchone()[0] == "0020"
+    assert con.execute("select version_num from alembic_version").fetchone()[0] == "0021"
     con.close()
     monkeypatch.delenv("ARG_DATABASE_URL", raising=False)
     assert cli.main(["server", "--dry-run", "--db", str(db)]) == 0                     # 다시 실행해도 안전

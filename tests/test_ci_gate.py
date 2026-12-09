@@ -55,7 +55,7 @@ def test_server_error_is_reported_not_swallowed():
 def test_markdown_shows_change_with_unit_and_enforced_reasons():
     base, head = _docs()
     md = cg.markdown(cg.evaluate(FakeServer(), "p", "d", "pol", base, head), "https://arg.example", "p", "a" * 40, "b" * 40)
-    assert "**ARG PR 평가: FAIL**" in md and "| correctness | 0.97 | 0.83 | -13.90%p | 아니오 |" in md
+    assert "**ARG PR 평가: FAIL**" in md and "| correctness | 0.97 | 0.83 | -13.90%p | 밖 |" in md
     assert "`metric.correctness`" in md
 
 

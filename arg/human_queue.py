@@ -141,3 +141,49 @@ def apply_answers(items: list[dict], answers: dict[str, str]) -> list[dict]:
             it = {**it, "label": answers[it["case_id"]], "status": "human", "source": "human_review"}
         out.append(it)
     return out
+
+
+def _parse(ts):
+    import datetime as _d
+    try:
+        v = _d.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        return v if v.tzinfo else v.replace(tzinfo=_d.timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _q(vals: list[float], p: float) -> float | None:
+    if not vals:
+        return None
+    s = sorted(vals)
+    return s[min(len(s) - 1, max(0, int(round(p * (len(s) - 1)))))]
+
+
+def review_stats(records: list[dict]) -> dict:
+    """사람 검토 기록 통계(#336): 원인별 건수, 상태별 건수, 대기 시간(큐 진입→답) 중앙값·p90, 사람 확정에서 뒤집힌 비율.
+    시각이 없는 예전 기록은 대기 시간 분모에서 빠진다(0초로 세지 않는다). ARG 는 이 값으로 판단하지 않고 보여 주기만 한다."""
+    import collections
+    waits = []
+    for r in records:
+        q, a = _parse(r.get("queued_at")), _parse(r.get("answered_at"))
+        if q and a and a >= q:
+            waits.append((a - q).total_seconds())
+    fin = [r for r in records if r.get("final_decision")]
+    over = sum(1 for r in fin if r["final_decision"] == "overturned")
+    return {"n": len(records), "by_status": dict(collections.Counter(r.get("status") for r in records)),
+            "by_cause": dict(collections.Counter(r.get("cause") or "unknown" for r in records)),
+            "wait_seconds": {"n": len(waits), "median": _q(waits, 0.5), "p90": _q(waits, 0.9)},
+            "final": {"n": len(fin), "overturned": over, "overturn_rate": (over / len(fin)) if fin else None}}
+
+
+def review_stats_markdown(s: dict) -> str:
+    def h(v):
+        return "—" if v is None else (f"{v / 3600:.1f}시간" if v >= 3600 else f"{v / 60:.0f}분")
+    w, f = s["wait_seconds"], s["final"]
+    return "\n".join([
+        "## 사람 검토 통계", "",
+        f"- 항목 {s['n']}건 · 상태 {s['by_status']} · 원인 {s['by_cause']}",
+        f"- 대기 시간(큐 진입→답, 시각이 있는 {w['n']}건): 중앙값 {h(w['median'])}, p90 {h(w['p90'])}",
+        f"- 사람 확정 {f['n']}건 중 ARG 점수를 뒤집은 것 {f['overturned']}건"
+        + ("" if f["overturn_rate"] is None else f" ({f['overturn_rate']:.0%})")
+        + (" · 표본이 작아 비율의 구간이 넓다" if 0 < f["n"] < 30 else "")])

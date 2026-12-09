@@ -34,6 +34,21 @@
 - 정책 검증이 어긋난 값(`shadow` 등)은 등록 시 422 로 거절한다. `mode` 가 없으면 `enforce` 다.
 - `observe` 에서도 override 규칙, 승인 부재 사유, 비교 불가·필수 지표 누락 판정은 그대로 기록된다. 단 종료 코드가 0 이므로 CI 가 이 결정으로 실패하지 않는다. observe 에서 enforce 로 바꾸려면 새 정책 버전을 등록한다(정책 spec 은 수정 API 가 없다).
 
+### 팀 정책·평가 템플릿이 더한 단계 (2차 기술검증 피드백, #329~#349)
+
+자세한 작성법: [policy-authoring.md](policy-authoring.md). 원칙은 "ARG 는 판단하지 않고 통계를 보이며 팀이 정한 기준을 적용한다"이고, 팀이 정하지 않으면 위 표의 동작 그대로다.
+
+| 추가 | 조건 | 결과 | 사유 `kind` |
+|---|---|---|---|
+| 평가 템플릿 지문 불일치 | base·head 의 같은 지표 템플릿 지문이 다르거나 한쪽만 있음 | 비교 불가(단계 1) | `not_comparable` |
+| 평가 템플릿 지표(절대 규칙) | `min_value`·`max_value` 위반. 노이즈·평균으로 상쇄하지 않음(#334) | 규칙 심각도 | `violation` |
+| `required: true` | 양쪽 미측정 또는 일부 케이스 미측정 | fail | `not_measured` |
+| `on_warn: require_approval`, 규칙 `severity: require_approval` | 결정이 warn | warn + `requires_approval`, 종료 코드 1, commit status `pending` | `violation` |
+| `judge_reliability` | κ < 기준, 또는 표본 < `min_pairs` | 팀이 정한 동작(none·warn·require_approval·fail) | `violation`·`not_measured` |
+| `human_review` | 정한 원인의 사람 검토 대기 케이스가 head 에 있음 | 팀이 정한 동작 | `not_measured` |
+| `improvement` | 결정 pass, 품질 유지, 비용·토큰 기준 이상 감소 | 결정 그대로, '개선' 표시만 | — |
+| `observe_integrity: block` | 관찰 모드에서 형식 오류·비교 불가·필수 미측정 | 결정 그대로, 종료 코드 1 | — |
+
 ## 1. 지표별 경로
 
 | 지표 | 출처(어댑터) | 비교 표 | 기본 정책 규칙 | 결정에 반영? |

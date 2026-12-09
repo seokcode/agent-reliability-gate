@@ -87,6 +87,23 @@ def cmd_setup(a):
 
 
 # ---------------------------------------------------------------- run / convert
+def _review_cfg(path):
+    """사람 검토 기준 파일(팀이 정함). 키는 high_risk_labels(목록), ambiguous_low·ambiguous_high(0~1), on_cross_disagree(bool)만 받는다."""
+    if not path:
+        return None
+    import yaml
+    d = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8")) or {}
+    allowed = {"high_risk_labels", "ambiguous_low", "ambiguous_high", "on_cross_disagree"}
+    if not isinstance(d, dict) or set(d) - allowed:
+        raise SystemExit(f"--review-config 는 {sorted(allowed)} 만 가진 매핑이어야 한다")
+    if "high_risk_labels" in d and (not isinstance(d["high_risk_labels"], list) or not all(isinstance(x, str) for x in d["high_risk_labels"])):
+        raise SystemExit("high_risk_labels 는 문자열 목록이어야 한다")
+    lo, hi = d.get("ambiguous_low", 0.3), d.get("ambiguous_high", 0.7)
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (lo, hi)) or not 0 <= lo <= hi <= 1:
+        raise SystemExit("ambiguous_low ≤ ambiguous_high 이고 둘 다 0~1 이어야 한다")
+    return d
+
+
 def cmd_run(a):
     from . import adapter, langfuse as lf, runner
     out = pathlib.Path(a.out) if a.out else ac.out_dir() / f"{a.ref}.json"
@@ -165,7 +182,8 @@ def cmd_run(a):
                          cross_judge=a.cross_judge, cross_labels=a.cross_labels, t1_rules=a.t1_rules,
                          cross_recheck=a.cross_recheck, prompt_res=_agent_res, judge_set=_jset,
                          prompt_ref=a.prompt_ref, prompt_source=a.prompt_source,
-                         prompt_text=(_agent_text if (_agent_res is not None or _agent_fn is not None) else None), agent_fn=_agent_fn)
+                         prompt_text=(_agent_text if (_agent_res is not None or _agent_fn is not None) else None), agent_fn=_agent_fn,
+                         review=_review_cfg(a.review_config))
     except BudgetExceeded as e:
         print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
         return 1
@@ -250,9 +268,16 @@ def cmd_push_scores(a):
 def cmd_gate(a):
     """비교 결과 + 정책 -> release 결정. 승인 전에는 not_ready 로 차단한다(--allow-not-ready 는 PR 코멘트처럼 release 가 아닌 용도)."""
     from . import policy as pol
+    from . import policy_resolve as prs
     _stdout()
+    g = lambda k: getattr(a, k, None)      # 다른 명령·시험이 만든 인자 객체에는 새 옵션이 없을 수 있다
     try:
-        policy = pol.load(a.policy)
+        if g("attachments"):      # 팀 정책 연결(attachments.yaml): 저장소·브랜치·경로로 정책을 고른다
+            policy = prs.load_attached(a.attachments, repo=g("repo"), branch=g("branch"), paths=g("paths"), tags=g("tags"), checks_dir=g("checks_dir"))
+        elif a.policy:
+            policy = prs.load_policy(a.policy, g("checks_dir"))     # 상속(inherit)이 없는 예전 정책 파일은 그대로 읽힌다
+        else:
+            raise pol.PolicyError("--policy 또는 --attachments 중 하나가 필요하다")
         res = _r(a.cmp)
     except (pol.PolicyError, OSError, ValueError) as e:
         print(f"정책 또는 입력 오류: {e}", file=sys.stderr)
@@ -316,6 +341,61 @@ def cmd_policy(a):
         print(f"오류: {e}", file=sys.stderr)
         return 2
     return 0
+
+
+def cmd_policy_resolve(a):
+    from . import policy as pol
+    from . import policy_resolve as prs
+    _stdout()
+    try:
+        flat, checks = prs.resolve(a.policy, a.checks_dir)
+        pol.load(flat)
+    except (pol.PolicyError, OSError, ValueError) as e:
+        print(f"정책 해석 오류: {e}", file=sys.stderr)
+        return 2
+    r = flat["resolved"]
+    print(f"정책 `{flat.get('name')}` 지문 `{r['digest']}` · 상속 " + " → ".join(r["chain"]))
+    print(f"모드 {flat.get('mode', 'enforce')} · on_warn {flat.get('on_warn', 'pass')} · 규칙 {len(flat.get('rules', []))}개 · 평가 템플릿 "
+          + (", ".join(f"{c['name']}@{c['digest'][:8]}" for c in r["checks"]) or "없음"))
+    for rule in flat.get("rules", []):
+        print("  - " + ", ".join(f"{k}={v}" for k, v in rule.items()))
+    if a.out:
+        import yaml
+        pathlib.Path(a.out).write_text(yaml.safe_dump(flat, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return 0
+
+
+def cmd_checks(a):
+    """평가 템플릿(checks)을 저장된 결과에 적용한다(모델 호출 없음). 일치한 값은 남기지 않고 규칙 이름만 남긴다."""
+    from . import checks as chk
+    from . import adapter
+    _stdout()
+    try:
+        cs = chk.load_many(a.check)
+        doc = chk.apply(_r(a.run), cs)
+        adapter.validate(doc)
+    except (chk.CheckError, OSError, ValueError) as e:
+        print(f"평가 템플릿 오류: {e}", file=sys.stderr)
+        return 2
+    _w(a.out or a.run, doc)
+    for s in chk.declared_summaries(doc).values():
+        print(f"{s['name']}: 평균 {s['mean']} (n={s['n']}, 미측정 {s.get('n_not_measured', 0)}건) · 템플릿 {s['check']['name']}@{s['check']['digest'][:8]}")
+    return 0
+
+
+def cmd_scenario(a):
+    """저장된 출력으로 시나리오를 오프라인 재현한다(모델 호출 없음). 기대 판정과 다르면 종료 코드 1."""
+    from . import scenario as sc
+    _stdout()
+    try:
+        rows = sc.run_all(a.dirs, a.policy, a.checks_dir)
+    except (sc.ScenarioError, OSError, ValueError) as e:
+        print(f"시나리오 오류: {e}", file=sys.stderr)
+        return 2
+    print(sc.markdown(rows))
+    if a.out:
+        _w(a.out, rows)
+    return 0 if all(r.get("match") is not False for r in rows) else 1
 
 
 def cmd_convert(a):
@@ -404,6 +484,11 @@ def cmd_report(a):
     return 0
 
 
+def _now_iso() -> str:
+    import datetime as _d
+    return _d.datetime.now(_d.timezone.utc).isoformat(timespec="seconds")
+
+
 # ---------------------------------------------------------------- review (사람 검토 항목: Claude 임시 판단 -> 사람이 최종 결정)
 def cmd_review(a):
     _stdout()
@@ -422,7 +507,7 @@ def cmd_review(a):
             d = dec.get(c["case_id"])
             if d and c["human_review"]["status"] == "pending":
                 c["human_review"].update({"status": "provisional", "provisional_score": d["score"],
-                                          "reviewer": a.reviewer, "note": d.get("note", "")})
+                                          "reviewer": a.reviewer, "note": d.get("note", ""), "answered_at": _now_iso()})
                 n += 1
         from . import adapter
         adapter.validate(doc)
@@ -435,10 +520,11 @@ def cmd_review(a):
         for c in items:
             d = dec.get(c["case_id"])
             if d:
-                c["human_review"].update({"status": "confirmed", "provisional_score": d["score"],
-                                          "reviewer": a.reviewer, "note": d.get("note", c["human_review"].get("note", ""))})
-                for m in c["metrics"]:
-                    pass
+                hr = c["human_review"]
+                hr.update({"status": "confirmed", "provisional_score": d["score"], "answered_at": _now_iso(),
+                           "reviewer": a.reviewer, "note": d.get("note", hr.get("note", ""))})
+                if hr.get("model_score") is not None:      # #336 최종 결론: 사람 확정 점수가 사람에게 오기 전 점수와 같은가
+                    hr["final_decision"] = "upheld" if float(d["score"]) == float(hr["model_score"]) else "overturned"
                 c["metrics"].append({"name": "human_correct", "domain": "quality", "value": d["score"], "unit": "score_0_1",
                                      "direction": "higher_is_better", "source": "human", "availability": "measured",
                                      "reason": d.get("note", "")})
@@ -455,6 +541,8 @@ def cmd_review(a):
                         f"{md_cell(hr.get('provisional_score'))} | {md_cell(hr.get('note',''))} |")
         md = ["# 사람 검토 항목 리포트", "", f"run: `{doc['run']['run_id']}` ({doc['run']['agent']['model']} / {doc['run']['agent']['prompt_id']})", "",
               "| 케이스 | 상태 | 보낸 이유 | 에이전트 답 | 임시 점수 | 메모 |", "|---|---|---|---|---|---|"] + rows
+        from . import human_queue as hq
+        md += ["", hq.review_stats_markdown(hq.review_stats([c["human_review"] for c in items]))]
         print("\n".join(md))
 
 
@@ -937,6 +1025,9 @@ def cmd_pr_check(a):
         pathlib.Path(a.md).parent.mkdir(parents=True, exist_ok=True)
         pathlib.Path(a.md).write_text(md, encoding="utf-8")
     print(md)
+    if a.mode == "observe":
+        print(f"(관찰 모드: 체크리스트 결정 {res['decision']} 을 기록만 하고 병합을 막지 않는다)")
+        return 0
     return ck.EXIT_CODE[res["decision"]]
 
 
@@ -1084,7 +1175,7 @@ def cmd_gate_stats(a):
             recs.append(gs.load_file(f))
         except gs.StatsError as e:
             skipped.append(str(e))
-    s = gs.summarize(recs, since, until)
+    s = gs.summarize(recs, since, until, warn_counts_as=a.warn_counts_as)
     s["skipped_files"] = len(skipped)
     print(json.dumps(s, ensure_ascii=False, indent=1) if a.format == "json" else gs.markdown(s))
     if skipped:
@@ -1198,6 +1289,7 @@ def main(argv=None):
     r.add_argument("--judge", default=ac.cfg("ARG_JUDGE") or _jd.DEFAULT_MAIN, help="메인 판정 모델(기본 %(default)s, none 이면 판정 없이 규칙 지표만)")
     r.add_argument("--cross-judge", default=ac.cfg("ARG_CROSS_JUDGE") or _jd.DEFAULT_CROSS,
                    help="교차 판정 모델(기본 %(default)s, none 이면 끔). 고위험 라벨 케이스만 한 번 더 채점하고 메인과 갈리면 사람 검토로 보낸다")
+    r.add_argument("--review-config", help="사람 검토로 보낼 기준 YAML(high_risk_labels, ambiguous_low, ambiguous_high, on_cross_disagree). 없으면 기본값(arg/router.py)")
     r.add_argument("--cross-labels", default=",".join(_jd.DEFAULT_CROSS_LABELS), help="교차 판정할 고위험 라벨(쉼표 구분, 기본 %(default)s)")
     r.add_argument("--cross-recheck", action=argparse.BooleanOptionalAction, default=False,
                    help="메인·교차 판정이 갈리면 서로의 판정·이유를 보여 주고 1회 재검토한 뒤, 그래도 갈릴 때만 사람 검토로 보낸다(기본 꺼짐: 갈리자마자 사람 검토. 같은 제공사 구성에서는 재검토가 오판 포착률을 떨어뜨려 켜지 않기를 권한다, docs/judges.md)")
@@ -1240,13 +1332,19 @@ def main(argv=None):
     v.add_argument("--run", required=True); v.add_argument("--decisions"); v.add_argument("--reviewer", default="claude-provisional")
     v.set_defaults(fn=cmd_review)
 
-    g = sub.add_parser("gate"); g.add_argument("cmp"); g.add_argument("--policy", required=True)
+    g = sub.add_parser("gate"); g.add_argument("cmp"); g.add_argument("--policy", help="정책 파일(팀 정책이면 inherit 를 따라 해석)")
+    g.add_argument("--attachments", help="정책 연결 파일(attachments.yaml). --repo/--branch/--paths 로 정책을 고른다")
+    g.add_argument("--repo"); g.add_argument("--branch"); g.add_argument("--paths", nargs="*"); g.add_argument("--tags", nargs="*")
+    g.add_argument("--checks-dir", help="평가 템플릿 폴더(기본: 정책 폴더 옆 checks/)")
     g.add_argument("--out"); g.add_argument("--allow-not-ready", action="store_true")
     g.set_defaults(fn=cmd_gate)
 
     pp = sub.add_parser("policy", help="정책 임계값 점검·보정 제안·승인 기록(모델 호출 없음). 보정은 제안만, 승인은 사람이 명시적으로")
     pp_sub = pp.add_subparsers(dest="policy_cmd", required=True)
     ppc = pp_sub.add_parser("check", help="정책 파일 검증(직접 수정한 뒤 확인)"); ppc.add_argument("policy"); ppc.set_defaults(fn=cmd_policy)
+    ppr = pp_sub.add_parser("resolve", help="팀 정책의 상속(inherit)·규칙 추가/제거/덮어쓰기·평가 템플릿을 펼친 최종 정책과 지문을 보인다")
+    ppr.add_argument("policy"); ppr.add_argument("--checks-dir"); ppr.add_argument("--out", help="펼친 정책 YAML 경로(검토·감사용)")
+    ppr.set_defaults(fn=cmd_policy_resolve)
     ppk = pp_sub.add_parser("calibrate", help="내 비교 결과(케이스별 정오 포함)로 small_drop 임계값 후보를 제안(보정용/검증용 분할)")
     ppk.add_argument("cmp", nargs="+", help="arg compare 가 만든 비교 JSON(퇴행 있는 변경과 없는 변경을 함께)")
     ppk.add_argument("--policy", required=True); ppk.add_argument("--truth", help="실제 퇴행 여부 JSON {비교 이름(head run_id): true/false}. 없으면 기본 정의")
@@ -1279,6 +1377,8 @@ def main(argv=None):
     gst.add_argument("--api", help="ARG 서버 주소: 서버의 결정 기록으로 집계(오탐·미탐 표시 포함, #183)"); gst.add_argument("--project")
     gst.add_argument("--since"); gst.add_argument("--until", help="ISO 날짜(파일 수정 시각 기준). until 은 포함하지 않음")
     gst.add_argument("--format", choices=["md", "json"], default="md")
+    gst.add_argument("--warn-counts-as", choices=["both", "blocked", "passed", "by_approval"], default="both",
+                     help="warn 결정을 오탐·미탐 분모 어디에 넣을지(팀이 정함, #338). both=양쪽(기본, 예전 동작), by_approval=승인 대기였던 warn 만 막은 것으로")
     gst.set_defaults(fn=cmd_gate_stats)
     us_ = sub.add_parser("usage", help="저장된 결과 파일의 토큰·비용 합산(읽기 전용, #130)")
     us_.add_argument("paths", nargs="+", help="결과·비교·결정 JSON 파일 또는 폴더")
@@ -1395,7 +1495,20 @@ def main(argv=None):
     pc.add_argument("--head", default="HEAD"); pc.add_argument("--checklist", help="사용자 체크리스트 YAML(기본에 얹는다)")
     pc.add_argument("--arg-result", help="회귀 비교 판정 JSON(arg gate --out). 프롬프트·모델 설정 변경 PR 의 근거로 쓴다")
     pc.add_argument("--llm", help="LLM 항목을 이 모델로 판정(실제 호출·비용 발생)"); pc.add_argument("--max-diff-chars", type=int, default=12000)
-    pc.add_argument("--out", help="결과 JSON 경로"); pc.add_argument("--md", help="PR 코멘트용 마크다운 경로"); pc.set_defaults(fn=cmd_pr_check)
+    pc.add_argument("--out", help="결과 JSON 경로"); pc.add_argument("--md", help="PR 코멘트용 마크다운 경로")
+    pc.add_argument("--mode", choices=["enforce", "observe"], default="enforce",
+                    help="#349: observe 면 체크리스트 결과를 기록만 하고 종료 코드 0(회귀 게이트의 관찰 모드와 따로 정한다). 입력 오류(2)는 그대로")
+    pc.set_defaults(fn=cmd_pr_check)
+    ck_ = sub.add_parser("checks", help="평가 템플릿(checks) 도구(#331~#333)")
+    ck_sub = ck_.add_subparsers(dest="checks_cmd", required=True)
+    cka = ck_sub.add_parser("apply", help="저장된 결과 파일에 평가 템플릿을 적용해 선언 지표를 붙인다(모델 호출 없음)")
+    cka.add_argument("run"); cka.add_argument("--check", nargs="+", required=True, help="평가 템플릿 YAML(여러 개)"); cka.add_argument("--out")
+    cka.set_defaults(fn=cmd_checks)
+    scn = sub.add_parser("scenario", help="시나리오(뉴스·CI 데이터 기반) 오프라인 재현과 기대 판정 대조(#339·#340, 모델 호출 없음)")
+    scn_sub = scn.add_subparsers(dest="scenario_cmd", required=True)
+    scr = scn_sub.add_parser("run"); scr.add_argument("dirs", nargs="+", help="scenarios/<id> 폴더")
+    scr.add_argument("--policy", nargs="+", required=True, help="대조할 팀 정책 파일들"); scr.add_argument("--checks-dir"); scr.add_argument("--out")
+    scr.set_defaults(fn=cmd_scenario)
 
     gn = sub.add_parser("gen", help="생성형 평가(#129): 명세+시드로 케이스를 만들고 오라클이 정답을 확정")
     gn_sub = gn.add_subparsers(dest="gen_cmd", required=True)

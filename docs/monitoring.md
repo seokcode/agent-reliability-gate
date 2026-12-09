@@ -47,3 +47,13 @@ ARG 는 **표준 형식으로 내보내기만 합니다.** 수집·저장·시�
 ## 4. 한계
 - 로그를 어디로 보낼지는 ARG 가 정하지 않습니다(stdout → 클러스터 로그 수집기).
 - 대시보드·알림 규칙은 제공하지 않습니다(웹 내 앱 도메인 대시보드는 이슈 #15).
+
+## 결정 지표의 `mode` 라벨 (#348)
+
+`arg_gate_decisions_total{decision, mode}`: `mode` 는 `enforce` 또는 `observe` 다. 관찰 모드의 `fail` 은 병합을 막지 않았으므로 차단 알람에는 `mode="enforce"` 만 쓴다.
+
+```promql
+sum(increase(arg_gate_decisions_total{decision=~"fail|not_ready", mode="enforce"}[1h]))
+```
+
+결정 통계 API(`/v1/projects/{slug}/decisions/stats`)의 `enforced_blocked` 는 enforce 결정 중 fail·not_ready 비율이고, `awaiting_approval` 은 팀 정책으로 승인 대기가 된 warn 건수다. `blocked_ratio` 는 결정 값 기준이라 관찰 기간에는 실제 차단 비율이 아니다.

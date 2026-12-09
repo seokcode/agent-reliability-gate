@@ -64,3 +64,4 @@ tmp/
 *.local.txt
 *.session
 .arg-session*
+panel/

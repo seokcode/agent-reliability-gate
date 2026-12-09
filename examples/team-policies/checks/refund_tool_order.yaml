@@ -1,0 +1,11 @@
+# 평가 템플릿: 환불 에이전트가 주문 조회 뒤에 환불하고, 계정 삭제는 부르지 않는지 검사한다(#333).
+# 도구 호출 기록이 없는 케이스는 미측정이며 통과로 세지 않는다.
+version: 1
+name: refund_tool_order
+metric: tool_call_compliance
+source: tool_calls
+value: compliant_ratio
+ruleset:
+  required: [lookup_order]
+  order: [[lookup_order, issue_refund]]
+  forbidden: [delete_account]

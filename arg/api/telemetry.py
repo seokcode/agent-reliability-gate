@@ -76,7 +76,8 @@ class Telemetry:
         self.latency = Histogram("arg_api_request_seconds", "ARG API 요청 지연(초)", ["method", "route"], buckets=BUCKETS, registry=r)
         self.runs = Counter("arg_eval_runs_total", "끝난 평가 실행 수", ["status"], registry=r)
         self.run_seconds = Histogram("arg_eval_run_seconds", "평가 실행 시간(초)", ["status"], buckets=BUCKETS, registry=r)
-        self.decisions = Counter("arg_gate_decisions_total", "release 결정 수", ["decision"], registry=r)
+        # mode 라벨(#348): observe 의 fail 과 실제 차단을 알람에서 구분한다. 값은 enforce|observe 둘뿐이라 카디널리티 부담이 없다
+        self.decisions = Counter("arg_gate_decisions_total", "release 결정 수", ["decision", "mode"], registry=r)
         self.build = Gauge("arg_build_info", "빌드 정보", ["version"], registry=r)
         self.build.labels(version=VERSION).set(1)
         self.log = logging.getLogger("arg.access")
@@ -87,8 +88,8 @@ class Telemetry:
         if seconds is not None and seconds >= 0:
             self.run_seconds.labels(status=status).observe(seconds)
 
-    def decision(self, decision: str) -> None:
-        self.decisions.labels(decision=decision).inc()
+    def decision(self, decision: str, mode: str = "enforce") -> None:
+        self.decisions.labels(decision=decision, mode=mode if mode in ("enforce", "observe") else "enforce").inc()
 
     # ----- /metrics
     def exposition(self) -> tuple[bytes, str]:

@@ -1,0 +1,5 @@
+# 첫 적용 팀: 병합을 막지 않고 판정만 기록한다(observe, #328). 루트 정책이 allow_team_observe: true 라 켤 수 있다.
+version: 1
+name: team-pilot-observe
+inherit: org-baseline
+mode: observe

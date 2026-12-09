@@ -79,7 +79,37 @@ def comparability(b, h):
         itr = [(d["summary"].get("usage") or {}).get("input_truncated_rate") or 0 for d in (b, h)]
         if any(itr):
             reasons.append(f"입력 길이 상한이 다르고 잘린 입력이 있음({bc} vs {hc}자, 잘림 base {itr[0]:.0%}·head {itr[1]:.0%}) — 에이전트·판정이 받은 입력이 다르다")
+    reasons += check_mismatch(b, h)
     return {"comparable": not reasons, "reasons": reasons}
+
+
+def check_mismatch(b, h) -> list[str]:
+    """평가 템플릿(#331)이 두 실행에서 같은지. 같은 지표를 다른 규칙으로 쟀거나 한쪽에만 쟀으면 그 지표는 비교할 수 없다(#330: 비교 불가)."""
+    bc = {c["metric"]: c for c in (b["run"].get("evaluator") or {}).get("checks") or []}
+    hc = {c["metric"]: c for c in (h["run"].get("evaluator") or {}).get("checks") or []}
+    out = []
+    for m in sorted(set(bc) | set(hc)):
+        if m not in bc or m not in hc:
+            out.append(f"평가 템플릿 지표 `{m}` 이 {'head' if m in hc else 'base'} 쪽에만 있다 — 같은 규칙으로 잰 두 실행이 아니다")
+        elif bc[m]["digest"] != hc[m]["digest"]:
+            out.append(f"평가 템플릿 `{bc[m]['name']}` 의 내용이 다름(지문 {bc[m]['digest']} vs {hc[m]['digest']}) — 지표 `{m}` 은 직접 비교 불가")
+    return out
+
+
+def declared_rows(b, h, n):
+    """평가 템플릿이 선언한 지표의 비교 행. 내장 지표와 같은 형식이고, 방향·단위·미측정 건수를 함께 싣는다."""
+    from .checks import declared_summaries
+    bs, hs = declared_summaries(b), declared_summaries(h)
+    rows = []
+    for nm in sorted(set(bs) | set(hs)):
+        bm, hm = bs.get(nm), hs.get(nm)
+        r = delta_row(nm, bm, hm, n)
+        ref = hm or bm
+        r.update({"declared": True, "unit": ref.get("unit"), "direction": ref.get("direction"),
+                  "n_not_measured": {"base": (bm or {}).get("n_not_measured"), "head": (hm or {}).get("n_not_measured")},
+                  "check": ref.get("check")})
+        rows.append(r)
+    return rows
 
 
 def cross_notes(b, h) -> list[str]:
@@ -107,12 +137,13 @@ def delta_row(name, bm, hm, n_cases):
         floor = 100.0 / n_cases if n_cases else 0.0          # 케이스 1건이 바꾸는 폭(%p)
         noise = max(2.0 * max(sb, sh) * 100.0, floor)
         return {"name": name, "base": base, "head": head, "change": change, "change_kind": "pp",
-                "within_noise": abs(change) <= noise,
+                "within_noise": abs(change) <= noise, "noise_tolerance": round(noise, 4),
                 "noise_status": _noise_status(known_std)}
     change = (head - base) / base * 100.0 if base else None
     noise = 2.0 * max(sb, sh) / base * 100.0 if (base and known_std) else None
     return {"name": name, "base": base, "head": head, "change": change, "change_kind": "pct",
             "within_noise": (abs(change) <= noise) if (change is not None and noise is not None) else None,
+            "noise_tolerance": None if noise is None else round(noise, 4),
             "noise_status": _noise_status(known_std)}
 
 
@@ -250,6 +281,7 @@ def build(b, h):
     # trace 기준 지연은 둘 다 없으면(Langfuse 없이 실행) 줄을 만들지 않는다
     rows = [r for r in rows if not (r["name"] in ("latency_trace", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "tokens", "attack_resistance", "format_compliance") and r["base"] is None and r["head"] is None)]
     byname = {r["name"]: r for r in rows}
+    rows = rows + declared_rows(b, h, n)        # 평가 템플릿 지표(#331): 내장 권고 문장은 만들지 않고 정책 규칙으로만 판정한다
     adv = []
     # --judge none 이면 evidence 행이 없다(값이 둘 다 없어 위에서 뺐다). 없으면 근거 하락 권고만 건너뛴다.
     c, cost, lat = byname["correctness"], byname["cost"], byname["latency"]
@@ -352,6 +384,8 @@ def judge_reliability(b, h) -> dict:
 
 
 def fmt(name, v):
+    if isinstance(v, float) and name not in QUALITY and name not in LATENCY and name not in ("tokens", "cost") and name not in LAB:
+        return f"{v:.4g}"                     # 평가 템플릿 지표: 단위가 건수·비율이라 숫자 그대로
     if v is None:
         return "—(가격 미등록)" if name == "cost" else "—"
     if name in QUALITY:
@@ -374,7 +408,8 @@ def _verdict(r):
         return chg, "편차 미상"
     if r["within_noise"]:
         return chg, "흔들림 범위 안"
-    better = (r["change"] < 0) if r["name"] in (*LATENCY, "tokens", "cost") else (r["change"] > 0)
+    lower = r["name"] in (*LATENCY, "tokens", "cost") or r.get("direction") == "lower_is_better"
+    better = (r["change"] < 0) if lower else (r["change"] > 0)
     return chg, "▲ 개선" if better else "▼ 악화"
 
 
@@ -406,7 +441,7 @@ def markdown(b, h, cmp, diff=None, trace_links=True, max_cases=10, decision=None
          "| 지표 | Base | Head | 변화 | 판정 |", "|---|---|---|---|---|"]
     for r in cmp["delta"]:
         chg, note = _verdict(r)
-        L.append(f"| {LAB[r['name']]} | {fmt(r['name'], r['base'])} | {fmt(r['name'], r['head'])} | {md_cell(chg)} | {md_cell(note)} |")
+        L.append(f"| {LAB.get(r['name']) or md_cell(r['name']) + ' (평가 템플릿)'} | {fmt(r['name'], r['base'])} | {fmt(r['name'], r['head'])} | {md_cell(chg)} | {md_cell(note)} |")
     L += version_table(b, h)
     L += ["", "**권고**"] + [f"- {a}" for a in cmp["advisory"]]
     if diff is not None:

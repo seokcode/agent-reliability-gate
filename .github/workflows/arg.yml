@@ -23,6 +23,19 @@ jobs:
     runs-on: [self-hosted, arg-ci]
     steps:
       - uses: actions/checkout@v4
+      # #349: 정책은 PR head 가 아니라 base 커밋에서 읽는다. PR 이 policies/default.yaml 을 고쳐(mode: observe, approval 등) 차단을 끌 수 없다
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .arg-base
+          sparse-checkout: |
+            policies
+            checks
+      - name: 정책 경로 고르기(base 우선)
+        run: |
+          if [ -f .arg-base/policies/default.yaml ]; then echo "ARG_POLICY=.arg-base/policies/default.yaml" >> "$GITHUB_ENV";
+          else echo "ARG_POLICY=policies/default.yaml" >> "$GITHUB_ENV"; fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -31,7 +44,7 @@ jobs:
       - name: Compare base vs head
         run: arg compare ci/fixtures/base.json ci/fixtures/head.json --out-dir out --name cmp
       - name: Release 결정 (보고용; 승인 전 not_ready 는 실패로 보지 않는다)
-        run: arg gate out/cmp.json --policy policies/default.yaml --allow-not-ready --out out/gate.json | tee out/gate.md || echo "decision exit=$?"
+        run: arg gate out/cmp.json --policy "$ARG_POLICY" --allow-not-ready --out out/gate.json | tee out/gate.md || echo "decision exit=$?"
       - name: Job summary
         run: |
           arg report out/cmp.json --format summary >> "$GITHUB_STEP_SUMMARY"

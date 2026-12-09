@@ -11,14 +11,23 @@ export function runStatusCounts(runs: RunRow[]): Record<RunStatus, number> {
 }
 
 /** 최종 결정(예외 승인 반영)별 개수. overridden 은 예외 승인으로 통과 처리된 건수다. */
-export function decisionCounts(ds: DecisionRow[]): { byDecision: Record<Decision, number>; overridden: number; total: number } {
+export function decisionCounts(ds: DecisionRow[]): { byDecision: Record<Decision, number>; overridden: number; total: number; observed: number; observedWouldBlock: number; enforcedBlocked: number } {
   const by = Object.fromEntries(DECISIONS.map((d) => [d, 0])) as Record<Decision, number>
-  let overridden = 0
+  let overridden = 0, observed = 0, observedWouldBlock = 0, enforcedBlocked = 0
   for (const d of ds) {
     if (d.effective_decision in by) by[d.effective_decision] += 1
     if (d.overridden_by) overridden += 1
+    if (d.mode === 'observe') { observed += 1; if (d.effective_decision === 'fail' || d.effective_decision === 'not_ready') observedWouldBlock += 1 }
+    else if (blocksMerge(d)) enforcedBlocked += 1
   }
-  return { byDecision: by, overridden, total: ds.length }
+  // #348: observe 의 fail 은 병합을 막지 않았다. 실제로 막은 건수(enforcedBlocked)와 관찰만 한 건수를 따로 센다
+  return { byDecision: by, overridden, total: ds.length, observed, observedWouldBlock, enforcedBlocked }
+}
+
+/** 이 결정이 실제로 병합을 막았나(#348). observe 는 막지 않는다. 승인 대기 warn(#329)은 승인(override) 전까지 막는다. */
+export function blocksMerge(d: Pick<DecisionRow, 'effective_decision' | 'mode' | 'requires_approval' | 'overridden_by'>): boolean {
+  if (d.mode === 'observe') return false
+  return d.effective_decision === 'fail' || d.effective_decision === 'not_ready' || (d.effective_decision === 'warn' && !!d.requires_approval && !d.overridden_by)
 }
 
 /** 통과율 = (pass + warn) / 전체. warn 은 차단하지 않으므로 통과로 센다. 결정이 없으면 null(0% 와 구분). */

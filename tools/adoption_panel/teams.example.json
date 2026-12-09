@@ -1,0 +1,28 @@
+{
+  "_note": "도입 팀 프로필 예시(합성). share 는 비율이며 init 이 최대 나머지 방식으로 팀 수에 맞춰 나눈다.",
+  "segments": [
+    {"name": "고객지원 RAG 챗봇", "share": 0.3},
+    {"name": "환불·주문 처리 도구 호출 에이전트", "share": 0.3},
+    {"name": "CI 실패 원인 분석 에이전트", "share": 0.2},
+    {"name": "사내 문서 요약 배치", "share": 0.2}
+  ],
+  "stacks": [
+    {"name": "GitHub Actions + LangGraph", "share": 0.4},
+    {"name": "GitHub Actions + OpenAI Agents SDK", "share": 0.4},
+    {"name": "자체 러너", "share": 0.2}
+  ],
+  "risk_profiles": [
+    {"name": "엄격(경고도 승인 대기, PII 고정 차단)", "share": 0.25},
+    {"name": "보통(조직 기본 정책 그대로)", "share": 0.25},
+    {"name": "관대(observe 로 시작)", "share": 0.25},
+    {"name": "비용 우선(비용 증가 차단, 품질 유지 + 비용 감소는 개선 표시)", "share": 0.25}
+  ],
+  "constraints": [
+    "실제 로그를 외부에 공유할 수 없다",
+    "PR 당 대기 5분 이내",
+    "모델 비용에 민감하다",
+    "보안팀 승인이 필요하다",
+    "정답 라벨이 없다",
+    "도구 호출 기록(trace)을 아직 저장하지 않는다"
+  ]
+}

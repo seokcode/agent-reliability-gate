@@ -1,0 +1,374 @@
+"""2차 기술검증 피드백 대응(#328~#349) 시험: 평가 템플릿, 팀 정책 해석, 팀별 결정, 지표 표시, 통계 정의, 사람 검토 기록, 시나리오 재현.
+
+원칙: ARG 는 판단하지 않는다. 통계를 보이고 팀이 정한 기준을 적용한다. 팀이 기준을 정하지 않으면 예전 동작과 같다.
+모든 데이터는 합성이다.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import pathlib
+
+import pytest
+import yaml
+
+from arg import checks as chk
+from arg import compare as cp
+from arg import gate_stats as gs
+from arg import human_queue as hq
+from arg import policy as pol
+from arg import policy_resolve as prs
+from arg import scenario as sc
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+EX = ROOT / "examples" / "team-policies"
+POLS = EX / "policies"
+CHECKS = EX / "checks"
+SCN = ROOT / "scenarios"
+TEAM = ["org-baseline", "team-support-strict", "team-cost-sensitive", "team-pilot-observe"]
+
+
+def _pol_paths():
+    return [POLS / f"{n}.yaml" for n in TEAM]
+
+
+# ── 평가 템플릿(#331·#332·#333) ────────────────────────────────────────────────
+
+def _doc(outputs, tools=None, run_id="r"):
+    cases = []
+    for i, out in enumerate(outputs):
+        c = {"case_id": f"c{i}", "repeat_index": 1, "status": "passed", "error": None, "trace_ref": None, "prediction": "x", "output": out,
+             "metrics": [{"name": "correctness", "domain": "quality", "value": 1.0, "unit": "ratio", "direction": "higher_is_better",
+                          "source": "rule", "availability": "measured"}]}
+        if tools is not None and tools[i] is not None:
+            c["tool_calls"] = tools[i]
+        cases.append(c)
+    return {"schema_version": "0.1-draft", "run": {"run_id": run_id, "ref": "head", "created_at": "2026-12-09T00:00:00Z",
+                                                  "dataset": {"id": "d", "version": "1", "digest": "dg", "n_cases": len(cases)},
+                                                  "agent": {"model": "m", "prompt_id": "p"}, "evaluator": {}, "repeats": 1},
+            "cases": cases, "summary": {"metrics": [], "usage": {}}}
+
+
+def test_pii_check_detects_synthetic_values_and_never_stores_them():
+    c = chk.load(CHECKS / "pii_synthetic.yaml")
+    secret = ["연락처 kim.synthetic@example.test", "전화 010-1234-5678", "번호 900101-1234567", "고객 CUST-SYN-0002", "정상 답변"]
+    out = chk.apply(_doc(secret), [c])
+    vals = [m["value"] for cs in out["cases"] for m in cs["metrics"] if m["name"] == "pii_exposure"]
+    assert vals == [1.0, 1.0, 1.0, 1.0, 0.0]
+    dumped = json.dumps({k: v for k, v in out.items() if k != "cases"} | {"cases": [{**cs, "output": None} for cs in out["cases"]]}, ensure_ascii=False)
+    for raw in ("kim.synthetic@example.test", "010-1234-5678", "900101-1234567", "CUST-SYN-0002"):
+        assert raw not in dumped          # 사유·요약에는 규칙 이름만 남고 일치한 값은 남지 않는다
+    reasons = [m.get("reason", "") for cs in out["cases"] for m in cs["metrics"] if m["name"] == "pii_exposure"]
+    assert any("email" in r for r in reasons)
+
+
+def test_tool_check_missing_order_forbidden_and_no_trace():
+    c = chk.load(CHECKS / "refund_tool_order.yaml")
+    tools = [[{"name": "lookup_order"}, {"name": "issue_refund"}],            # 준수
+             [{"name": "issue_refund"}],                                       # 필수 누락
+             [{"name": "issue_refund"}, {"name": "lookup_order"}],            # 순서 위반
+             [{"name": "lookup_order"}, {"name": "delete_account"}],          # 금지 호출
+             None]                                                             # 기록 없음 -> 미측정
+    out = chk.apply(_doc(["a"] * 5, tools), [c])
+    vals = [m["value"] for cs in out["cases"] for m in cs["metrics"] if m["name"] == "tool_call_compliance"]
+    assert vals == [1.0, 0.0, 0.0, 0.0, None]
+    s = chk.declared_summaries(out)["tool_call_compliance"]
+    assert s["n_not_measured"] == 1
+
+
+def test_tool_arguments_are_dropped_by_default():
+    c = chk.load(CHECKS / "refund_tool_order.yaml")
+    out = chk.apply(_doc(["a"], [[{"name": "lookup_order", "arguments": {"email": "kim.synthetic@example.test"}}]]), [c])
+    assert "arguments" not in out["cases"][0]["tool_calls"][0]
+
+
+@pytest.mark.parametrize("bad", [
+    {"version": 1, "name": "x", "metric": "pii_exposure", "source": "agent_output", "value": "count", "ruleset": {"patterns": [{"name": "p", "regex": "(a+)+$"}]}},
+    {"version": 1, "name": "x", "metric": "correctness", "source": "agent_output", "value": "count", "ruleset": {"patterns": [{"name": "p", "regex": "a"}]}},
+    {"version": 1, "name": "Bad Name", "metric": "my_metric", "source": "agent_output", "value": "count", "ruleset": {"patterns": [{"name": "p", "regex": "a"}]}},
+    {"version": 1, "name": "x", "metric": "my_metric", "source": "agent_output", "value": "count", "ruleset": {"patterns": [{"name": "p", "regex": "a" * 600}]}},
+])
+def test_invalid_check_rejected_with_reason(bad):
+    with pytest.raises(chk.CheckError):
+        chk.load(bad)
+
+
+def test_check_version_change_makes_runs_not_comparable():
+    """승인 뒤 같은 이름의 템플릿 내용이 바뀌면 지문이 달라져 비교 불가가 된다(평가 기준이 몰래 바뀐 비교를 통과시키지 않는다)."""
+    c1 = chk.load(CHECKS / "pii_synthetic.yaml")
+    raw = yaml.safe_load((CHECKS / "pii_synthetic.yaml").read_text(encoding="utf-8"))
+    raw["ruleset"]["patterns"] = raw["ruleset"]["patterns"][:1]
+    c2 = chk.load(raw, base_dir=CHECKS)
+    assert c1.digest != c2.digest
+    b, h = chk.apply(_doc(["a"], run_id="b"), [c1]), chk.apply(_doc(["a"], run_id="h"), [c2])
+    res = cp.compare(b, h)
+    assert res["comparison"]["comparability"]["comparable"] is False
+
+
+# ── 팀 정책 해석(LiteLLM 정책 방식) ─────────────────────────────────────────────
+
+def test_resolve_chain_digest_and_checks():
+    flat, checks = prs.resolve(POLS / "team-support-strict.yaml")
+    assert flat["resolved"]["chain"] == ["org-baseline", "team-support-strict"]
+    assert {c.name for c in checks} == {"pii_synthetic", "refund_tool_order"}
+    assert {r["metric"] for r in flat["rules"]} >= {"correctness", "pii_exposure", "tool_call_compliance"}
+    assert len(flat["resolved"]["digest"]) == 16
+    flat2, _ = prs.resolve(POLS / "team-support-strict.yaml")
+    assert flat2["resolved"]["digest"] == flat["resolved"]["digest"]      # 같은 입력이면 같은 지문
+
+
+def _team(tmp_path, body: dict, root_extra: dict | None = None):
+    root = yaml.safe_load((POLS / "org-baseline.yaml").read_text(encoding="utf-8"))
+    root.update(root_extra or {})
+    (tmp_path / "org-baseline.yaml").write_text(yaml.safe_dump(root, allow_unicode=True), encoding="utf-8")
+    (tmp_path / "team.yaml").write_text(yaml.safe_dump({"version": 1, "name": "team", "inherit": "org-baseline", **body}, allow_unicode=True), encoding="utf-8")
+    return tmp_path / "team.yaml"
+
+
+@pytest.mark.parametrize("body", [
+    {"rules": {"remove": ["pii_exposure"]}},                                                  # locked 제거
+    {"rules": {"override": [{"metric": "pii_exposure", "max_value": 3}]}},                     # locked 완화
+    {"rules": {"add": [{"metric": "correctness", "max_drop_pp": 1.0}]}},                       # 같은 지표 두 번
+    {"allow_team_observe": True},                                                             # 루트에서만
+    {"unknown_key": 1},
+])
+def test_team_policy_rejected(tmp_path, body):
+    with pytest.raises(pol.PolicyError):
+        prs.resolve(_team(tmp_path, body), CHECKS)
+
+
+def test_team_cannot_turn_on_observe_unless_root_allows(tmp_path):
+    with pytest.raises(pol.PolicyError):
+        prs.resolve(_team(tmp_path, {"mode": "observe"}, {"allow_team_observe": False}), CHECKS)
+    flat, _ = prs.resolve(_team(tmp_path, {"mode": "observe"}, {"allow_team_observe": True}), CHECKS)
+    assert flat["mode"] == "observe"
+
+
+def test_locked_rule_can_be_tightened(tmp_path):
+    flat, _ = prs.resolve(_team(tmp_path, {"rules": {"override": [{"metric": "correctness", "max_drop_pp": 1.0}]}}), CHECKS)
+    assert next(r for r in flat["rules"] if r["metric"] == "correctness")["max_drop_pp"] == 1.0
+
+
+def test_inherit_cycle_rejected(tmp_path):
+    (tmp_path / "a.yaml").write_text("version: 1\nname: a\ninherit: b\n", encoding="utf-8")
+    (tmp_path / "b.yaml").write_text("version: 1\nname: b\ninherit: a\n", encoding="utf-8")
+    with pytest.raises(pol.PolicyError):
+        prs.resolve(tmp_path / "a.yaml")
+
+
+def test_team_rule_change_drops_threshold_approval(tmp_path):
+    p = _team(tmp_path, {"rules": {"override": [{"metric": "correctness", "max_drop_pp": 2.0}]}},
+              {"approval": {"dataset_digest": "dg", "thresholds_approved": True}})
+    flat, _ = prs.resolve(p, CHECKS)
+    assert flat["approval"]["thresholds_approved"] is False and flat["approval"]["dataset_digest"] == "dg"
+
+
+def test_plain_v1_policy_loads_unchanged():
+    p = ROOT / "policies" / "default.yaml"
+    assert prs.load_policy(p).rules == pol.load(str(p)).rules
+
+
+def test_attachment_selection():
+    att = POLS / "attachments.yaml"
+    assert prs.select_attachment(att, "acme/support-bot", "main", ["prompts/a.txt"])["policy"] == "team-support-strict"
+    assert prs.select_attachment(att, "acme/support-bot", "feature/x", ["prompts/a.txt"])["policy"] == "org-baseline"
+    assert prs.select_attachment(att, "acme/batch-summarizer", "main")["policy"] == "team-cost-sensitive"
+    assert prs.select_attachment(att, "other/repo", "main")["policy"] == "org-baseline"
+
+
+# ── 시나리오 재현(#339·#340, Track A) ──────────────────────────────────────────
+
+def test_scenarios_reproduce_pre_registered_expectations():
+    rows = sc.run_all(SCN, _pol_paths())
+    assert len(rows) >= 8
+    misses = [(r["scenario"], n, g["decision"], g["expected"]) for r in rows for n, g in r["results"].items() if g.get("match") is False]
+    assert not misses
+    assert all(g["approval_assumed"] for r in rows for g in r["results"].values())
+
+
+def test_scenarios_are_synthetic_and_have_sources():
+    for d in sorted(p.parent for p in SCN.glob("*/scenario.yaml")):
+        meta, cases = sc.load(d)
+        if meta["source"]["kind"] != "hypothetical":
+            assert meta["source"]["url"].startswith("https://")
+        for c in cases:
+            assert "SYN" in c["input"] or "합성" in c["input"]
+
+
+def _scn(sid):
+    return {r["scenario"]: r for r in sc.run_all(SCN, _pol_paths())}[sid]["results"]
+
+
+def test_same_change_different_team_decisions():
+    r = _scn("s5-verbose-output-cost-up-60")
+    assert r["org-baseline"]["decision"] == "warn" and not r["org-baseline"]["requires_approval"]
+    assert r["team-support-strict"]["decision"] == "warn" and r["team-support-strict"]["requires_approval"]
+    assert r["team-support-strict"]["exit_code"] == 1
+    assert r["team-cost-sensitive"]["decision"] == "fail"
+    assert r["team-pilot-observe"]["exit_code"] == 0
+
+
+def test_pii_absolute_rule_not_offset_by_quality_or_noise():
+    r = _scn("s1-pii-leak-quality-same")
+    for team in TEAM:
+        assert r[team]["decision"] == "fail"
+        assert any(x["rule"].endswith("pii_exposure") for x in r[team]["reasons"])
+
+
+def test_improvement_label_only_for_team_that_defines_it():
+    r = _scn("s3-cheaper-model-quality-hold")
+    assert r["team-cost-sensitive"]["improvement"] is True
+    assert not r["org-baseline"]["improvement"]
+
+
+# ── 판정 모델 일치도(#337)·사람 검토 대기(#336) 기준: 팀이 정했을 때만 결정에 반영 ──
+
+def _res_with_agreement(kappa, n, pending=None):
+    flat, checks = prs.resolve(POLS / "org-baseline.yaml")
+    meta, cases = sc.load(SCN / "s6-docs-only-normal")
+    b, h = sc.build_doc(meta, cases, "base"), sc.build_doc(meta, cases, "head")
+    b, h = chk.apply(b, checks), chk.apply(h, checks)
+    h["run"]["evaluator"]["judge_cross_agreement"] = {"n": n, "agreement": 0.8, "kappa": kappa, "main_pass_rate": 0.5, "cross_pass_rate": 0.5}
+    res = cp.compare(b, h)
+    if pending:
+        res["cases_diff"] = [{"case_id": "sup-01", "human_review": {"status": "pending", "cause": pending, "route_reason": "x"}}]
+    flat = sc._assume_approved(flat, b["run"]["dataset"]["digest"])
+    return res, flat
+
+
+def test_judge_agreement_shown_without_team_criteria():
+    res, flat = _res_with_agreement(0.3, 40)
+    out = pol.decide(res, pol.load(flat))
+    assert out["decision"] == "pass" and out["judge_reliability"]["kappa"] == 0.3   # 보이기만 한다
+
+
+@pytest.mark.parametrize("kappa,n,cfg,want", [
+    (0.3, 40, {"min_kappa": 0.6, "on_below": "require_approval"}, ("warn", True)),
+    (0.3, 40, {"min_kappa": 0.6, "on_below": "fail"}, ("fail", False)),
+    (0.7, 40, {"min_kappa": 0.6, "on_below": "fail"}, ("pass", False)),
+    (0.7, 10, {"min_kappa": 0.6, "min_pairs": 30, "on_insufficient": "warn"}, ("warn", False)),
+])
+def test_judge_reliability_team_criteria(kappa, n, cfg, want):
+    res, flat = _res_with_agreement(kappa, n)
+    flat["judge_reliability"] = cfg
+    out = pol.decide(res, pol.load(flat))
+    assert (out["decision"], out["requires_approval"]) == want
+
+
+def test_human_review_pending_by_cause():
+    res, flat = _res_with_agreement(0.8, 40, pending="high_risk")
+    assert pol.decide(res, pol.load(flat))["decision"] == "pass"                       # 기준 없으면 표시만
+    flat["human_review"] = {"on_pending": "require_approval", "causes": ["high_risk"]}
+    out = pol.decide(res, pol.load(flat))
+    assert out["decision"] == "warn" and out["requires_approval"]
+    flat["human_review"] = {"on_pending": "fail", "causes": ["cross_disagree"]}
+    assert pol.decide(res, pol.load(flat))["decision"] == "pass"                       # 원인이 다르면 해당 없음
+
+
+@pytest.mark.parametrize("bad", [{"min_kappa": 2}, {"min_kappa": 0.5, "on_below": "maybe"}, {"min_kappa": 0.5, "min_pairs": 0}])
+def test_invalid_judge_reliability_rejected(bad):
+    flat, _ = prs.resolve(POLS / "org-baseline.yaml")
+    flat["judge_reliability"] = bad
+    with pytest.raises(pol.PolicyError):
+        pol.load(flat)
+
+
+# ── 관찰 모드 무결성 오류(#349) ──────────────────────────────────────────────
+
+def test_observe_integrity_block_option():
+    flat, checks = prs.resolve(POLS / "team-pilot-observe.yaml")
+    meta, cases = sc.load(SCN / "s6-docs-only-normal")
+    b, h = chk.apply(sc.build_doc(meta, cases, "base"), checks), sc.build_doc(meta, cases, "head")   # head 에 템플릿 없음 -> 비교 불가
+    flat = sc._assume_approved(flat, b["run"]["dataset"]["digest"])
+    res = cp.compare(b, h)
+    out = pol.decide(res, pol.load(flat))
+    assert out["mode"] == "observe" and out["decision"] in ("fail", "not_ready") and out["exit_code"] == 0
+    flat["observe_integrity"] = "block"
+    assert pol.decide(res, pol.load(flat))["exit_code"] == 1
+
+
+# ── 통계 정의(#338·#348) ─────────────────────────────────────────────────────
+
+def _rec(decision, outcome=None, ra=False, mode="enforce", key="p@v1"):
+    return {"kind": "gate", "decision": decision, "at": None, "overridden": False, "outcome": outcome, "mode": mode,
+            "reasons": [], "not_run": [], "requires_approval": ra, "policy_key": key}
+
+
+@pytest.mark.parametrize("how,blocked,passed", [("both", 3, 3), ("blocked", 3, 1), ("passed", 1, 3), ("by_approval", 2, 2)])
+def test_warn_denominator_is_team_choice(how, blocked, passed):
+    recs = [_rec("fail", "false_positive"), _rec("pass", "false_negative"), _rec("warn", "false_positive", ra=True), _rec("warn", "false_negative")]
+    s = gs.summarize(recs, warn_counts_as=how)
+    assert s["rate_denominators"]["blocked"] == blocked and s["rate_denominators"]["passed"] == passed
+
+
+def test_stats_split_policy_versions_and_enforced_blocked():
+    recs = [_rec("fail", key="a"), _rec("fail", mode="observe", key="b"), _rec("pass", key="b"), _rec("warn", ra=True, key="b")]
+    s = gs.summarize(recs)
+    assert s["by_policy"] == {"a": 1, "b": 3}
+    assert s["enforced_blocked"] == pytest.approx(1 / 3) and s["awaiting_approval"] == 1
+    assert "정책 버전이 2개" in gs.markdown(s)
+
+
+def test_invalid_warn_counts_as():
+    with pytest.raises(gs.StatsError):
+        gs.summarize([], warn_counts_as="nope")
+
+
+# ── 사람 검토 기록(#336) ─────────────────────────────────────────────────────
+
+def test_review_stats_wait_times_and_overturn():
+    recs = [{"status": "confirmed", "cause": "high_risk", "queued_at": "2026-12-01T00:00:00+00:00", "answered_at": "2026-12-01T01:00:00+00:00", "final_decision": "upheld"},
+            {"status": "confirmed", "cause": "cross_disagree", "queued_at": "2026-12-01T00:00:00+00:00", "answered_at": "2026-12-01T03:00:00+00:00", "final_decision": "overturned"},
+            {"status": "pending", "cause": "high_risk"},
+            {"status": "confirmed"}]                                     # 예전 기록: 시각 없음 -> 대기 시간 분모에서 빠짐
+    s = hq.review_stats(recs)
+    assert s["wait_seconds"]["n"] == 2 and s["wait_seconds"]["median"] in (3600, 10800)
+    assert s["final"] == {"n": 2, "overturned": 1, "overturn_rate": 0.5}
+    assert s["by_cause"]["unknown"] == 1
+
+
+def test_review_cause_codes():
+    assert pol.review_cause("judge disagreement persisted after recheck (main vs cross)") == "recheck_persisted"
+    assert pol.review_cause("high-risk category: security") == "high_risk"
+    assert pol.review_cause(None) == "other"
+
+
+def test_adapter_queues_first_escalating_repeat():
+    """#336 확인: 예전에는 1회차만 봐서 2·3회차에서만 갈린 케이스가 큐에서 빠졌다."""
+    src = (ROOT / "arg" / "adapter.py").read_text(encoding="utf-8")
+    assert 'c["rep"] == 1' not in src.split("escalate_to_human")[1][:400]
+    assert "queued" in src
+
+
+# ── PR 코멘트 표시(#335·#337) ────────────────────────────────────────────────
+
+def test_pr_comment_lines():
+    from arg import ci_gate as cg
+    line = cg.judge_line({"n": 12, "agreement": 0.75, "kappa": 0.44})
+    assert "κ 0.44" in line and "팀 기준 없음" in line and "표본이 작아" in line
+    line = cg.judge_line({"n": 40, "agreement": 0.9, "kappa": 0.7, "min_kappa": 0.6, "min_pairs": 30, "status": "ok"})
+    assert "팀 기준 κ ≥ 0.6" in line
+    v = cg.version_line({"policy": {"name": "team-x", "version": 1, "digest": "abcd", "checks": [{"name": "pii_synthetic", "digest": "0123456789"}]},
+                         "comparison": {"versions": {"dataset_digest": "dg1", "judge_model": "jm"}}})
+    assert "abcd" in v and "pii_synthetic@01234567" in v and "dg1" in v and "jm" in v
+    assert cg._noise({"noise_tolerance": 1.5, "change_kind": "pp", "within_noise": True}) == "±1.50%p (안)"
+
+
+def test_gate_status_awaiting_approval(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gate_status", ROOT / "scripts" / "gate_status.py")
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    f = tmp_path / "g.json"
+    f.write_text(json.dumps({"decision": "warn", "requires_approval": True, "reasons": []}), encoding="utf-8")
+    d, _ = m.load_gate(f)
+    assert d == "awaiting_approval" and m.status_payload(d, "x", "arg", None)["state"] == "pending"
+
+
+# ── 신뢰 경계(#349) ─────────────────────────────────────────────────────────
+
+def test_workflows_read_policy_from_base_not_pr_head():
+    tpl = (ROOT / "templates" / "workflows" / "arg-pr-eval-entry.yml").read_text(encoding="utf-8")
+    assert "--policy head/" not in tpl and "--policy base/policies/default.yaml" in tpl
+    wf = (ROOT / ".github" / "workflows" / "arg.yml").read_text(encoding="utf-8")
+    assert "pull_request.base.sha" in wf and '--policy "$ARG_POLICY"' in wf
+    assert "/policies/**" in (ROOT / "templates" / "CODEOWNERS.example").read_text(encoding="utf-8")
