@@ -29,3 +29,10 @@ description: 가상의 도입 팀 여러 개가 ARG 문서만 보고 자기 정�
 - 시나리오 풀을 바꾸려면 `panel.py reassign --from-team N --pool s9,s10,...`.
 - Claude 외 모델 팀: `panel.py add-api --spec openai:gpt-6-luna=6,upstage:solar-pro4=6 --pool ...` 후 `python tools/adoption_panel/api_runner.py --out panel --env-file <.env> [--limit-per-provider 1]`. 호출 전에 `--dry-run` 으로 크기를 본다. 키 값은 출력하지 않는다. 키가 만료되면 해당 제공자 팀은 제외되고 결과에 명시한다.
 - 예제 정책을 읽는 팀은 그 정책의 영향을 받는다. 독립성이 필요하면 지시문에서 예제 정책 폴더를 제외한다.
+
+## 갱신(2026-12-10): 3차 실행에서 배운 것
+- 지시문에 "기대 판정은 승인을 가정한 값"을 명시한다(2차 불일치의 주원인이었다). `panel.py prompts` 가 이 문장을 넣는다.
+- 경로로 `inherit` 하는 팀 정책은 팀 폴더에서 그대로 읽어야 상대 경로가 맞다. `panel.py run` 이 그렇게 처리한다(복사해서 돌리면 전부 검증 오류로 잡혀 일치율이 낮게 나온다).
+- 일치율은 `panel.py tally` 를 `run` 뒤에 다시 돌려 확인한다. 검증 오류가 많으면 먼저 오류 문구를 묶어 원인(도구 결함인지 팀 오류인지)을 가른다.
+- 사용량 제한(429)으로 서브에이전트가 중단되면 `SendMessage` 로 같은 에이전트에 이어서 끝내게 한다. 새로 시작하지 않는다.
+- 서브에이전트 모델 표본이 매번 달라 라운드끼리 일치율을 직접 비교하지 않는다. Claude 계열의 높은 일치는 문서에 우호적인 경향의 상한으로 읽는다.
