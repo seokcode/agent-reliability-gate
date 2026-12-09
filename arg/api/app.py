@@ -73,7 +73,8 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
 
     @app.get("/healthz", tags=["meta"])
     def healthz():
-        return {"status": "ok"}
+        from ..adapter import schema_digest
+        return {"status": "ok", "result_schema": schema_digest()}
 
     @app.get("/readyz", tags=["meta"])
     def readyz():

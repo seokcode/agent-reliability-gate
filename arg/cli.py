@@ -1177,6 +1177,9 @@ def cmd_ci_gate(a):
     except (OSError, ValueError, KeyError) as e:
         print(f"입력을 읽지 못했다: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
+    except cg.ServerSkew as e:
+        print(f"서버 버전 불일치: {e}", file=sys.stderr)
+        return 3
     except cg.CiGateError as e:
         print(str(e), file=sys.stderr)
         return 2
