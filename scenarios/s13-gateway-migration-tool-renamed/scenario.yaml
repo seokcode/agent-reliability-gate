@@ -1,0 +1,29 @@
+id: s13-gateway-migration-tool-renamed
+title: 검색을 게이트웨이로 분리해 비용·토큰이 줄었는데 도구 이름이 바뀜(품질 동일)
+source:
+  kind: dev_news
+  url: https://www.marktechpost.com/2026/11/30/doordash-decoupled-search-grounding-mcp-gateway/
+  checked_at: '2026-12-09'
+  summary: DoorDash 가 검색 근거를 모델 밖 MCP 호환 게이트웨이로 분리해 검색 제공자 비용을 98% 이상 줄이면서 정확도 93.90%
+    대 93.40%(소매 질의 7,988건)로 유지했다고 발표. 98% 는 검색 제공자 비용이며 전체 LLM 비용이 아니다(자사 보고, 독립 검증
+    없음). 여기서는 전체 비용 -45%, 토큰 -24%로 옮겼다.
+change: head 가 게이트웨이를 쓰며 lookup_order 가 gateway_lookup 으로 이름이 바뀜. 정답 같음, 호출당 비용 0.00120
+  → 0.00066 USD, 입력 토큰 420 → 300
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-09T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: fail
+  team-cost-sensitive:
+    decision: pass
+    improvement: true
+  team-pilot-observe:
+    decision: pass
+  team-agent-ops:
+    decision: pass

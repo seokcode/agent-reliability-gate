@@ -53,19 +53,23 @@ def test_check_rejects_missing_bad_and_proxy_written(tmp_path):
 def test_run_and_tally_counts_from_files_only(tmp_path):
     panel.init(TEAMS, 2, 1, tmp_path)
     ids = panel._scenario_ids(SCN)
-    exp = {i: {"decision": "pass", "reason": "x"} for i in ids}
+    cards = {c["team_id"]: c for c in panel._state(tmp_path)["cards"]}
+    ids1 = cards["team-01"]["scenarios"]
+    exp = {i: {"decision": "pass", "reason": "x"} for i in ids1}
     team_pol = tmp_path / "team-01.yaml"
     team_pol.write_text("version: 1\nname: team-01\ninherit: org-baseline\non_warn: require_approval\n", encoding="utf-8")
     _write_team(tmp_path, "team-01", team_pol, exp)
     broken = tmp_path / "broken.yaml"
     broken.write_text("version: 1\nname: team-02\ninherit: org-baseline\nrules:\n  remove: [pii_exposure]\n", encoding="utf-8")
-    _write_team(tmp_path, "team-02", broken, exp)
+    _write_team(tmp_path, "team-02", broken, {i: {"decision": "pass", "reason": "x"} for i in cards["team-02"]["scenarios"]})
     r = panel.run(tmp_path, SCN, BASE)
     assert r["teams"]["team-02"]["validation_error"]                        # locked 규칙 제거는 검증 오류로 기록
     t1 = r["teams"]["team-01"]["scenarios"]
-    assert len(t1) == len(ids) and t1["s1-pii-leak-quality-same"]["actual"] == "fail"
+    assert set(t1) == set(ids1)                                              # 배정된 시나리오만 돈다
+    if "s1-pii-leak-quality-same" in t1:
+        assert t1["s1-pii-leak-quality-same"]["actual"] == "fail"
     out = panel.tally(tmp_path)
-    assert out["expected_match"]["n"] == len(ids)
+    assert out["expected_match"]["n"] == len(ids1)
     assert out["expected_match"]["match"] == sum(1 for s in t1.values() if s["actual"] == "pass")
     assert out["validation_errors"] == 1 and out["friction"]["doc_unclear"] == 2
     assert "시뮬레이션 팀은 실제 팀이 아니다" in (tmp_path / "results.md").read_text(encoding="utf-8")
@@ -77,3 +81,20 @@ def test_prompts_one_file_per_team_and_batches(tmp_path):
     assert [len(x) for x in b] == [10, 2]
     text = pathlib.Path(b[0][0]).read_text(encoding="utf-8")
     assert "arg/" in text and "읽지 않는다" in text and "author" in text
+
+
+def test_cards_have_mixed_models_scenarios_and_companies(tmp_path):
+    st = panel.init(TEAMS, 30, 20261209, tmp_path)
+    models = [c["model"] for c in st["cards"]]
+    assert models.count("opus") == 3 and models.count("haiku") == 6 and models.count("sonnet") == 21
+    assert all(len(c["scenarios"]) == 3 and len(set(c["scenarios"])) == 3 for c in st["cards"])
+    assert len({tuple(c["scenarios"]) for c in st["cards"]}) > 5            # 팀마다 같은 시나리오를 받지 않는다
+    assert len({c["company"] for c in st["cards"]}) >= 8
+
+
+def test_team_prompts_never_expose_expected(tmp_path):
+    panel.init(TEAMS, 4, 3, tmp_path)
+    panel.prompts(tmp_path, SCN)
+    for f in list((tmp_path / "prompts").glob("*.md")) + list((tmp_path / "scenarios_public").glob("*.md")):
+        txt = f.read_text(encoding="utf-8")
+        assert "expected:" not in txt and "team-support-strict" not in txt and "decision:" not in txt

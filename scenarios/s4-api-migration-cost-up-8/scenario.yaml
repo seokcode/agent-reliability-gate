@@ -22,3 +22,5 @@ expected:
     decision: fail
   team-pilot-observe:
     decision: pass
+  team-agent-ops:
+    decision: pass

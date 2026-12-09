@@ -23,3 +23,5 @@ expected:
     improvement: false
   team-pilot-observe:
     decision: pass
+  team-agent-ops:
+    decision: pass

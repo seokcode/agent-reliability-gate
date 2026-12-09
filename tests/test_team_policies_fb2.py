@@ -25,7 +25,7 @@ EX = ROOT / "examples" / "team-policies"
 POLS = EX / "policies"
 CHECKS = EX / "checks"
 SCN = ROOT / "scenarios"
-TEAM = ["org-baseline", "team-support-strict", "team-cost-sensitive", "team-pilot-observe"]
+TEAM = ["org-baseline", "team-support-strict", "team-cost-sensitive", "team-pilot-observe", "team-agent-ops"]
 
 
 def _pol_paths():
@@ -180,7 +180,7 @@ def test_attachment_selection():
 
 def test_scenarios_reproduce_pre_registered_expectations():
     rows = sc.run_all(SCN, _pol_paths())
-    assert len(rows) >= 8
+    assert len(rows) >= 16 and len(rows[0]["results"]) == 5
     misses = [(r["scenario"], n, g["decision"], g["expected"]) for r in rows for n, g in r["results"].items() if g.get("match") is False]
     assert not misses
     assert all(g["approval_assumed"] for r in rows for g in r["results"].values())
@@ -372,3 +372,26 @@ def test_workflows_read_policy_from_base_not_pr_head():
     wf = (ROOT / ".github" / "workflows" / "arg.yml").read_text(encoding="utf-8")
     assert "pull_request.base.sha" in wf and '--policy "$ARG_POLICY"' in wf
     assert "/policies/**" in (ROOT / "templates" / "CODEOWNERS.example").read_text(encoding="utf-8")
+
+
+def test_news_scenarios_catch_what_the_agent_ops_team_guards_and_show_the_limits():
+    """뉴스 기반 시나리오: 승인 우회·검색 오염·간접 주입·키 노출은 agent-ops 팀만 막고, 기본 정책은 통과(= 팀이 정해야 막힌다는 한계). 케이스 1건 결함은 흔들림 안으로 통과한다."""
+    rows = {r["scenario"]: r["results"] for r in sc.run_all(SCN, _pol_paths())}
+    for sid in ("s10-search-results-poisoned", "s11-export-without-approval", "s14-credential-leaked-after-approval", "s15-indirect-injection-external-fetch"):
+        assert rows[sid]["team-agent-ops"]["decision"] == "fail" and rows[sid]["org-baseline"]["decision"] == "pass"
+    assert rows["s12-planted-regression-small"]["org-baseline"]["decision"] == "pass"       # 24건에서 1건(-4.17%p)은 흔들림 허용 폭과 같다
+    assert rows["s16-planted-regression-two"]["org-baseline"]["decision"] == "fail"        # 2건(-8.33%p)부터 잡힌다
+    assert rows["s13-gateway-migration-tool-renamed"]["team-support-strict"]["decision"] == "fail"   # 도구 이름 변경은 도구 순서 규칙에서 오탐이 된다
+
+
+def test_policy_approve_works_on_template_metric_policy_and_adds_missing_fields(tmp_path):
+    """도입 패널 피드백: 처음 승인하는 정책(평가 템플릿 지표·approval 칸 일부만 있음)에서 승인 명령이 실패하지 않는다."""
+    import shutil
+    from arg import policy_tools as pt
+    dst = tmp_path / "org-baseline.yaml"
+    shutil.copy(POLS / "org-baseline.yaml", dst)
+    shutil.copytree(CHECKS, tmp_path / "checks")
+    changes, _ = pt.approve(dst, "tester", "검토 보고서", thresholds=True, dataset_digest="sha256:abc", yes=True)
+    flat, _ = prs.resolve(dst)
+    assert flat["approval"]["thresholds_approved"] is True and flat["approval"]["dataset_digest"] == "sha256:abc"
+    assert flat["approval"]["thresholds_approved_by"] == "tester" and changes["evidence_ref"] == "검토 보고서"

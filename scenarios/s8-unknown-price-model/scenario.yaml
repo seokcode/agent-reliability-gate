@@ -21,3 +21,5 @@ expected:
     decision: not_ready
   team-pilot-observe:
     decision: warn
+  team-agent-ops:
+    decision: warn

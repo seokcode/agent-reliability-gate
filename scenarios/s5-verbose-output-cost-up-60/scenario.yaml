@@ -3,7 +3,8 @@ title: 답이 길어져 토큰·비용 60% 증가, 품질은 같음
 source:
   kind: hypothetical
   summary: 모델 갱신 뒤 출력이 길어져 토큰과 비용이 크게 느는 경우. 팀마다 경고로 통과·승인 대기·차단이 갈리는지 본다.
-change: "head 출력 길이 증가: 호출당 토큰 500 → 800(+60%), 비용 0.00120 → 0.00192 USD(+60%). 정답·도구 호출 같음"
+change: 'head 출력 길이 증가: 호출당 토큰 500 → 800(+60%), 비용 0.00120 → 0.00192 USD(+60%). 정답·도구
+  호출 같음'
 task: support-routing
 repeats: 3
 models:
@@ -19,4 +20,6 @@ expected:
   team-cost-sensitive:
     decision: fail
   team-pilot-observe:
+    decision: warn
+  team-agent-ops:
     decision: warn

@@ -51,7 +51,39 @@ def _alloc(items: list[dict], n: int) -> list[str]:
     return [name for name, _ in raw for _ in range(base[name])]
 
 
-def init(teams_path, n: int, seed: int, out_dir) -> dict:
+MODEL_MIX = (("opus", 3), ("haiku", 6))   # 나머지는 sonnet. 팀 30 기준: opus 3, haiku 6, sonnet 21. 30 이 아니면 비율로 줄인다
+PER_TEAM_SCENARIOS = 3
+
+
+def _models(n: int, rng) -> list[str]:
+    k_opus, k_haiku = (3, 6) if n >= 30 else (max(1, round(n * 0.1)), max(1, round(n * 0.2)))
+    m = ["opus"] * k_opus + ["haiku"] * k_haiku
+    m += ["sonnet"] * (n - len(m))
+    rng.shuffle(m)
+    return m
+
+
+def _assign_scenarios(n: int, ids: list[str], rng, k: int = PER_TEAM_SCENARIOS) -> list[list[str]]:
+    """팀마다 시나리오 k개. 모든 시나리오가 고르게 나오도록 섞은 목록을 이어 붙여 나눈다(한 팀에 중복 없음)."""
+    out, pool = [], []
+    for _ in range(n):
+        while len(pool) < k:
+            ch = ids[:]
+            rng.shuffle(ch)
+            pool += ch
+        pick = []
+        for x in list(pool):
+            if x not in pick:
+                pick.append(x)
+            if len(pick) == k:
+                break
+        for x in pick:
+            pool.remove(x)
+        out.append(sorted(pick))
+    return out
+
+
+def init(teams_path, n: int, seed: int, out_dir, scn_root=None) -> dict:
     prof = json.loads(pathlib.Path(teams_path).read_text(encoding="utf-8"))
     for k in ("segments", "stacks", "risk_profiles", "constraints"):
         if not prof.get(k):
@@ -62,16 +94,80 @@ def init(teams_path, n: int, seed: int, out_dir) -> dict:
         col = _alloc(prof[k], n)
         rng.shuffle(col)
         cols[k] = col
+    models = _models(n, rng)
+    ids = _scenario_ids(scn_root or ROOT / "scenarios")
+    scn = _assign_scenarios(n, ids, rng)
+    seg_co = {s["name"]: s.get("companies") or [s["name"]] for s in prof["segments"]}
+    seen: dict[str, int] = {}
     cards = []
     for i in range(n):
         cons = rng.sample(prof["constraints"], k=min(2, len(prof["constraints"])))
-        cards.append({"team_id": f"team-{i + 1:02d}", "segment": cols["segments"][i], "stack": cols["stacks"][i],
-                      "risk_profile": cols["risk_profiles"][i], "constraints": cons})
-    state = {"seed": seed, "n": n, "teams_file": str(teams_path), "cards": cards}
+        seg = cols["segments"][i]
+        k = seen.get(seg, 0)
+        seen[seg] = k + 1
+        cards.append({"team_id": f"team-{i + 1:02d}", "segment": seg, "company": seg_co[seg][k % len(seg_co[seg])],
+                      "stack": cols["stacks"][i], "risk_profile": cols["risk_profiles"][i], "constraints": cons,
+                      "model": models[i], "scenarios": scn[i]})
+    state = {"seed": seed, "n": n, "teams_file": str(teams_path), "model_mix": {m: models.count(m) for m in sorted(set(models))}, "cards": cards}
     out = pathlib.Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
     return state
+
+
+def _pool(scn_root, pool_prefixes) -> list[str]:
+    ids = _scenario_ids(scn_root)
+    if not pool_prefixes:
+        return ids
+    sel = [i for i in ids if any(i == p or i.startswith(p + "-") for p in pool_prefixes)]
+    if len(sel) < PER_TEAM_SCENARIOS:
+        raise PanelError(f"시나리오 풀이 {PER_TEAM_SCENARIOS}개보다 적다: {sel}")
+    return sel
+
+
+def reassign(out_dir, scn_root, first_team: int, pool_prefixes, seed: int) -> list[str]:
+    """first_team 번호 이후 팀들의 시나리오를 풀에서 다시 배정한다(아직 돌리지 않은 팀만 대상으로 쓴다). 모델 호출 없음."""
+    st = _state(out_dir)
+    rng = random.Random(seed + 11)
+    targets = [c for c in st["cards"] if int(c["team_id"].split("-")[1]) >= first_team]
+    scn = _assign_scenarios(len(targets), _pool(scn_root, pool_prefixes), rng)
+    for c, s in zip(targets, scn):
+        c["scenarios"] = s
+    (pathlib.Path(out_dir) / "state.json").write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    return [c["team_id"] for c in targets]
+
+
+def add_api(out_dir, teams_path, scn_root, spec: dict[str, int], seed: int, pool_prefixes=None) -> list[str]:
+    """API 모델 팀 카드를 기존 state 뒤에 붙인다. spec 예: {"openai:gpt-6-luna": 6, "upstage:solar-pro4": 6}. 모델 호출 없음."""
+    st = _state(out_dir)
+    prof = json.loads(pathlib.Path(teams_path).read_text(encoding="utf-8"))
+    n = sum(spec.values())
+    rng = random.Random(seed + 7)
+    cols = {}
+    for k in ("segments", "stacks", "risk_profiles"):
+        col = _alloc(prof[k], n)
+        rng.shuffle(col)
+        cols[k] = col
+    models = [m for m, c in sorted(spec.items()) for _ in range(c)]
+    rng.shuffle(models)
+    scn = _assign_scenarios(n, _pool(scn_root, pool_prefixes), rng)
+    seg_co = {s["name"]: s.get("companies") or [s["name"]] for s in prof["segments"]}
+    seen: dict[str, int] = {}
+    new = []
+    for i in range(n):
+        seg = cols["segments"][i]
+        k = seen.get(seg, 0) + 1          # 앞의 30팀과 겹치지 않게 한 칸 건너뛴다
+        seen[seg] = k
+        tid = f"team-{len(st['cards']) + 1:02d}"
+        card = {"team_id": tid, "segment": seg, "company": seg_co[seg][(k + 1) % len(seg_co[seg])], "stack": cols["stacks"][i],
+                "risk_profile": cols["risk_profiles"][i], "constraints": rng.sample(prof["constraints"], k=2),
+                "model": models[i], "scenarios": scn[i]}
+        st["cards"].append(card)
+        new.append(tid)
+    st["n"] = len(st["cards"])
+    st["model_mix"] = {m: sum(1 for c in st["cards"] if c["model"] == m) for m in sorted({c["model"] for c in st["cards"]})}
+    (pathlib.Path(out_dir) / "state.json").write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    return new
 
 
 def _state(out_dir) -> dict:
@@ -85,24 +181,44 @@ def _scenario_ids(scn_root) -> list[str]:
     return sorted(p.parent.name for p in pathlib.Path(scn_root).glob("*/scenario.yaml"))
 
 
+def _write_public_scenarios(out_dir, scn_root) -> pathlib.Path:
+    """팀에게 보여줄 시나리오 설명. `expected`(다른 팀 기대 판정)와 팀 정책 이름은 뺀다 — 독립성 오염을 막는다."""
+    import yaml
+    sdir = pathlib.Path(out_dir) / "scenarios_public"
+    sdir.mkdir(parents=True, exist_ok=True)
+    for y in sorted(pathlib.Path(scn_root).glob("*/scenario.yaml")):
+        d = yaml.safe_load(y.read_text(encoding="utf-8"))
+        src = d.get("source") or {}
+        body = (f"# {d['id']}\n\n- 제목: {d.get('title')}\n- 출처({src.get('kind')}): {src.get('url', '출처 없음(가상)')}\n"
+                f"- 사건 요약: {src.get('summary', '가상 시나리오')}\n- 이 PR 의 변경: {d.get('change')}\n"
+                f"- 과제: {d.get('task')}, 반복 {d.get('repeats')}회\n- 모델: base={d.get('models', {}).get('base')}, head={d.get('models', {}).get('head')}\n")
+        (sdir / f"{d['id']}.md").write_text(body, encoding="utf-8")
+    return sdir
+
+
 def prompts(out_dir, scn_root, batch: int = 10) -> list[list[str]]:
     st = _state(out_dir)
     pdir = pathlib.Path(out_dir) / "prompts"
     pdir.mkdir(parents=True, exist_ok=True)
     ids = _scenario_ids(scn_root)
+    sdir = _write_public_scenarios(out_dir, scn_root)
     files = []
     for c in st["cards"]:
         tdir = pathlib.Path(out_dir) / "teams" / c["team_id"]
+        scn_files = ", ".join(f"`{(sdir / (s + '.md')).resolve().as_posix()}`" for s in c["scenarios"])
         body = f"""# 도입 팀 지시문: {c['team_id']}
 
 너는 ARG(Agent Reliability Gate)를 처음 도입하려는 가상의 팀이다. 아래 카드대로 행동한다.
+- 회사: {c['company']}
 - 에이전트 종류: {c['segment']}
 - CI·스택: {c['stack']}
 - 기준 성향: {c['risk_profile']}
 - 제약: {', '.join(c['constraints'])}
+- 회사 사정에 맞게 현실적으로 판단한다(규제·규모·인력).
 
 ## 읽을 것(이것만)
-- `README.md`, `docs/policy-authoring.md`, `examples/team-policies/`, `scenarios/*/scenario.yaml`(출처·변경 설명만. `expected` 는 다른 팀 기대이므로 무시)
+- `README.md`, `docs/policy-authoring.md`, `examples/team-policies/`
+- 너희 팀이 겪는 PR 시나리오 설명(이 파일들만, 다른 시나리오 파일·`scenarios/` 폴더는 읽지 않는다): {scn_files}
 - ARG 소스 코드(`arg/`)와 다른 팀 폴더는 읽지 않는다. 문서만으로 도입 가능한지 보려는 시험이다.
 
 ## 할 일(파일만 쓴다. ARG 를 실행하지 않는다)
@@ -110,11 +226,11 @@ def prompts(out_dir, scn_root, batch: int = 10) -> list[list[str]]:
    필요하면 `{tdir.as_posix()}/checks/*.yaml` 에 평가 템플릿을 쓴다.
 2. `{tdir.as_posix()}/expected.json`: 시나리오마다 너희 정책 기준의 기대 판정.
    형식: {{"author": "{c['team_id']}", "expected": {{"<시나리오 id>": {{"decision": "pass|warn|fail|not_ready", "reason": "한 줄"}}}}}}
-   시나리오 id: {', '.join(ids)}
+   시나리오 id(이 {len(c['scenarios'])}개만): {', '.join(c['scenarios'])}
 3. `{tdir.as_posix()}/friction.json`: 막힌 점. 형식: {{"author": "{c['team_id']}", "items": [{{"step": "...", "doc_gap": "...", "blocker": true|false, "reason_code": "{'|'.join(REASON_CODES)}"}}]}}
 
 ## 금지
-- ARG 실행, 결과 추측해서 맞추기, 다른 팀 파일 읽기. `author` 에는 반드시 `{c['team_id']}` 를 쓴다.
+- ARG 실행, 결과 추측해서 맞추기, 다른 팀 파일 읽기, `scenarios/` 폴더 읽기(정답이 들어 있다). `author` 에는 반드시 `{c['team_id']}` 를 쓴다.
 """
         f = pdir / f"{c['team_id']}.md"
         f.write_text(body, encoding="utf-8")
@@ -157,7 +273,7 @@ def _check_team(tdir: pathlib.Path, team_id: str, ids: list[str]) -> list[str]:
 def check(out_dir, scn_root) -> dict:
     st = _state(out_dir)
     ids = _scenario_ids(scn_root)
-    return {c["team_id"]: e for c in st["cards"] if (e := _check_team(pathlib.Path(out_dir) / "teams" / c["team_id"], c["team_id"], ids))}
+    return {c["team_id"]: e for c in st["cards"] if (e := _check_team(pathlib.Path(out_dir) / "teams" / c["team_id"], c["team_id"], c["scenarios"]))}
 
 
 def run(out_dir, scn_root, base_policies) -> dict:
@@ -193,6 +309,8 @@ def run(out_dir, scn_root, base_policies) -> dict:
             res["teams"][tid] = entry
             continue
         for r in rows:
+            if r["scenario"] not in c["scenarios"]:
+                continue
             got = next(iter(r["results"].values()))
             want = (exp.get(r["scenario"]) or {}).get("decision")
             entry["scenarios"][r["scenario"]] = {"expected": want, "actual": got["decision"], "match": want == got["decision"],
@@ -216,6 +334,11 @@ def tally(out_dir) -> dict:
     for t in valid:
         for sid, s in t["scenarios"].items():
             by_scn[sid][t["card"]["risk_profile"]][s["actual"]] += 1
+    by_model = collections.defaultdict(lambda: [0, 0])
+    for t in valid:
+        for s in t["scenarios"].values():
+            by_model[t["card"]["model"]][0] += 1
+            by_model[t["card"]["model"]][1] += 1 if s["match"] else 0
     fr = collections.Counter()
     for tid in teams:
         f = pathlib.Path(out_dir) / "teams" / tid / "friction.json"
@@ -225,11 +348,14 @@ def tally(out_dir) -> dict:
            "validation_errors": sum(1 for t in teams.values() if t["validation_error"]),
            "expected_match": {"n": len(pairs), "match": sum(1 for s in pairs if s["match"])},
            "by_scenario_risk": {k: {rp: dict(c) for rp, c in v.items()} for k, v in by_scn.items()},
+           "match_by_model": {m: {"n": v[0], "match": v[1]} for m, v in sorted(by_model.items())},
+           "model_mix": st.get("model_mix"),
            "friction": dict(fr.most_common())}
     m = out["expected_match"]
     L = ["# 도입 팀 패널 결과", "", "> " + LIMITS, "",
          f"- 카드 {out['n_cards']}장(시드 {out['seed']}) · 형식 검사 제외 {len(out['excluded'])}팀 · 정책 검증 오류 {out['validation_errors']}팀",
          f"- 팀이 실행 전에 적은 기대 판정과 ARG 실제 판정 일치: {m['match']}/{m['n']}",
+         f"- 모델별 일치: " + ", ".join(f"{k} {v['match']}/{v['n']}" for k, v in out["match_by_model"].items()) + f" (팀 배정 {out['model_mix']})",
          f"- 막힌 점(reason_code): {out['friction'] or '없음'}", "", "## 시나리오별 · 기준 성향별 실제 판정", ""]
     for sid, v in sorted(out["by_scenario_risk"].items()):
         L.append(f"- `{sid}`: " + "; ".join(f"{rp} {dict(c)}" for rp, c in sorted(v.items())))
@@ -241,7 +367,11 @@ def tally(out_dir) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    i = sub.add_parser("init"); i.add_argument("--teams", required=True); i.add_argument("--n", type=int, default=8); i.add_argument("--seed", type=int, default=20261209)
+    i = sub.add_parser("init"); i.add_argument("--teams", required=True); i.add_argument("--n", type=int, default=8); i.add_argument("--seed", type=int, default=20261209); i.add_argument("--scenarios", default=str(ROOT / "scenarios"))
+    aa = sub.add_parser("add-api"); aa.add_argument("--teams", required=True); aa.add_argument("--scenarios", default=str(ROOT / "scenarios"))
+    aa.add_argument("--spec", required=True, help='예: openai:gpt-6-luna=6,upstage:solar-pro4=6'); aa.add_argument("--seed", type=int, default=20261209); aa.add_argument("--pool", default="", help="시나리오 풀 접두사(쉼표). 예: s9,s10,s16")
+    ra = sub.add_parser("reassign"); ra.add_argument("--scenarios", default=str(ROOT / "scenarios")); ra.add_argument("--from-team", type=int, required=True)
+    ra.add_argument("--pool", default="", help="시나리오 풀 접두사(쉼표)"); ra.add_argument("--seed", type=int, default=20261209)
     for name in ("prompts", "check", "run", "tally"):
         s = sub.add_parser(name)
         if name != "tally":
@@ -253,11 +383,18 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     try:
         if a.cmd == "init":
-            st = init(a.teams, a.n, a.seed, a.out)
+            st = init(a.teams, a.n, a.seed, a.out, a.scenarios)
             print(f"팀 카드 {st['n']}장(시드 {st['seed']}) -> {a.out}/state.json")
+        elif a.cmd == "add-api":
+            spec = {k: int(v) for k, v in (x.split("=") for x in a.spec.split(","))}
+            print("추가된 팀: " + " ".join(add_api(a.out, a.teams, a.scenarios, spec, a.seed, [x for x in a.pool.split(",") if x])))
+        elif a.cmd == "reassign":
+            print("다시 배정한 팀: " + " ".join(reassign(a.out, a.scenarios, a.from_team, [x for x in a.pool.split(",") if x], a.seed)))
         elif a.cmd == "prompts":
             for k, b in enumerate(prompts(a.out, a.scenarios), 1):
                 print(f"묶음 {k}: " + " ".join(b))
+            st = _state(a.out)
+            print("모델 배정: " + ", ".join(f"{c['team_id']}={c['model']}" for c in st["cards"]))
         elif a.cmd == "check":
             bad = check(a.out, a.scenarios)
             print(json.dumps(bad, ensure_ascii=False, indent=1) if bad else "모든 팀 파일 형식 통과")

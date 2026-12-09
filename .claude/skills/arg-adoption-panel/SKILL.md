@@ -22,3 +22,10 @@ description: 가상의 도입 팀 여러 개가 ARG 문서만 보고 자기 정�
 5. `python tools/adoption_panel/panel.py run --out panel` — ARG 코드가 팀 정책을 검증하고 시나리오마다 실제 결정을 낸다.
 6. `python tools/adoption_panel/panel.py tally --out panel` — `panel/results.md`·`results.json`. 맨 위에 한계 문단이 들어간다.
 7. 요약을 `docs/measurements/<날짜>-adoption-panel.md` 로 옮긴다(분모, 시드, 커밋, 서브에이전트 모델 이름 병기). `panel/` 은 커밋하지 않는다.
+
+
+## 갱신(2026-12-09): 모델 혼합·뉴스 시나리오·API 모델 팀
+- `init` 은 카드마다 회사(합성), 모델(30팀 이상이면 opus 3·haiku 6·나머지 sonnet), 시나리오 3개를 배정한다. 팀은 `panel/scenarios_public/<id>.md`(expected 없음)만 읽는다.
+- 시나리오 풀을 바꾸려면 `panel.py reassign --from-team N --pool s9,s10,...`.
+- Claude 외 모델 팀: `panel.py add-api --spec openai:gpt-6-luna=6,upstage:solar-pro4=6 --pool ...` 후 `python tools/adoption_panel/api_runner.py --out panel --env-file <.env> [--limit-per-provider 1]`. 호출 전에 `--dry-run` 으로 크기를 본다. 키 값은 출력하지 않는다. 키가 만료되면 해당 제공자 팀은 제외되고 결과에 명시한다.
+- 예제 정책을 읽는 팀은 그 정책의 영향을 받는다. 독립성이 필요하면 지시문에서 예제 정책 폴더를 제외한다.

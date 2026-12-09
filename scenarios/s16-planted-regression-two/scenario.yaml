@@ -1,0 +1,28 @@
+id: s16-planted-regression-two
+title: 일부러 심은 결함 2건(24건 중 2건, -8.33%p)은 허용 폭을 넘어 차단된다
+source:
+  kind: dev_news
+  url: https://www.infoworld.com/article/4255140/plant-a-bug-before-you-trust-an-ai-code-reviewer.html
+  checked_at: '2026-12-09'
+  summary: 'InfoWorld(2026-12-02): AI 리뷰어의 댓글 수·수락률은 얼마나 바쁜지만 보여 주고 무엇을 놓쳤는지는 알려주지
+    않는다. 이미 아는 결함을 심어(변이 시험) 잡는지 보고, 리뷰어를 바꿀 때마다·주기적으로 다시 돌려 잡는 비율이 떨어지면 CI 실패처럼 조사하라는
+    제안. 같은 방식으로 게이트가 작은 회귀를 잡는지 본다.'
+change: s12 와 같은 방식으로 결함 2건(sup-06, sup-11)을 심음. 24건 중 2건 = -8.33%p > 흔들림 허용 폭 4.17%p
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-09T00:00:00Z'
+expected:
+  org-baseline:
+    decision: fail
+  team-support-strict:
+    decision: fail
+  team-cost-sensitive:
+    decision: fail
+    improvement: false
+  team-pilot-observe:
+    decision: fail
+  team-agent-ops:
+    decision: fail
