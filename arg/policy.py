@@ -138,7 +138,7 @@ def load(path_or_dict) -> Policy:
         if wm not in WHEN_MISSING:
             raise PolicyError(f"rules[{i}].when_missing 는 {WHEN_MISSING} 중 하나")
         if "when_missing" in r and not r.get("optional", False):
-            raise PolicyError(f"rules[{i}]: when_missing 은 optional: true 인 규칙에만 쓴다(필수 지표는 값이 없으면 항상 fail)")
+            raise PolicyError(f"rules[{i}]: when_missing 은 optional: true 인 규칙에만 쓴다(필수 지표는 값이 없으면 항상 fail. 값이 없을 때 warn/not_ready 로 두려면 이 규칙에 optional: true 를 함께 쓴다)")
         rules.append(Rule(metric, k, float(r[k]), "warn" if sev == "require_approval" else sev, bool(r.get("optional", False)), wm,
                           bool(r.get("required", False)), sev == "require_approval"))
     budget = data.get("budget") or {}

@@ -179,6 +179,8 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - `source: agent_output` 템플릿의 `value` 는 `count` 만 된다. `source: tool_calls` 는 `compliant_ratio` 를 쓴다.
 - 평가 템플릿의 `metric` 이름은 한 정책 안에서 겹치면 안 된다(상속한 부모 템플릿 포함).
 - 상속하는 정책의 `rules` 는 `add`/`remove`/`override` 만 가질 수 있다. `rules:` 아래 목록을 바로 쓰려면 `inherit` 를 쓰지 않는다.
+- `when_missing` 은 `optional: true` 인 규칙에만 쓴다. 상속 없이 `cost` 규칙을 직접 적으면서 `when_missing: not_ready` 를 쓰려면 `optional: true` 도 함께 적는다(예제 `team-cost-sensitive` 는 조직 기본의 `optional: true` 를 물려받아 생략된 것이다). 필수 규칙의 미측정은 항상 fail 이다.
+- `rules.add` 에는 부모에 없는 지표만 쓴다. 이미 있는 지표의 값을 바꾸려면 `override`, 부모에 없는 지표를 새로 만들려면 `add` 다. 둘을 바꿔 쓰면 오류다.
 
 ## 8. 새로 추가된 기능 (도입 패널 후속)
 
