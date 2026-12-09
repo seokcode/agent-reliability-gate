@@ -51,6 +51,20 @@ def _read(path: pathlib.Path) -> dict:
     return data
 
 
+def _path_hint(name: str, policy_dir: pathlib.Path) -> str:
+    """`../` 단계 수를 잘못 센 경우를 돕는다: 같은 파일 이름을 상위 폴더에서 찾으면 맞는 상대 경로를 알려 준다(패널 4차 최다 막힘)."""
+    parts = pathlib.PurePath(name).parts
+    wrote_up = sum(1 for x in parts if x == "..")
+    rest = pathlib.PurePath(*[x for x in parts if x != ".."]) if any(x != ".." for x in parts) else None
+    if rest is not None:
+        anchor = policy_dir.resolve()
+        for up in range(0, 7):
+            if up != wrote_up and (anchor / rest).is_file():
+                return f". 같은 파일이 있다: inherit: {'../' * up}{rest.as_posix()}"
+            anchor = anchor.parent
+    return ". 이 정책 파일이 있는 폴더의 상위 6단계 안에서도 찾지 못했다(`inherit` 경로는 이 정책 파일이 있는 폴더 기준 상대 경로)"
+
+
 def _find(name: str, policy_dir: pathlib.Path) -> pathlib.Path:
     if "/" in name or "\\" in name or name.endswith((".yaml", ".yml")):     # 경로로 가리킨다: 이 정책 파일이 있는 폴더 기준 상대 경로
         rel = pathlib.PurePath(name)
@@ -59,7 +73,7 @@ def _find(name: str, policy_dir: pathlib.Path) -> pathlib.Path:
         p = (policy_dir / name)
         if p.is_file():
             return p
-        raise pol.PolicyError(f"상속할 정책 파일 {name!r} 를 {policy_dir} 기준으로 찾지 못했다")
+        raise pol.PolicyError(f"상속할 정책 파일 {name!r} 를 {policy_dir} 기준으로 찾지 못했다" + _path_hint(name, policy_dir))
     for ext in (".yaml", ".yml"):
         p = policy_dir / f"{name}{ext}"
         if p.is_file():
