@@ -1,0 +1,11 @@
+# 평가 템플릿: 정답 라벨이 없는 과제(요약·문서 처리·자유 서술)의 품질 회귀. `arg pairwise` 가 케이스마다 판정 모델로 쓴 pairwise_judge
+# (1.0 = 변경 후 출력이 변경 전보다 나빠지지 않음, 0.0 = 두 순서 모두에서 변경 전이 낫다고 판정)를 읽는다.
+# 판정 모델의 선호는 사람 라벨이 아니다. 팀 정책의 judge_reliability·human_review 와 함께 쓰는 것을 권한다.
+version: 1
+name: pairwise_quality
+metric: pairwise_quality
+source: case_metric
+value: compliant_ratio
+description: 변경 후 출력이 변경 전보다 나빠지지 않은 케이스 비율(판정 모델 쌍비교)
+ruleset:
+  from: pairwise_judge

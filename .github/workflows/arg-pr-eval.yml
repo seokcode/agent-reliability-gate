@@ -25,10 +25,10 @@ jobs:
     env:
       ARG_GATEWAY_URL: https://api.upstage.ai
       ARG_GATEWAY_KEY: ${{ secrets.ARG_GATEWAY_KEY }}
-      MODEL: solar-mini4
+      MODEL: solar-mini-4-5
       PROMPT: ci_full
       JUDGE: solar-pro4
-      CROSS_JUDGE: solar-mini4
+      CROSS_JUDGE: solar-mini-4-5
       # PR gate dataset (48 cases, #300 follow-up). Both runs read the head checkout's copy; the server checks it against the
       # approved digest, so a PR that edits it gets not_ready instead of a silently different dataset.
       CASES: data/ci/pr_gate_cases.jsonl

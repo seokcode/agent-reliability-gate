@@ -524,3 +524,56 @@ def test_industry_id_templates_load_and_match_format_only(name, metric, hit, mis
     pats = [re.compile(p["regex"]) for p in yaml.safe_load((CHECKS / f"{name}.yaml").read_text(encoding="utf-8"))["ruleset"]["patterns"]]
     assert any(p.search(hit) for p in pats)
     assert not any(p.search(miss) for p in pats)
+
+
+def test_policy_approve_cases_computes_digest_without_running_models(tmp_path):
+    import shutil
+    from arg import cli
+    from arg import common as cm
+    cases = tmp_path / "cases.jsonl"
+    cases.write_text(json.dumps({"id": "c1", "category": "x", "expected_root_cause": "a", "evidence": "e"}, ensure_ascii=False) + "\n", encoding="utf-8")
+    dst = tmp_path / "org-baseline.yaml"
+    shutil.copy(POLS / "org-baseline.yaml", dst)
+    shutil.copytree(CHECKS, tmp_path / "checks")
+    code = cli.main(["policy", "approve", str(dst), "--by", "tester", "--evidence", "합성 케이스 검토", "--cases", str(cases), "--yes"])
+    assert code == 0
+    flat, _ = prs.resolve(dst)
+    assert flat["approval"]["dataset_digest"] == cm.cases_digest(cases)
+    assert cli.main(["policy", "approve", str(dst), "--by", "t", "--evidence", "e", "--cases", str(tmp_path / "none.jsonl")]) == 2
+
+
+def test_pairwise_quality_without_labels_flags_worse_head_and_is_order_robust(tmp_path):
+    """라벨 없는 품질 회귀: 판정 모델(스텁)이 두 순서 모두에서 base 를 고른 케이스만 0.0, 위치 편향(항상 A)은 나빠짐으로 세지 않는다."""
+    import shutil
+    from arg import checks as ck, compare as cp, pairwise as pw, policy as pol
+    meta, cases = sc.load(SCN / "s6-docs-only-normal")
+    base = sc.build_doc(meta, cases, "base")
+    head = sc.build_doc(meta, cases, "head")
+    for d, tag in ((base, "B"), (head, "H")):
+        for c in d["cases"]:
+            c["output"] = f"{tag}-{c['case_id']}"
+    inputs = {c["case_id"]: f"합성 입력 {c['case_id']}" for c in cases}
+    worse = {"sup-03", "sup-07"}
+
+    def judge(p):
+        a = p.split("[A]\n")[1].split("\n\n[B]")[0]
+        b = p.split("[B]\n")[1].strip()
+        case = a.split("-", 1)[1]
+        if case in worse:
+            return '{"winner": "%s"}' % ("A" if a.startswith("B-") else "B")      # 항상 base 가 낫다
+        return '{"winner": "A"}'                                                    # 위치 편향: 항상 A
+    h, st = pw.score_doc(head, base, inputs, judge)
+    assert st["worse"] == 2 * 3 and st["unparsed"] == 0
+    _, st2 = pw.score_doc(head, base, inputs, lambda p: "형식 아님")
+    assert st2["unparsed"] == len(head["cases"]) and st2["judged"] == 0
+    _, st3 = pw.score_doc(head, base, {}, judge)
+    assert st3["judged"] == 0 and st3["skipped"] == len(head["cases"])
+    team = tmp_path / "team-sum.yaml"
+    team.write_text("\n".join(["version: 1", "name: team-sum", "inherit: org-baseline", "checks: [pairwise_quality]", "rules:", "  add:",
+                               "    - {metric: pairwise_quality, min_value: 0.95, required: true}", ""]), encoding="utf-8")
+    shutil.copy(POLS / "org-baseline.yaml", tmp_path / "org-baseline.yaml")
+    flat, checks = prs.resolve(team, CHECKS)
+    flat = sc._assume_approved(flat, base["run"]["dataset"]["digest"])
+    pl = pol.load(flat)
+    out = pol.decide(cp.compare(ck.apply(base, checks), ck.apply(h, checks)), pl)
+    assert out["decision"] == "fail" and any(r["rule"] == "metric.pairwise_quality" for r in out["reasons"])

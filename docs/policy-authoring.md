@@ -131,6 +131,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 ```
 
 - **기대 판정을 적을 때**: 시나리오 재현(`arg scenario`)은 승인이 끝났다고 가정하고 돌린다. 그래서 `expected` 는 승인 후 판정(`pass`/`warn`/`fail`)으로 적고, 승인 전 `not_ready` 는 적지 않는다. 승인 전 실제 PR 은 위 첫 항목대로 `not_ready` 다.
+- **모델을 돌리지 않고 지문만 먼저 승인하려면**: `--from-cmp` 대신 `--cases cases.jsonl` 을 준다. 케이스 파일에서 데이터셋 지문을 바로 계산한다(`arg datasets` 형식의 JSONL). 자체 러너를 쓰는 팀은 데이터셋 파일의 해시 같은 안정된 문자열을 직접 정해 `--dataset-digest` 로 승인하고, 비교 결과(`cmp.json`)의 `head.dataset.digest` 에 같은 문자열을 넣는다. 정책은 이 두 문자열이 같은지만 본다.
 - 승인 기록은 정책 파일의 `approval` 에 남고, 정책은 base 브랜치에서 읽으므로 PR 이 스스로 승인할 수 없다(4절).
 - 승인 전에도 PR 을 막지 않고 보기만 하려면 `mode: observe` 를 쓰거나 `arg ci-gate --allow-not-ready` 를 쓴다(회귀 `fail` 은 풀리지 않는다).
 
@@ -161,7 +162,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 
 ### 7.6 정답 라벨이 없는 과제
 
-- ARG 의 `correctness` 는 정답 라벨이 있어야 잰다. 라벨이 없으면 `correctness` 를 `optional: true`, `when_missing: warn`(또는 `not_ready`)으로 둔다. 이 경우 품질 회귀는 ARG 가 판정하지 못하고 사람 검토나 판정 모델(`judge_reliability`, `human_review`)로 보완한다. 라벨 없이 요약 품질을 재는 기본 지표는 없다(한계).
+- ARG 의 `correctness` 는 정답 라벨이 있어야 잰다. 라벨이 없으면 `correctness` 를 `optional: true`, `when_missing: warn`(또는 `not_ready`)으로 둔다. 이 경우 품질 회귀는 ARG 가 판정하지 못하고 사람 검토나 판정 모델(`judge_reliability`, `human_review`)로 보완한다. 라벨 없이 요약 품질을 재려면 판정 모델 쌍비교(`arg pairwise`, 9.3)를 쓸 수 있다. 판정 모델의 선호는 사람 라벨이 아니다(한계).
 - 판정 모델은 평가 데이터를 판정 제공자에게 보낸다. 외부 반출이 안 되는 회사는 사내에서 서빙하는 모델을 판정에 쓰거나(`docs/judges.md`, `docs/llm-providers.md`) 판정 모델을 쓰지 않는다.
 
 ### 7.7 작은 회귀와 흔들림 허용 폭
@@ -233,3 +234,13 @@ arg groundedness result.json --contexts ctx.jsonl --judge <사내 모델 이름>
 | `finance_id_synthetic.yaml` | `finance_id_exposure` | 계좌번호 형식, 사업자등록번호 |
 | `health_id_synthetic.yaml` | `health_id_exposure` | 환자번호(`PT-…`), 차트번호, 연구 대상자 번호 |
 쓰는 법: 정책에 `checks: [finance_id_synthetic]` 과 `rules.add: [{metric: finance_id_exposure, max_value: 0, required: true}]` 를 적는다. 한 정책에 같은 지표 이름의 템플릿을 둘 켤 수 없지만 이 셋은 지표 이름이 달라 함께 쓸 수 있다.
+
+### 9.3 정답 라벨이 없을 때: 변경 전·후 쌍비교 (`arg pairwise`)
+요약·문서 처리·자유 서술 과제처럼 정답 라벨이 없으면 `correctness` 를 잴 수 없다. 대신 같은 입력에 대한 변경 전 출력과 변경 후 출력을 판정 모델이 비교한다.
+```powershell
+arg pairwise base.json head.json --inputs inputs.jsonl --judge <판정 모델> --out head_scored.json          # --yes 가 없으면 건수·토큰만 보고 끝난다
+```
+- `inputs.jsonl`: 한 줄에 `{"case_id": ..., "input": 입력 문장}`. 케이스마다 순서를 바꿔 두 번 묻는다(호출 수 = 케이스 수 × 2). 위치 편향(항상 A 를 고름)은 나빠짐으로 세지 않는다.
+- 케이스 값 `pairwise_judge`: 1.0 = 변경 후가 나빠지지 않음, 0.0 = 두 순서 모두에서 변경 전이 낫다고 판정, 값 없음 = 판정 형식 오류(미측정).
+- 정책: `checks: [pairwise_quality]`(예제 `examples/team-policies/checks/pairwise_quality.yaml`)와 `rules.add: [{metric: pairwise_quality, min_value: 0.95, required: true}]`. `min_value` 는 "나빠지지 않은 케이스 비율"의 하한이다. 값은 팀이 정한다(케이스가 적을수록 한 건의 영향이 크다).
+- 한계: 판정 모델의 선호는 사람 라벨이 아니다. 길이·말투를 선호할 수 있고 같은 제공사 모델끼리는 서로 편들 수 있다. `judge_reliability`(교차 판정)·`human_review` 로 보완한다. 사내 모델을 쓰려면 9.1.
