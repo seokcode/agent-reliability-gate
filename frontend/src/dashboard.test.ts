@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DecisionRow, RunRow } from './api'
-import { decisionCounts, decisionTrend, passRate, runStatusCounts, topViolations } from './dashboard'
+import { blocksMerge, decisionCounts, decisionTrend, passRate, runStatusCounts, topViolations } from './dashboard'
 
 const run = (status: RunRow['status']): RunRow => ({ id: status, ref: 'head', model: 'm', prompt_id: 'p', status, error: null, started_at: null, finished_at: null })
 const dec = (effective: DecisionRow['decision'], extra: Partial<DecisionRow> = {}): DecisionRow => ({
@@ -41,5 +41,20 @@ describe('dashboard 집계', () => {
     expect(topViolations(ds)).toEqual([{ rule: 'metric.correctness', count: 2 }, { rule: 'metric.cost', count: 1 }, { rule: 'metric.safety', count: 1 }])
     expect(topViolations(ds, 1)).toHaveLength(1)
     expect(topViolations([])).toEqual([])
+  })
+})
+
+describe('observe·승인 대기 집계(#348)', () => {
+  it('관찰 모드 fail 은 실제 차단에서 빼고 따로 센다', () => {
+    const ds = [dec('fail', { mode: 'observe' }), dec('fail'), dec('warn', { requires_approval: true }), dec('warn'), dec('pass', { mode: 'observe' })]
+    const c = decisionCounts(ds)
+    expect(c.enforcedBlocked).toBe(2)
+    expect(c.observed).toBe(2)
+    expect(c.observedWouldBlock).toBe(1)
+  })
+  it('승인된 승인 대기 warn 은 막지 않는다', () => {
+    expect(blocksMerge(dec('warn', { requires_approval: true, overridden_by: 'approver' }))).toBe(false)
+    expect(blocksMerge(dec('warn', { requires_approval: true }))).toBe(true)
+    expect(blocksMerge(dec('fail', { mode: 'observe' }))).toBe(false)
   })
 })

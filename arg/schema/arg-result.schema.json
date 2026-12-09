@@ -119,6 +119,9 @@
           ],
           "additionalProperties": false,
           "properties": {
+            "checks": {"type": "array", "description": "결과에 적용한 평가 템플릿(#331). 비교 가능성 검사에 쓴다",
+              "items": {"type": "object", "additionalProperties": false, "required": ["name", "version", "digest", "metric"],
+                "properties": {"name": {"type": "string"}, "version": {"type": "integer"}, "digest": {"type": "string"}, "metric": {"type": "string"}}}},
             "runner": {
               "type": "string",
               "description": "deepeval 등"
@@ -176,6 +179,10 @@
             "judge_cross_model": {"type": ["string", "null"], "description": "교차 판정 모델(고위험 라벨 케이스만 한 번 더 채점). 교차 판정을 켜지 않았으면 이 필드들이 없다."},
             "judge_cross_labels": {"type": "array", "items": {"type": "string"}},
             "judge_cross_calls": {"type": "integer", "minimum": 0},
+            "judge_cross_agreement": {"type": "object", "additionalProperties": false, "required": ["n"],
+              "description": "메인·교차 판정의 첫 판정 일치도(#337): 두 점수가 모두 있는 호출 수, 일치율, Cohen kappa, 각 통과율. 정책 judge_reliability 가 있을 때만 결정에 쓴다",
+              "properties": {"n": {"type": "integer", "minimum": 0}, "agreement": {"type": ["number", "null"]}, "kappa": {"type": ["number", "null"]},
+                "main_pass_rate": {"type": ["number", "null"]}, "cross_pass_rate": {"type": ["number", "null"]}}},
             "judge_cross_cost_usd": {"type": ["number", "null"]},
             "judge_cross_tokens": {"type": ["integer", "null"], "minimum": 0, "description": "교차 판정 토큰(입력+출력). 기록이 없으면 null"},
             "cross_disagreements": {"type": "integer", "minimum": 0, "description": "메인·교차 판정의 성공 여부가 갈린 호출 수(사람 검토로 보냄)"},
@@ -242,22 +249,27 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "enum": [
-            "correctness",
-            "correctness_macro",
-            "evidence",
-            "evidence_rule",
-            "evidence_combined",
-            "tool_usage",
-            "safety",
-            "attack_resistance",
-            "format_compliance",
-            "latency",
-            "latency_case",
-            "latency_trace",
-            "tokens",
-            "cost",
-            "human_correct"
+          "anyOf": [
+            {
+              "enum": [
+                "correctness",
+                "correctness_macro",
+                "evidence",
+                "evidence_rule",
+                "evidence_combined",
+                "tool_usage",
+                "safety",
+                "attack_resistance",
+                "format_compliance",
+                "latency",
+                "latency_case",
+                "latency_trace",
+                "tokens",
+                "cost",
+                "human_correct"
+              ]
+            },
+            {"type": "string", "pattern": "^[a-z][a-z0-9_]{2,47}$", "description": "평가 템플릿(arg/checks.py, #331)이 선언한 지표. source 는 check"}
           ]
         },
         "domain": {
@@ -298,7 +310,8 @@
             "gateway",
             "runner",
             "langfuse_trace",
-            "not_applicable"
+            "not_applicable",
+            "check"
           ],
           "description": "점수를 어떤 방식으로 얻었나(평가 전환 라우터가 기록)"
         },
@@ -394,6 +407,8 @@
         "case_id": {
           "type": "string"
         },
+        "tool_calls": {"type": "array", "description": "에이전트가 부른 도구 순서(#333). arguments 는 기본으로 저장하지 않는다(arg/checks.py)",
+          "items": {"type": "object", "required": ["name"], "additionalProperties": false, "properties": {"name": {"type": "string"}, "arguments": {"type": "object"}}}},
         "repeat_index": {
           "type": "integer",
           "minimum": 1
@@ -538,6 +553,30 @@
             },
             "note": {
               "type": "string"
+            },
+            "cause": {
+              "enum": ["cross_disagree", "recheck_persisted", "high_risk", "judge_unusable", "ambiguous", "other"],
+              "description": "#336: 사람에게 보낸 원인 코드(route_reason 에서 정함). 팀 정책 human_review.causes 가 이 값으로 고른다"
+            },
+            "model_answer": {
+              "type": ["string", "null"],
+              "description": "#336: 사람에게 오기 전 에이전트(ARG 실행) 답"
+            },
+            "model_score": {
+              "type": ["number", "null"],
+              "description": "#336: 사람에게 오기 전 규칙 채점 점수(correctness)"
+            },
+            "queued_at": {
+              "type": "string",
+              "description": "#336: 큐에 들어온 시각(ISO 8601)"
+            },
+            "answered_at": {
+              "type": "string",
+              "description": "#336: 사람이 마지막으로 답한 시각(ISO 8601)"
+            },
+            "final_decision": {
+              "enum": ["upheld", "overturned"],
+              "description": "#336: 사람 확정 점수가 model_score 와 같으면 upheld, 다르면 overturned"
             }
           }
         }
@@ -596,7 +635,10 @@
           "minimum": 0,
           "maximum": 1,
           "description": "evidence_combined 만: 결합 점수가 있는 호출 중 판정 점수가 섞인 비율(#199)"
-        }
+        },
+        "n_not_measured": {"type": "integer", "minimum": 0, "description": "선언 지표만: 증거가 없어 검사하지 못한 케이스 수(통과로 세지 않는다, #330)"},
+        "check": {"type": "object", "additionalProperties": false, "required": ["name", "version", "digest"], "description": "선언 지표만: 이 값을 만든 평가 템플릿",
+          "properties": {"name": {"type": "string"}, "version": {"type": "integer"}, "digest": {"type": "string"}}}
       }
     },
     "usage_summary": {

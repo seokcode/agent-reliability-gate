@@ -120,3 +120,16 @@ def test_otlp_provider_only_when_endpoint_set(monkeypatch):
     p = tm.tracer_provider_from_env()
     assert p is not None
     p.shutdown()
+
+
+def test_decision_counter_has_mode_label():
+    """#348: observe 의 fail 과 실제 차단을 알람에서 구분한다. DB 가 없어도 도는 단위 시험."""
+    from prometheus_client import CollectorRegistry, generate_latest
+    t = tm.Telemetry(registry=CollectorRegistry(), metrics_token="")
+    t.decision("fail", "observe")
+    t.decision("fail")
+    t.decision("pass", "weird")
+    text = generate_latest(t.registry).decode()
+    assert 'arg_gate_decisions_total{decision="fail",mode="observe"} 1.0' in text
+    assert 'arg_gate_decisions_total{decision="fail",mode="enforce"} 1.0' in text
+    assert 'arg_gate_decisions_total{decision="pass",mode="enforce"} 1.0' in text

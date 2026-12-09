@@ -1,0 +1,25 @@
+id: s8-unknown-price-model
+title: 가격표에 없는 새 모델로 교체(비용 미측정)
+source:
+  kind: hypothetical
+  summary: 새로 나온 모델이 가격표에 아직 없어 비용을 계산할 수 없는 경우. 비용을 중시하는 팀은 판단 불가로, 다른 팀은 경고로 처리하는지
+    본다.
+change: head 모델 교체. 정답·도구 호출·토큰 같음, 비용 값 없음
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-b-new
+recorded_at: '2026-12-09T00:00:00Z'
+expected:
+  org-baseline:
+    decision: warn
+  team-support-strict:
+    decision: warn
+    requires_approval: true
+  team-cost-sensitive:
+    decision: not_ready
+  team-pilot-observe:
+    decision: warn
+  team-agent-ops:
+    decision: warn

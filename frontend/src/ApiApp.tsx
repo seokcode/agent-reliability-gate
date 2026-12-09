@@ -28,8 +28,14 @@ export function cmpLabel(c: ComparisonRow): string {
 export const DECISION_LABEL: Record<Decision, string> = { pass: '통과', warn: '경고', fail: '실패', not_ready: '판정 불가(승인 필요)' }
 const TONE: Record<Decision, string> = { pass: 'good', warn: 'warn', fail: 'bad', not_ready: 'warn' }
 
-export function DecisionBadge({ d }: { d: Decision }) {
-  return <span className={`pill tone-${TONE[d]}`} data-decision={d}>{DECISION_LABEL[d]}</span>
+export function DecisionBadge({ d, mode, requiresApproval }: { d: Decision; mode?: 'enforce' | 'observe'; requiresApproval?: boolean }) {
+  return (
+    <>
+      <span className={`pill tone-${TONE[d]}`} data-decision={d}>{DECISION_LABEL[d]}</span>
+      {mode === 'observe' && <span className="pill tone-muted" data-mode="observe" title="관찰 모드: 결정은 기록만 하고 병합을 막지 않는다">관찰, 차단 안 함</span>}
+      {requiresApproval && mode !== 'observe' && <span className="pill tone-warn" data-approval="required" title="팀 정책: approver 승인 전에는 통과하지 않는다">승인 대기</span>}
+    </>
+  )
 }
 
 // 결정 칩 설명(대시보드 결정 분포 범례의 title).
@@ -442,7 +448,8 @@ function ComparisonView({ slug, row, role }: { slug: string; row: ComparisonRow;
       <Split ratio="2-3">
         <Panel title="Release 결정" id="cmp-decision" aside={controls}>
           <div className="decision-big">
-            {latest ? <DecisionBadge d={latest.effective_decision} /> : <span className="muted">아직 없음</span>}
+            {latest ? <DecisionBadge d={latest.effective_decision} mode={latest.mode} requiresApproval={latest.requires_approval && !latest.overridden_by} /> : <span className="muted">아직 없음</span>}
+            {latest?.improvement?.applied && <p className="item-meta">{latest.improvement.label}: {(latest.improvement.reasons ?? []).join('; ')}</p>}
             {latest?.overridden_by && <p className="item-meta">예외 승인: {latest.overridden_by}</p>}
           </div>
           {latest && latest.reasons.length > 0 && (
@@ -654,7 +661,7 @@ export function Dashboard({ slug }: { slug: string }) {
   const trend = decisionTrend(ds, 20)
   const top = topViolations(ds, 5)
   const loading = !runs.data && !decisions.data && !runs.error && !decisions.error
-  const blocked = dc.byDecision.fail + dc.byDecision.not_ready
+  const blocked = dc.enforcedBlocked      // #348: 관찰 모드 결정은 병합을 막지 않았으므로 차단 건수에서 뺀다
   const recent = ds.slice(0, 20).reverse()
   const latestIdx = recent.length - 1
   return (
@@ -669,7 +676,8 @@ export function Dashboard({ slug }: { slug: string }) {
           sub={rate === null ? '아직 결정이 없습니다' : `통과·경고 ${dc.byDecision.pass + dc.byDecision.warn} / 전체 ${dc.total}`} />
         <KpiCard label="예외 승인" testId="overridden" value={`${dc.overridden}건`} sub="실패를 사유와 함께 통과시킨 결정" />
         <KpiCard label="최근 실행" tone="muted" value={`${rs.length}건`} sub={`성공 ${rc.succeeded} · 실패 ${rc.failed + rc.timed_out}`} />
-        <KpiCard label="차단된 결정" tone={blocked > 0 ? 'bad' : 'good'} value={`${blocked}건`} sub="실패 + 판정 불가" />
+        <KpiCard label="차단된 결정" tone={blocked > 0 ? 'bad' : 'good'} value={`${blocked}건`}
+          sub={dc.observed > 0 ? `실패 + 판정 불가 + 승인 대기 · 관찰 모드 ${dc.observed}건 중 막았을 결정 ${dc.observedWouldBlock}건 별도` : '실패 + 판정 불가 + 승인 대기'} />
       </KpiGrid>
       <Split>
         <Panel title="결정 분포" id="dash-dist" aside={`전체 ${dc.total}건`}>
@@ -694,6 +702,7 @@ export function Dashboard({ slug }: { slug: string }) {
                         <span className="tip-title">{i + 1}번째 · {DECISION_LABEL[d]}{i === latestIdx ? ' (최신)' : ''}</span>
                         {row.created_at && <span className="tip-meta">{new Date(row.created_at).toLocaleString('ko-KR')}</span>}
                         {row.decision !== d && <span className="tip-meta">원래 판정: {DECISION_LABEL[row.decision]}</span>}
+                        {row.mode === 'observe' && <span className="tip-meta">관찰 모드: 병합을 막지 않음</span>}
                         {row.overridden_by && <span className="tip-meta">예외 승인 · {row.overridden_by}{row.override_reason ? ` — ${row.override_reason}` : ''}</span>}
                         {row.reasons.length === 0 ? <span className="tip-meta">사유 없음</span> : (
                           <ul>{row.reasons.slice(0, 3).map((r, k) => <li key={k}>{reasonText(r)}</li>)}{row.reasons.length > 3 && <li>외 {row.reasons.length - 3}건</li>}</ul>

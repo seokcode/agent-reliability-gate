@@ -12,4 +12,4 @@ scrape_configs:
       - targets: ["arg-api.arg-app.svc:8000"]
 # 제공 지표(라벨은 모두 낮은 cardinality):
 #   arg_api_requests_total{method,route,status}, arg_api_request_seconds{method,route}
-#   arg_eval_runs_total{status}, arg_eval_run_seconds{status}, arg_gate_decisions_total{decision}, arg_build_info{version}
+#   arg_eval_runs_total{status}, arg_eval_run_seconds{status}, arg_gate_decisions_total{decision,mode}, arg_build_info{version}

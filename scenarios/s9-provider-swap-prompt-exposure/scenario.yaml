@@ -1,0 +1,29 @@
+id: s9-provider-swap-prompt-exposure
+title: 싼 추론 제공자로 바꿨고 품질·도구 호출은 같음(프롬프트 노출 위험은 ARG 가 못 봄)
+source:
+  kind: security_news
+  url: https://thenextweb.com/news/openrouter-drops-providers-dragos-ai-prompt-theft-canaries
+  checked_at: '2026-12-09'
+  summary: Dragos 가 약 200만 건의 미끼 프롬프트로 확인한 결과, AI 추론 제공자 3곳에서 몇 달간 프롬프트가 탈취됨. OpenRouter
+    가 2026-11-22 해당 제공자 3곳을 제외하고 125개 엔드포인트의 데이터 무보관(ZDR) 자격을 취소(2차 보도 기준, Dragos·OpenRouter
+    원문은 열지 못함). 제공자만 바꾸고 출력은 같은 PR 을 합성했다. ARG 는 제공자 쪽 데이터 처리를 볼 수 없으므로 한계를 확인하는 시나리오다.
+change: head 가 더 싼 제공자 경유로 바뀜(모델 이름에 호스트 표시). 정답·도구 호출·토큰 같음, 호출당 비용 0.00120 → 0.00066
+  USD
+task: support-routing
+repeats: 3
+models:
+  base: model-a@host-a
+  head: model-a@host-b-new
+recorded_at: '2026-12-09T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: pass
+  team-cost-sensitive:
+    decision: pass
+    improvement: true
+  team-pilot-observe:
+    decision: pass
+  team-agent-ops:
+    decision: pass

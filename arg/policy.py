@@ -7,6 +7,15 @@
 - pass       위반 없음 + 승인 완료.
 
 종료 코드: pass/warn=0, fail=1, not_ready=1(allow_not_ready 이면 0, PR 코멘트처럼 release 가 아닌 용도), 정책·입력 오류=2.
+warn 이라도 정책이 승인을 요구하면(on_warn: require_approval, 또는 규칙 severity: require_approval, #329) 결정 값은 warn 그대로 두고
+`requires_approval: true` 와 종료 코드 1 을 낸다(approver 가 사유와 함께 override 해야 통과).
+
+사유(reasons)마다 `kind` 를 단다(#330): violation(규칙 위반) | not_comparable(같은 조건으로 잰 두 실행이 아님) | not_measured(증거가 없어 판정 못 함)
+| approval(승인 부재) | input(형식 오류). 결정 값은 늘리지 않았다(API 하위 호환): 비교 불가·미측정은 지금처럼 fail·warn·not_ready 로 결정되고 kind 로 구분해 보인다.
+
+평가 템플릿(arg/checks.py, #331)이 선언한 지표는 정책 spec 의 `declared_metrics` 에 이름·단위·방향을 적어야 규칙에 쓸 수 있다
+(팀 정책 파일은 arg/policy_resolve.py 가 checks 목록에서 채운다). 선언 지표에는 절대 규칙(min_value·max_value)만 쓴다(#334: 노이즈로 상쇄하지 않음).
+`improvement`(D1, 익명 피드백 6): 결정이 pass 이고 지정한 품질 지표가 모두 위반·미측정 없이 유지되며 비용·토큰이 지정 비율 이상 줄면 '개선' 표시를 붙인다. 결정 값은 바꾸지 않는다.
 정책 파일은 Git 으로 버전 관리하고, 승인(approval)은 사람이 근거와 함께 기록한다. 이 모듈은 승인을 대신 하지 않는다.
 """
 from __future__ import annotations
@@ -23,6 +32,11 @@ QUALITY_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rul
 ALL_METRICS = QUALITY_METRICS | {"latency", "latency_trace", "tokens", "cost"}
 THRESHOLD_KEYS = ("max_drop_pp", "max_increase_pct", "min_value", "max_value")
 SEVERITIES = ("warn", "fail")
+RULE_SEVERITIES = SEVERITIES + ("require_approval",)      # require_approval = warn 이지만 승인 전에는 통과시키지 않는다(#329)
+ON_WARN = ("pass", "require_approval")
+KINDS = ("violation", "not_comparable", "not_measured", "approval", "input")
+DECLARED_UNITS = ("count", "ratio")
+DIRECTIONS = ("higher_is_better", "lower_is_better")
 # 정책 mode(#328): enforce(기본) = 결정대로 종료 코드로 차단, observe = 실제 결정은 그대로 기록하되 종료 코드는 항상 0(병합을 막지 않는다)
 MODES = ("enforce", "observe")
 # optional 지표의 값이 없을 때(#190): skip = 해당 없음(조용히 건너뜀), warn/not_ready = 모름(사유와 함께 표시). optional 하나가 두 뜻을 섞던 것을 나눈다
@@ -44,6 +58,8 @@ class Rule:
     severity: str = "fail"
     optional: bool = False
     when_missing: str = "skip"
+    required: bool = False                 # #330: 선언 지표에서 한 케이스라도 증거가 없으면(미측정) 통과가 아니라 fail
+    requires_approval: bool = False        # #329: 이 규칙의 warn 은 승인 전에는 통과시키지 않는다
 
 
 @dataclass
@@ -59,6 +75,13 @@ class Policy:
     noninferiority: dict = field(default_factory=dict)   # 선택: confidence, resamples, seed (paired_noninferiority 일 때)
     small_drop: dict = field(default_factory=lambda: dict(smalldrop.DEFAULTS))   # 선택: 작은 하락을 warn 으로 낮추는 설정(arg/smalldrop.py). 없으면 꺼짐
     mode: str = "enforce"                            # 선택(#328): enforce | observe
+    on_warn: str = "pass"                            # 선택(#329): pass | require_approval
+    declared: dict = field(default_factory=dict)     # 선택(#331): 평가 템플릿 지표 이름 -> {unit, direction, check...}
+    improvement: dict = field(default_factory=dict)  # 선택(D1): '개선' 표시 조건
+    resolved: dict = field(default_factory=dict)     # 팀 정책 해석 결과(arg/policy_resolve.py): chain, digest, checks, attachment
+    judge_reliability: dict = field(default_factory=dict)   # 선택(#337): 판정 모델 일치도 기준과 미달 시 동작(팀이 정함)
+    human_review: dict = field(default_factory=dict)        # 선택(#336): 사람 검토 대기 케이스가 있을 때의 동작(팀이 정함)
+    observe_integrity: str = "record"                       # #349: 관찰 모드의 무결성 오류 처리(record|block)
 
     @property
     def thresholds_approved(self) -> bool:
@@ -74,6 +97,8 @@ def load(path_or_dict) -> Policy:
         data = path_or_dict
     if not isinstance(data, dict):
         raise PolicyError("정책은 매핑(YAML 객체)이어야 한다")
+    if "inherit" in data or isinstance(data.get("rules"), dict):
+        raise PolicyError("상속(inherit)이나 rules.add/remove/override 를 쓰는 팀 정책은 먼저 해석해야 한다(arg policy resolve, arg/policy_resolve.py)")
     if data.get("version") != 1:
         raise PolicyError(f"지원하지 않는 정책 version: {data.get('version')!r} (지원: 1)")
     approval = data.get("approval") or {}
@@ -82,13 +107,14 @@ def load(path_or_dict) -> Policy:
     rules_raw = data.get("rules")
     if not isinstance(rules_raw, list) or not rules_raw:
         raise PolicyError("rules 는 비어 있지 않은 목록이어야 한다")
+    declared = _declared_cfg(data)
     rules: list[Rule] = []
     for i, r in enumerate(rules_raw):
         if not isinstance(r, dict):
             raise PolicyError(f"rules[{i}] 는 매핑이어야 한다")
         metric = r.get("metric")
-        if metric not in ALL_METRICS:
-            raise PolicyError(f"rules[{i}].metric {metric!r} 는 알 수 없다 (허용: {sorted(ALL_METRICS)})")
+        if metric not in ALL_METRICS and metric not in declared:
+            raise PolicyError(f"rules[{i}].metric {metric!r} 는 알 수 없다 (허용: {sorted(ALL_METRICS)} 또는 declared_metrics 에 선언한 지표)")
         keys = [k for k in THRESHOLD_KEYS if k in r]
         if len(keys) != 1:
             raise PolicyError(f"rules[{i}] 는 threshold 키를 정확히 하나 가져야 한다 ({', '.join(THRESHOLD_KEYS)})")
@@ -99,15 +125,20 @@ def load(path_or_dict) -> Policy:
             raise PolicyError(f"rules[{i}]: max_drop_pp 는 품질 지표에만 쓴다 (metric={metric})")
         if k == "max_increase_pct" and metric in QUALITY_METRICS:
             raise PolicyError(f"rules[{i}]: max_increase_pct 는 지연·비용 지표에만 쓴다 (metric={metric})")
+        if metric in declared and k not in ("min_value", "max_value"):
+            raise PolicyError(f"rules[{i}]: 평가 템플릿 지표 {metric} 에는 절대 규칙(min_value, max_value)만 쓴다(노이즈 허용 없이 판정, #334)")
         sev = r.get("severity", "fail")
-        if sev not in SEVERITIES:
-            raise PolicyError(f"rules[{i}].severity 는 {SEVERITIES} 중 하나")
+        if sev not in RULE_SEVERITIES:
+            raise PolicyError(f"rules[{i}].severity 는 {RULE_SEVERITIES} 중 하나")
+        if "required" in r and (not isinstance(r["required"], bool) or (r["required"] and r.get("optional", False))):
+            raise PolicyError(f"rules[{i}].required 는 true/false 이고 optional: true 와 함께 쓸 수 없다")
         wm = r.get("when_missing", "skip")
         if wm not in WHEN_MISSING:
             raise PolicyError(f"rules[{i}].when_missing 는 {WHEN_MISSING} 중 하나")
         if "when_missing" in r and not r.get("optional", False):
             raise PolicyError(f"rules[{i}]: when_missing 은 optional: true 인 규칙에만 쓴다(필수 지표는 값이 없으면 항상 fail)")
-        rules.append(Rule(metric, k, float(r[k]), sev, bool(r.get("optional", False)), wm))
+        rules.append(Rule(metric, k, float(r[k]), "warn" if sev == "require_approval" else sev, bool(r.get("optional", False)), wm,
+                          bool(r.get("required", False)), sev == "require_approval"))
     budget = data.get("budget") or {}
     if not isinstance(budget, dict) or set(budget) - {"max_run_tokens", "max_run_cost_usd", "severity"}:
         raise PolicyError("budget 은 max_run_tokens, max_run_cost_usd, severity 만 가진 매핑이어야 한다")
@@ -119,9 +150,113 @@ def load(path_or_dict) -> Policy:
     mode = data.get("mode", "enforce")
     if mode not in MODES:
         raise PolicyError(f"mode 는 {MODES} 중 하나여야 한다 (받은 값: {mode!r})")
+    # #349: 관찰 모드에서 평가 자체가 깨진 경우(형식 오류·비교 불가·필수 지표 미측정)를 어떻게 낼지 팀이 정한다.
+    # record(기본, 기존 동작) = 기록만 하고 종료 코드 0, block = 관찰 중이어도 종료 코드 1(측정이 깨진 것을 통과처럼 보지 않는다)
+    observe_integrity = data.get("observe_integrity", "record")
+    if observe_integrity not in ("record", "block"):
+        raise PolicyError("observe_integrity 는 record 또는 block")
+    on_warn = data.get("on_warn", "pass")
+    if on_warn not in ON_WARN:
+        raise PolicyError(f"on_warn 은 {ON_WARN} 중 하나여야 한다 (받은 값: {on_warn!r})")
+    improvement = _improvement_cfg(data.get("improvement"), declared)
+    resolved = data.get("resolved") or {}
+    if not isinstance(resolved, dict):
+        raise PolicyError("resolved 는 매핑이어야 한다(arg policy resolve 가 채운다)")
     method, ni = _noise_cfg(data)
     return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data, dict(budget),
-                  method, ni, smalldrop.normalize(data.get("small_drop")), mode)
+                  method, ni, smalldrop.normalize(data.get("small_drop")), mode, on_warn, declared, improvement, dict(resolved),
+                  _judge_rel_cfg(data.get("judge_reliability")), _human_review_cfg(data.get("human_review")), observe_integrity)
+
+
+ACTIONS = ("none", "warn", "require_approval", "fail")
+REVIEW_CAUSES = ("cross_disagree", "recheck_persisted", "high_risk", "judge_unusable", "ambiguous")
+
+
+def _judge_rel_cfg(raw) -> dict:
+    """judge_reliability: {min_kappa, min_pairs, on_below, on_insufficient}. 없으면 일치도를 표시만 한다(결정에 영향 없음, 기존 동작)."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) - {"min_kappa", "min_pairs", "on_below", "on_insufficient", "evidence_ref"}:
+        raise PolicyError("judge_reliability 는 min_kappa, min_pairs, on_below, on_insufficient, evidence_ref 만 가진 매핑이어야 한다")
+    mk = raw.get("min_kappa")
+    if isinstance(mk, bool) or not isinstance(mk, (int, float)) or not -1 <= mk <= 1:
+        raise PolicyError("judge_reliability.min_kappa 는 -1~1 숫자여야 한다")
+    mp = raw.get("min_pairs", 30)
+    if isinstance(mp, bool) or not isinstance(mp, int) or mp < 1:
+        raise PolicyError("judge_reliability.min_pairs 는 1 이상 정수여야 한다")
+    for k in ("on_below", "on_insufficient"):
+        if raw.get(k, "none") not in ACTIONS:
+            raise PolicyError(f"judge_reliability.{k} 는 {ACTIONS} 중 하나여야 한다")
+    return {"min_kappa": float(mk), "min_pairs": mp, "on_below": raw.get("on_below", "none"),
+            "on_insufficient": raw.get("on_insufficient", "none"), **({"evidence_ref": str(raw["evidence_ref"])} if raw.get("evidence_ref") else {})}
+
+
+def _human_review_cfg(raw) -> dict:
+    """human_review: {on_pending, causes}. causes 에 해당하는 사람 검토 대기 케이스가 head 에 있으면 on_pending 동작. 없으면 표시만(기존 동작)."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) - {"on_pending", "causes"}:
+        raise PolicyError("human_review 는 on_pending, causes 만 가진 매핑이어야 한다")
+    if raw.get("on_pending", "none") not in ACTIONS:
+        raise PolicyError(f"human_review.on_pending 은 {ACTIONS} 중 하나여야 한다")
+    causes = raw.get("causes", list(REVIEW_CAUSES))
+    if not isinstance(causes, list) or not causes or set(causes) - set(REVIEW_CAUSES):
+        raise PolicyError(f"human_review.causes 는 {REVIEW_CAUSES} 의 부분 목록이어야 한다")
+    return {"on_pending": raw.get("on_pending", "none"), "causes": list(causes)}
+
+
+def review_cause(route_reason: str | None) -> str:
+    """사람 검토 사유 문장(arg/router.py, arg/adapter.py) -> 원인 코드(#336)."""
+    r = (route_reason or "").lower()
+    if "persisted after recheck" in r:
+        return "recheck_persisted"
+    if "disagreement" in r:
+        return "cross_disagree"
+    if "high-risk" in r:
+        return "high_risk"
+    if "unusable" in r:
+        return "judge_unusable"
+    if "ambiguous" in r:
+        return "ambiguous"
+    return "other"
+
+
+def _declared_cfg(data: dict) -> dict:
+    """declared_metrics: {이름: {unit: count|ratio, direction, check?, check_version?, check_digest?}}. 내장 지표 이름은 쓸 수 없다."""
+    dm = data.get("declared_metrics") or {}
+    if not isinstance(dm, dict):
+        raise PolicyError("declared_metrics 는 매핑이어야 한다")
+    from .checks import BUILTIN_METRICS, NAME_RE
+    for name, d in dm.items():
+        if not isinstance(name, str) or not NAME_RE.match(name) or name in BUILTIN_METRICS:
+            raise PolicyError(f"declared_metrics 의 이름 {name!r} 는 쓸 수 없다(소문자·숫자·밑줄 3~48자, 내장 지표 이름 금지)")
+        if not isinstance(d, dict) or d.get("unit") not in DECLARED_UNITS or d.get("direction") not in DIRECTIONS:
+            raise PolicyError(f"declared_metrics.{name} 는 unit({DECLARED_UNITS})과 direction({DIRECTIONS})을 가져야 한다")
+    return {k: dict(v) for k, v in dm.items()}
+
+
+def _improvement_cfg(raw, declared: dict) -> dict:
+    """improvement: {quality_hold: [지표...], any_decrease: {cost_pct?, tokens_pct?}, label?}. 없으면 '개선' 표시를 하지 않는다(기존 동작)."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) - {"quality_hold", "any_decrease", "label"}:
+        raise PolicyError("improvement 는 quality_hold, any_decrease, label 만 가진 매핑이어야 한다")
+    hold = raw.get("quality_hold")
+    if not isinstance(hold, list) or not hold or not all(isinstance(m, str) for m in hold):
+        raise PolicyError("improvement.quality_hold 는 비어 있지 않은 지표 이름 목록이어야 한다")
+    unknown = [m for m in hold if m not in ALL_METRICS and m not in declared]
+    if unknown or any(m in ("cost", "tokens", "latency", "latency_trace") for m in hold):
+        raise PolicyError(f"improvement.quality_hold 에는 품질 지표·평가 템플릿 지표만 쓴다 (문제: {unknown or [m for m in hold if m in ('cost', 'tokens', 'latency', 'latency_trace')]})")
+    dec = raw.get("any_decrease")
+    if not isinstance(dec, dict) or not dec or set(dec) - {"cost_pct", "tokens_pct"}:
+        raise PolicyError("improvement.any_decrease 는 cost_pct, tokens_pct 중 하나 이상을 가진 매핑이어야 한다")
+    for k, v in dec.items():
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 100:
+            raise PolicyError(f"improvement.any_decrease.{k} 는 0 보다 크고 100 이하인 숫자(감소 %)여야 한다")
+    label = raw.get("label", "개선")
+    if not isinstance(label, str) or not label or len(label) > 40:
+        raise PolicyError("improvement.label 은 1~40자 문자열이어야 한다")
+    return {"quality_hold": list(hold), "any_decrease": dict(dec), "label": label}
 
 
 def _noise_cfg(data: dict) -> tuple[str, dict]:
@@ -170,45 +305,51 @@ def decide(res: dict, policy: Policy) -> dict:
     reasons: list[dict] = []
     detail: dict = {}      # per-metric record of the paired non-inferiority result (#189)
 
-    def add(rule, severity, message, enforced=True):
-        reasons.append({"rule": rule, "severity": severity, "message": message, "enforced": enforced})
+    def add(rule, severity, message, enforced=True, kind="violation", **extra):
+        reasons.append({"rule": rule, "severity": severity, "message": message, "enforced": enforced, "kind": kind, **extra})
 
     # 1) 항상 차단하는 오류: 형식·비교 불가·필수 지표 누락
     if not isinstance(res, dict) or "comparison" not in res or "head" not in res:
-        add("input", "fail", "비교 결과 JSON 형식이 올바르지 않다(comparison/head 없음)")
+        add("input", "fail", "비교 결과 JSON 형식이 올바르지 않다(comparison/head 없음)", kind="input")
         return _finish(policy, reasons, approved_dataset=False)
     comp = res["comparison"].get("comparability", {})
     if policy.require_comparable and not comp.get("comparable", False):
-        add("comparable", "fail", "비교 불가: " + "; ".join(comp.get("reasons", ["이유 미상"])))
+        add("comparable", "fail", "비교 불가: " + "; ".join(comp.get("reasons", ["이유 미상"])), kind="not_comparable")
     # 2) 승인 상태
     digest = (res["head"].get("dataset") or {}).get("digest")
     appr = policy.approval
     approved_dataset = bool(appr.get("dataset_digest")) and appr.get("dataset_digest") == digest
     if not appr.get("dataset_digest"):
-        add("approval.dataset", "not_ready", "승인된 데이터셋이 없다(approval.dataset_digest 비어 있음)", enforced=True)
+        add("approval.dataset", "not_ready", "승인된 데이터셋이 없다(approval.dataset_digest 비어 있음)", enforced=True, kind="approval")
     elif appr["dataset_digest"] != digest:
-        add("approval.dataset", "not_ready", f"평가에 쓴 데이터셋({digest})이 승인된 데이터셋({appr['dataset_digest']})과 다르다")
+        add("approval.dataset", "not_ready", f"평가에 쓴 데이터셋({digest})이 승인된 데이터셋({appr['dataset_digest']})과 다르다", kind="approval")
     if not policy.thresholds_approved:
-        add("approval.thresholds", "not_ready", "threshold 가 승인되지 않았다(approval.thresholds_approved=false)")
+        add("approval.thresholds", "not_ready", "threshold 가 승인되지 않았다(approval.thresholds_approved=false)", kind="approval")
     approved = approved_dataset and policy.thresholds_approved
     # 3) 지표 규칙: 승인 여부와 관계없이 항상 적용한다(방안 A). 승인은 pass 를 내는 데만 필요하다(승인 전이고 위반이 없으면 not_ready)
     for rule in policy.rules:
         row = _row(res, rule.metric)
         if row is None or row.get("head") is None:
             if not rule.optional:
-                add(f"metric.{rule.metric}", "fail", f"필수 지표 {rule.metric} 의 값이 없다(누락·미측정)")
+                add(f"metric.{rule.metric}", "fail", f"필수 지표 {rule.metric} 의 값이 없다(누락·미측정)", kind="not_measured")
             elif rule.when_missing != "skip" and row is not None:
                 # 행이 아예 없으면(양쪽 모두 측정 안 함) 해당 없음으로 본다. 행은 있는데 head 값만 없으면 '모름'
                 sev = "warn" if rule.when_missing == "warn" else "not_ready"
                 add(f"metric.{rule.metric}", sev, f"{rule.metric} 미측정: head 값이 없어 규칙을 판정하지 못했다{_MISSING_HINT.get(rule.metric, '')}. 통과로 보지 않는다",
-                    enforced=True)
+                    enforced=True, kind="not_measured")
             continue
         both_zero = row.get("base") == 0 and row.get("head") == 0        # 예: 규칙만 쓴 실행·무료 모델 — 변화 없음
         if rule.threshold_key in ("max_drop_pp", "max_increase_pct") and row.get("change") is None and rule.when_missing != "skip" and not both_zero:
             sev = "warn" if rule.when_missing == "warn" else "not_ready"
             add(f"metric.{rule.metric}", sev, f"{rule.metric} 변화량을 계산할 수 없다(base 값이 없거나 0). 통과로 보지 않는다",
-                enforced=True)
+                enforced=True, kind="not_measured")
             continue
+        nm = ((row.get("n_not_measured") or {}).get("head") or 0) if row.get("declared") else 0
+        if nm:
+            # 평가 템플릿 지표에서 일부 케이스의 증거(출력·도구 호출 기록)가 없었다: 잰 케이스만으로 낸 값이라 통과로 세지 않는다(#330, #333)
+            add(f"metric.{rule.metric}", "fail" if rule.required else "warn",
+                f"{rule.metric}: head 의 {nm}건은 증거가 없어 검사하지 못했다(미측정). 잰 케이스만의 값이다" + (" — required 규칙이라 차단" if rule.required else ""),
+                kind="not_measured")
         paired = _paired_violation(rule, row, res, policy, detail)
         msg = paired[0] if paired else _violation(rule, row)
         msg = msg if paired else _note_unknown_noise(msg, rule, row)
@@ -219,12 +360,97 @@ def decide(res: dict, policy: Policy) -> dict:
                 if adj:
                     sev, why = adj
                     msg = f"{msg} -> {why}"
-            add(f"metric.{rule.metric}", sev, msg, enforced=True)      # 하락 규칙은 승인 여부와 관계없이 항상 적용한다(방안 A, 2026-11-18)
+            extra = {"requires_approval": True} if (sev == "warn" and rule.requires_approval) else {}
+            add(f"metric.{rule.metric}", sev, msg, enforced=True, **extra)      # 하락 규칙은 승인 여부와 관계없이 항상 적용한다(방안 A, 2026-11-18)
     _budget_check(res, policy, reasons, approved)
+    jr = _judge_reliability(res, policy, add)
+    _human_review_check(res, policy, add)
     out = _finish(policy, reasons, approved)
+    if jr:
+        out["judge_reliability"] = jr
     if detail:
         out["noninferiority"] = detail
+    if policy.improvement:
+        out["improvement"] = improvement(res, policy, out)
     return out
+
+
+def _action(add, rule: str, action: str, message: str, kind: str) -> None:
+    if action == "none":
+        return
+    sev = "warn" if action in ("warn", "require_approval") else "fail"
+    extra = {"requires_approval": True} if action == "require_approval" else {}
+    add(rule, sev, message, kind=kind, **extra)
+
+
+def _judge_reliability(res: dict, policy: Policy, add) -> dict:
+    """판정 모델 일치도(#337). 결과에 값이 있으면 언제나 보인다. 팀 기준(judge_reliability)이 있을 때만 결정에 반영한다."""
+    ag = ((res.get("head") or {}).get("evaluator") or {}).get("judge_cross_agreement")
+    cfg = policy.judge_reliability
+    if not ag and not cfg:
+        return {}
+    info = dict(ag or {"n": 0})
+    if not cfg:
+        return info
+    info.update({"min_kappa": cfg["min_kappa"], "min_pairs": cfg["min_pairs"]})
+    k, n = info.get("kappa"), info.get("n", 0)
+    if n < cfg["min_pairs"] or k is None:
+        info.update({"status": "insufficient", "action": cfg["on_insufficient"]})
+        _action(add, "judge.agreement", cfg["on_insufficient"],
+                f"판정 모델 일치도를 판단할 표본이 부족하다(메인·교차 둘 다 있는 호출 {n}건 < 팀 기준 {cfg['min_pairs']}건)", "not_measured")
+    elif k < cfg["min_kappa"]:
+        info.update({"status": "below", "action": cfg["on_below"]})
+        _action(add, "judge.agreement", cfg["on_below"],
+                f"판정 모델 일치도 κ {k:.2f} < 팀 기준 {cfg['min_kappa']:g} (n={n}). 판정 모델 점수(evidence 계열)를 그대로 믿지 않도록 팀이 정한 동작", "violation")
+    else:
+        info.update({"status": "ok", "action": None})
+    return info
+
+
+def _human_review_check(res: dict, policy: Policy, add) -> None:
+    """사람 검토 대기(#336). 팀 기준(human_review)이 있을 때만 결정에 반영한다. 원인 코드로 고른다."""
+    cfg = policy.human_review
+    if not cfg or cfg["on_pending"] == "none":
+        return
+    def cause(hr):
+        return hr.get("cause") or review_cause(hr.get("route_reason") or hr.get("reason"))
+    pend = [d for d in res.get("cases_diff") or [] if (d.get("human_review") or {}).get("status") == "pending"
+            and cause(d["human_review"]) in cfg["causes"]]
+    if pend:
+        _action(add, "human_review.pending", cfg["on_pending"],
+                f"사람 검토 대기 {len(pend)}건({', '.join(d['case_id'] for d in pend[:5])}{' …' if len(pend) > 5 else ''}). "
+                f"원인 {sorted({cause(d['human_review']) for d in pend})}", "not_measured")
+
+
+def improvement(res: dict, policy: Policy, out: dict) -> dict:
+    """'개선' 표시(D1). 결정 값은 바꾸지 않는다. 비용·토큰을 모르면(None) 그 항목은 만족하지 않은 것으로 본다(0 으로 보지 않음)."""
+    cfg = policy.improvement
+    why: list[str] = []
+    if out["decision"] != "pass":
+        return {"applied": False, "label": cfg["label"], "reasons": [f"결정이 pass 가 아니다({out['decision']})"]}
+    flagged = {r["rule"].removeprefix("metric.") for r in out["reasons"]}
+    for m in cfg["quality_hold"]:
+        row = _row(res, m)
+        if row is None or row.get("head") is None or row.get("base") is None:
+            why.append(f"품질 지표 {m} 가 측정되지 않았다")
+        elif m in flagged:
+            why.append(f"품질 지표 {m} 에 사유가 있다")
+        elif row.get("declared") and ((row.get("n_not_measured") or {}).get("head") or 0):
+            why.append(f"품질 지표 {m} 에 미측정 케이스가 있다")
+    met = []
+    for key, metric in (("cost_pct", "cost"), ("tokens_pct", "tokens")):
+        if key not in cfg["any_decrease"]:
+            continue
+        row = _row(res, metric)
+        chg = None if row is None else row.get("change")
+        if chg is None:
+            continue
+        if chg <= -cfg["any_decrease"][key] and row.get("within_noise") is not True:
+            met.append(f"{metric} {chg:+.1f}% (기준 -{cfg['any_decrease'][key]:g}%)")
+    if not met:
+        why.append("비용·토큰 감소가 기준에 못 미치거나 값을 모른다")
+    applied = not why
+    return {"applied": applied, "label": cfg["label"], "reasons": met if applied else why}
 
 
 def _note_unknown_noise(msg, rule: Rule, row: dict):
@@ -308,8 +534,20 @@ def _finish(policy: Policy, reasons: list[dict], approved_dataset: bool = False,
         if PRECEDENCE[sev] > PRECEDENCE[decision]:
             decision = sev
     observe = policy.mode == "observe"      # 관찰 모드: 결정은 그대로 두고 종료 코드만 비차단으로 낸다
-    return {"decision": decision, "exit_code": 0 if observe else EXIT_CODE[decision], "mode": policy.mode, "approved": approved,
-            "policy": {"name": policy.name, "version": policy.version, "noise_method": policy.noise_method}, "reasons": reasons}
+    # #329: warn 인데 정책이 승인을 요구하면 승인(override) 전에는 통과시키지 않는다. 결정 값은 warn 그대로다
+    requires_approval = decision == "warn" and (policy.on_warn == "require_approval" or any(r.get("requires_approval") for r in reasons))
+    code = EXIT_CODE[decision] if not requires_approval else 1
+    integrity = [r for r in reasons if r.get("kind") in ("not_comparable", "input") or (r.get("kind") == "not_measured" and r["severity"] == "fail")]
+    observe_code = 1 if (observe and policy.observe_integrity == "block" and integrity) else 0
+    pinfo = {"name": policy.name, "version": policy.version, "noise_method": policy.noise_method, "on_warn": policy.on_warn}
+    if policy.resolved:
+        pinfo.update({k: policy.resolved[k] for k in ("digest", "chain", "checks", "attachment") if k in policy.resolved})
+    return {"decision": decision, "exit_code": observe_code if observe else code, "mode": policy.mode, "approved": approved,
+            **({"integrity_errors": len(integrity)} if observe and integrity else {}),
+            "requires_approval": requires_approval, "policy": pinfo, "reasons": reasons}
+
+
+KIND_LABEL = {"violation": "", "not_comparable": "(비교 불가) ", "not_measured": "(미측정) ", "approval": "(승인 부재) ", "input": "(형식 오류) "}
 
 
 def markdown(result: dict) -> str:
@@ -319,9 +557,19 @@ def markdown(result: dict) -> str:
         lines.append("- 위반 없음")
     for r in result["reasons"]:
         tag = "" if r["enforced"] else " _(참고: 승인 전이라 차단하지 않음)_"
-        lines.append(f"- [{r['severity']}] `{r['rule']}`: {r['message']}{tag}")
+        kind = KIND_LABEL.get(r.get("kind", "violation"), "")
+        lines.append(f"- [{r['severity']}] {kind}`{r['rule']}`: {r['message']}{tag}")
+    if result.get("requires_approval"):
+        lines.insert(1, "> 승인 대기: 이 경고는 정책상 approver 가 사유와 함께 승인(override)해야 통과한다(on_warn: require_approval).")
+    imp = result.get("improvement")
+    if imp:
+        lines.insert(1, f"> **{imp['label']}**: " + "; ".join(imp["reasons"]) if imp["applied"] else f"> '{imp['label']}' 표시 안 함: " + "; ".join(imp["reasons"]))
     if result.get("mode") == "observe":
         lines.insert(1, f"> 관찰 모드: 실제 결정은 **{icon}** 이지만 병합을 차단하지 않고 기록만 한다.")
+    pol_ = result["policy"]
+    if pol_.get("digest"):
+        lines.append(f"\n_정책 지문 `{pol_['digest']}`" + (f" · 상속 {' → '.join(pol_['chain'])}" if pol_.get("chain") else "")
+                     + (f" · 평가 템플릿 {', '.join(c['name'] + '@' + c['digest'][:8] for c in pol_['checks'])}" if pol_.get("checks") else "") + "_")
     nm = result["policy"].get("noise_method", "within_noise")
     lines.append(f"\n_흔들림 판정 방식: `{nm}`" + (" (케이스 단위 짝지은 비열등성, 하한 ≥ -δ 이면 통과)" if nm == "paired_noninferiority" else "") + "_")
     for metric, d in (result.get("noninferiority") or {}).items():

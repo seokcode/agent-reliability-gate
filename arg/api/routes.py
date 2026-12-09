@@ -114,6 +114,9 @@ def run_out(r: EvaluationRun, with_result: bool = False) -> dict:
 def decision_out(d: ReleaseDecision) -> dict:
     return {"id": str(d.id), "comparison_id": str(d.comparison_id), "decision": d.decision.value, "reasons": d.reasons,
             "mode": d.mode, "decided_by": d.decided_by, "overridden_by": d.overridden_by, "override_reason": d.override_reason,
+            "overridden_at": _iso(d.overridden_at), "requires_approval": bool((d.detail or {}).get("requires_approval")),
+            "improvement": (d.detail or {}).get("improvement"), "judge_reliability": (d.detail or {}).get("judge_reliability"),
+            "policy": (d.detail or {}).get("policy"),
             "effective_decision": "pass" if d.overridden_by else d.decision.value, "created_at": _iso(d.created_at),
             "outcome": d.outcome, "outcome_by": d.outcome_by, "outcome_note": d.outcome_note, "outcome_at": _iso(d.outcome_at)}
 
@@ -735,14 +738,23 @@ def create_decision(comparison_id: str, body: DecisionIn, request: Request, ctx:
     c = _comparison(ctx, comparison_id)
     pr = _get(ctx.db, Policy, _uuid(body.policy_id, "policy_id"), ctx.project, "정책")
     out = pol.decide(c.result, _effective_policy(ctx, pr, c))
-    d = ReleaseDecision(comparison_id=c.id, policy_id=pr.id, decision=Decision(out["decision"]), reasons=out["reasons"], mode=out["mode"], decided_by=ctx.principal.subject)
+    d = ReleaseDecision(comparison_id=c.id, policy_id=pr.id, decision=Decision(out["decision"]), reasons=out["reasons"], mode=out["mode"], decided_by=ctx.principal.subject,
+                        detail=_decision_detail(out))
     ctx.db.add(d)
     ctx.db.flush()
     audit.record(ctx.db, ctx.principal.subject, "decision.create", "decision", d.id, ctx.project.id, {"decision": out["decision"], "comparison": str(c.id)})
     ctx.db.commit()
     if getattr(request.app.state, "telemetry", None) is not None:
-        request.app.state.telemetry.decision(out["decision"])
+        request.app.state.telemetry.decision(out["decision"], out["mode"])
     return {**decision_out(d), "exit_code": out["exit_code"], "approved": out["approved"]}
+
+
+def _decision_detail(out: dict) -> dict:
+    """결정 값을 바꾸지 않는 부가 정보(#329·#335·#337, D1). PR 코멘트·통계가 같은 값을 읽는다."""
+    keep = {k: out[k] for k in ("requires_approval", "improvement", "judge_reliability") if out.get(k) not in (None, {}, False)}
+    p = out.get("policy") or {}
+    keep["policy"] = {k: p[k] for k in ("name", "version", "digest", "chain", "checks", "on_warn") if p.get(k) is not None}
+    return keep
 
 
 @router.get("/projects/{slug}/comparisons/{comparison_id}/decisions", tags=["decisions"])
@@ -752,7 +764,7 @@ def list_decisions(comparison_id: str, ctx: Ctx = Depends(project_access(Role.vi
 
 
 @router.get("/projects/{slug}/decisions/stats", tags=["decisions"])
-def decision_stats(since: str | None = None, until: str | None = None, ctx: Ctx = Depends(project_access(Role.viewer))):
+def decision_stats(since: str | None = None, until: str | None = None, warn_counts_as: str = "both", ctx: Ctx = Depends(project_access(Role.viewer))):
     """게이트 운영 지표 1단계(#169): 기간의 판정 비율, 차단 비율, not_ready·fail·warn 사유(강제된 것만)별 건수, 예외 승인 수."""
     from .. import gate_stats as gs, usage as us
     t_since, t_until = us.parse_iso(since) if since else None, us.parse_iso(until) if until else None
@@ -763,9 +775,13 @@ def decision_stats(since: str | None = None, until: str | None = None, ctx: Ctx 
     recs = []
     for d in ctx.db.scalars(q):
         at = d.created_at if d.created_at is None or d.created_at.tzinfo else d.created_at.replace(tzinfo=dt.timezone.utc)
-        recs.append(gs.record_from_gate({"decision": d.decision.value, "reasons": d.reasons}, at, overridden=bool(d.overridden_by),
-                                        outcome=d.outcome, mode=d.mode))
-    return gs.summarize(recs, t_since, t_until)
+        det = d.detail or {}
+        recs.append(gs.record_from_gate({"decision": d.decision.value, "reasons": d.reasons, "requires_approval": det.get("requires_approval"),
+                                         "policy": det.get("policy") or {}}, at, overridden=bool(d.overridden_by), outcome=d.outcome, mode=d.mode))
+    try:
+        return gs.summarize(recs, t_since, t_until, warn_counts_as=warn_counts_as)
+    except gs.StatsError as e:
+        raise HTTPException(422, str(e))
 
 
 @router.get("/projects/{slug}/decisions", tags=["decisions"])
@@ -798,7 +814,7 @@ def override_decision(decision_id: str, body: OverrideIn, ctx: Ctx = Depends(pro
         raise HTTPException(404, "결정을 찾을 수 없다")
     if not _overridable(d):
         raise HTTPException(409, "이 결정은 override 할 수 없다(승인 부재·비교 불가·형식 오류·필수 지표 누락은 원인을 해결해야 한다)")
-    d.overridden_by, d.override_reason = ctx.principal.subject, body.reason
+    d.overridden_by, d.override_reason, d.overridden_at = ctx.principal.subject, body.reason, dt.datetime.now(dt.timezone.utc)
     audit.record(ctx.db, ctx.principal.subject, "decision.override", "decision", d.id, ctx.project.id, {"reason": body.reason, "original": d.decision.value})
     ctx.db.commit()
     return decision_out(d)

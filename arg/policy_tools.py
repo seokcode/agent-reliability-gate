@@ -273,7 +273,9 @@ def approve(path, by: str, evidence: str, thresholds: bool = False, dataset_dige
     if not thresholds and not dataset_digest:
         raise pol.PolicyError("승인할 대상이 없다: --thresholds 또는 --dataset-digest 를 하나 이상 지정하라")
     path = pathlib.Path(path)
-    pol.load(path)       # 승인하려는 파일이 유효한지 먼저 확인
+    from . import policy_resolve as prs
+    flat, _ = prs.resolve(path)       # 승인하려는 파일이 유효한지 먼저 확인(inherit·평가 템플릿 지표가 있는 정책도 풀어서 검사한다)
+    pol.load(flat)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     changes: dict = {"evidence_ref": evidence.strip()}
     if thresholds:
@@ -303,10 +305,17 @@ def approve(path, by: str, evidence: str, thresholds: bool = False, dataset_dige
                 j += 1
     lines = [l for k, l in enumerate(lines) if k not in drop]
     missing = set(changes) - seen
-    if missing:
-        raise pol.PolicyError(f"approval 블록에 {sorted(missing)} 칸이 없어 기록하지 못한다")
+    if missing:       # 칸이 없으면 approval: 바로 아래에 더한다(처음 승인하는 팀이 칸을 직접 만들지 않아도 된다)
+        if re.match(r"^approval:\s*\{\s*\}\s*(#.*)?$", lines[start]) or re.match(r"^approval:\s*\S", lines[start]) and not lines[start].strip().endswith(":"):
+            raise pol.PolicyError("approval: 는 한 줄 값이 아니라 들여쓴 블록이어야 한다")
+        for k in sorted(missing):
+            v = changes[k]
+            val = v if v in ("true", "false") else json.dumps(v, ensure_ascii=False)
+            lines.insert(start + 1, f"  {k}: {val}   # arg policy approve\n")
     new_text = "".join(lines)
-    pol.load(yaml.safe_load(new_text))   # 결과가 유효한지 확인
+    doc = yaml.safe_load(new_text)        # 결과가 올바른 YAML 이고 approval 이 매핑인지 확인(평가 템플릿·상속은 시작할 때 이미 풀어 검사했다)
+    if not isinstance(doc.get("approval"), dict) or not all(k in doc["approval"] for k in changes):
+        raise pol.PolicyError("승인 기록 결과가 올바르지 않다(approval 블록 형식을 확인하라)")
     if yes:
         path.write_text(new_text, encoding="utf-8")
     return changes, ("기록함" if yes else "미리보기(--yes 를 주면 파일에 기록)")

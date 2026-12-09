@@ -1,6 +1,9 @@
 # 예시 템플릿(사용자 저장소용, 실제 저장소에서 돌려 보지 않았다). PR 의 base 와 head 에서 내 함수(`--entry`)로 케이스를 돌려 비교하고 판정한다.
 # 필요한 것: 저장소 시크릿 ARG_GATEWAY_KEY(모델 게이트웨이 키, ARG 는 보관하지 않는다), 변수 ARG_GATEWAY_URL, 케이스 파일 `cases/cases.jsonl`(+ labels.json).
 # fork PR 에는 시크릿이 전달되지 않으므로 이 작업은 건너뛴다(pull_request_target 을 쓰지 않는다).
+# 정책·평가 템플릿은 PR head 가 아니라 **base 체크아웃**에서 읽는다(#349): PR 이 정책 파일 한 줄(mode: observe, approval, 규칙 완화)로
+# 자기 차단을 끌 수 없게 한다. 정책 변경은 별도 PR 로 base 에 먼저 병합되어야 효력이 있다. policies/**·checks/** 에 CODEOWNERS 를 둔다
+# (templates/CODEOWNERS.example).
 name: arg-pr-eval-entry
 on:
   pull_request:
@@ -31,4 +34,6 @@ jobs:
       - name: compare and gate
         run: |
           arg compare out/base.json out/head.json --out out/comparison.json
-          arg gate out/comparison.json --policy head/policies/default.yaml
+          # 팀 정책 연결을 쓰면: arg gate out/comparison.json --attachments base/policies/attachments.yaml --repo "$GITHUB_REPOSITORY"
+          #   --branch "${{ github.base_ref }}" --paths $(git -C head diff --name-only ${{ github.event.pull_request.base.sha }} HEAD)
+          arg gate out/comparison.json --policy base/policies/default.yaml

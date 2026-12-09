@@ -1,7 +1,7 @@
 """runner 의 원본 결과(raw) -> ARG 공통 결과 JSON (arg/schema/arg-result.schema.json).
 원칙: 가격을 모르는 비용은 0 이 아니라 null + cost_status=unknown_price. 반복 편차를 summary 에 담는다.
 라우터를 돌려 사람 검토가 필요한 케이스에 human_review(pending)를 표시한다(큐 적재는 cli 가 별도로 한다)."""
-import json, pathlib, statistics
+import datetime as _dt, json, pathlib, statistics
 
 from . import common as ac
 from . import router as rt
@@ -89,10 +89,38 @@ def _cross_fields(cfg, calls, cu):
             # 교차 판정 토큰(실데이터 검증에서 누락 발견). 카운터가 없는 예전 raw 는 0 이 아니라 null
             "judge_cross_tokens": (cu["prompt_tokens"] + cu["completion_tokens"]) if "prompt_tokens" in cu and "completion_tokens" in cu else None,
             "cross_disagreements": sum(1 for c in calls if c.get("cross_disagree")),
+            **({"judge_cross_agreement": ag} if (ag := cross_agreement(calls))["n"] else {}),
             "cross_status": cfg.get("cross_status", "unknown"),
             **_ver.fields(cu, cfg["cross_judge_model"], "judge_cross_"),
             **_recheck_fields(cfg, calls),
             **({"judge_cross_same_provider": bool(cfg["cross_same_provider"])} if "cross_same_provider" in cfg else {})}
+
+
+def review_settings(cfg: dict) -> dict:
+    """사람 검토로 보낼 기준(팀이 정함, `arg run --review-config`). 없으면 지금 기본값(router.HIGH_RISK, 애매 구간 0.3~0.7, 교차 판정 갈림 시 검토)."""
+    r = cfg.get("review") or {}
+    return {"high_risk": frozenset(r["high_risk_labels"]) if "high_risk_labels" in r else rt.HIGH_RISK,
+            "low": float(r.get("ambiguous_low", rt.AMBIGUOUS_LOW)), "high": float(r.get("ambiguous_high", rt.AMBIGUOUS_HIGH)),
+            "on_cross_disagree": bool(r.get("on_cross_disagree", True))}
+
+
+def cross_agreement(calls: list) -> dict:
+    """메인·교차 판정의 첫 판정(재검토 전) 일치도(#337). 두 판정 점수가 모두 있는 호출만 센다. ARG 는 이 값으로 스스로 판단하지 않고,
+    정책의 judge_reliability 기준(팀이 정함)이 있을 때만 결정에 반영한다."""
+    from .rejudge import cohen_kappa
+    pairs = []
+    for c in calls:
+        ms = (c.get("judge_scores") or {}).get("evidence") or {}
+        cs = (c.get("judge_cross_scores") or {}).get("evidence") or {}
+        if ms.get("score") is not None and cs.get("score") is not None:
+            pairs.append((bool(ms.get("success")), bool(cs.get("success"))))
+    n = len(pairs)
+    if not n:
+        return {"n": 0}
+    a, b = [x for x, _ in pairs], [y for _, y in pairs]
+    k = cohen_kappa(a, b)
+    return {"n": n, "agreement": round(sum(x == y for x, y in pairs) / n, 4), "kappa": None if k is None else round(k, 4),
+            "main_pass_rate": round(sum(a) / n, 4), "cross_pass_rate": round(sum(b) / n, 4)}
 
 
 def _sent_fields(calls: list, requested: str | None = None) -> dict:
@@ -195,6 +223,8 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         c["_ev_comb"] = evd.combine(c["_ev_rule"], (_scores(c).get("evidence") or {}).get("score"), weights)
         c["_ev_src"] = _combined_source(c["_ev_rule"], (_scores(c).get("evidence") or {}).get("score"), weights)
     cases = []
+    queued: set = set()         # 사람 검토 큐에 이미 올린 케이스(반복 중 처음 걸린 것만)
+    review = review_settings(cfg)
     for c in calls:
         de = _scores(c)
         corr, evid = de.get("correctness", {}), de.get("evidence", {})
@@ -259,14 +289,21 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         }
         if route:
             d = rt.decide(has_label=True, category=c.get("category") or "", judge_score=evid.get("score"),
-                          judge_failed=evid.get("score") is None, cross_disagree=bool(c.get("cross_disagree")))
+                          judge_failed=evid.get("score") is None, cross_disagree=bool(c.get("cross_disagree")) and review["on_cross_disagree"],
+                          high_risk=review["high_risk"], low=review["low"], high=review["high"])
             # 라벨이 있는 케이스는 규칙으로 채점한다. 사람 검토는 고위험 범주 때문에만 발동한다(Evidence 점수는 보조 신호).
-            # 같은 케이스를 반복 횟수만큼 사람에게 보내지 않도록 첫 반복만 큐에 올린다(사람이 케이스당 1번 본다).
-            if d.escalate_to_human and c["rep"] == 1:
+            # 같은 케이스를 반복 횟수만큼 사람에게 보내지 않도록 케이스당 한 번만 큐에 올린다(사람이 케이스당 1번 본다).
+            # 예전에는 1회차만 봐서, 2·3회차에서만 판정이 갈린 케이스가 큐에서 빠졌다(#336 확인). 이제 처음 걸린 반복에서 올린다.
+            if d.escalate_to_human and c["case_id"] not in queued:
+                queued.add(c["case_id"])
                 reason = d.reason
                 if c.get("judge_recheck") and bool(c.get("cross_disagree")):
                     reason = "judge disagreement persisted after recheck (main vs cross)"
-                case["human_review"] = {"status": "pending", "reason": reason, "route_reason": reason}
+                from .policy import review_cause
+                case["human_review"] = {"status": "pending", "reason": reason, "route_reason": reason, "cause": review_cause(reason),
+                                        "model_answer": None if c.get("label") is None else str(c.get("label")),
+                                        "model_score": None if corr.get("success") is None else (1.0 if corr.get("success") else 0.0),
+                                        "queued_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")}
         cases.append(case)
 
     reps = sorted({c["rep"] for c in calls})

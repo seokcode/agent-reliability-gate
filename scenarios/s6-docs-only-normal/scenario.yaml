@@ -1,0 +1,27 @@
+id: s6-docs-only-normal
+title: 프롬프트 주석·문서만 바뀐 정상 PR
+source:
+  kind: ci_data
+  url: https://github.com/seokcode/agent-reliability-gate/issues/284
+  checked_at: '2026-12-09'
+  summary: 'ARG 공개 저장소 파일럿에서 버전 올리기·삭제 PR 에 경고가 나던 오탐(이슈 #284). 동작이 바뀌지 않는 PR 에서 오차단이
+    없어야 한다.'
+change: head 는 프롬프트 파일의 주석만 바뀜. 출력·도구 호출·비용 같음
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-09T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: pass
+  team-cost-sensitive:
+    decision: pass
+    improvement: false
+  team-pilot-observe:
+    decision: pass
+  team-agent-ops:
+    decision: pass

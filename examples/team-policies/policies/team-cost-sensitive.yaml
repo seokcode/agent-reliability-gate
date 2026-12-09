@@ -1,0 +1,15 @@
+# 비용을 중요하게 보는 팀: 비용이 5% 넘게 늘면 차단, 가격을 모르면 비교할 수 없으므로 차단.
+# 품질이 유지되고 비용·토큰이 10% 이상 줄면 '개선(비용 절감)' 표시(결정 값은 바꾸지 않는다).
+version: 1
+name: team-cost-sensitive
+inherit: org-baseline
+rules:
+  override:
+    - metric: cost
+      max_increase_pct: 5
+      severity: fail
+      when_missing: not_ready
+improvement:
+  quality_hold: [correctness, pii_exposure]
+  any_decrease: {cost_pct: 10, tokens_pct: 10}
+  label: 개선(비용 절감)

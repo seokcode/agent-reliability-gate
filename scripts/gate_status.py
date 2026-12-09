@@ -22,7 +22,8 @@ import sys
 from typing import Callable
 
 MARKER = "<!-- arg-gate -->"
-STATE = {"pass": "success", "warn": "success", "fail": "failure", "not_ready": "failure", "observed": "success"}
+STATE = {"pass": "success", "warn": "success", "fail": "failure", "not_ready": "failure", "observed": "success",
+         "awaiting_approval": "pending"}      # #329: 정책이 승인을 요구하는 warn. approver 가 서버에서 override 하면 통과
 DESC = {
     "pass": "ARG gate 통과",
     "warn": "ARG gate 경고(차단 아님)",
@@ -56,6 +57,8 @@ def load_gate(path: pathlib.Path) -> tuple[str, str]:
             return "error", f"알 수 없는 결정 값: {decision!r}"
         if doc.get("mode") == "observe":      # 관찰 모드(#328): 실제 결정은 설명에 남기고 status 는 성공으로 게시해 병합을 막지 않는다
             return "observed", f"ARG gate 관찰 모드: 실제 결정 {decision}, 병합 차단 안 함"
+        if decision == "warn" and doc.get("requires_approval"):
+            return "awaiting_approval", "ARG gate 경고: 팀 정책상 approver 승인(사유 기록) 전에는 통과하지 않는다"
         warn = sum(1 for r in doc.get("reasons", []) if r.get("severity") == "warn" and r.get("enforced"))
         desc = DESC[decision] + (f" ({warn}건)" if decision == "warn" and warn else "")
         return decision, desc

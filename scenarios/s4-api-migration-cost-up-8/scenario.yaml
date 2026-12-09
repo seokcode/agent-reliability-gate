@@ -1,0 +1,26 @@
+id: s4-api-migration-cost-up-8
+title: API 이전 후 품질은 같고 비용 8% 증가
+source:
+  kind: dev_news
+  url: https://developers.openai.com/api/docs/assistants/migration
+  checked_at: '2026-12-09'
+  summary: OpenAI Assistants API 가 2026-08-26 종료되고 Responses API 로 옮기라는 공식 이전 안내.
+    이전 과정에서 품질은 같지만 요청 구성이 바뀌어 비용이 조금 늘어난 PR 을 합성했다.
+change: head 가 새 API 로 이전. 정답·도구 호출 같음, 호출당 비용 0.00120 → 0.001296 USD(+8%)
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-09T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: pass
+  team-cost-sensitive:
+    decision: fail
+  team-pilot-observe:
+    decision: pass
+  team-agent-ops:
+    decision: pass

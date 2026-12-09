@@ -480,6 +480,10 @@ class ReleaseDecision(Stamped, Base):
     override_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     # 결정 당시 정책 mode(#328): enforce | observe. observe 의 decision 은 실제 결정이고 종료 코드만 비차단이다
     mode: Mapped[str] = mapped_column(String(10), default="enforce", server_default="enforce")
+    # 결정 부가 정보(#329·#335·#337, D1): requires_approval, improvement, judge_reliability, 해석된 정책 지문·상속 사슬·평가 템플릿.
+    # 결정 값을 바꾸지 않는 표시·기준 기록이다. 예전 행은 null
+    detail: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
+    overridden_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)     # 승인(override) 시각(#336 승인 대기 시간)
     # 사람이 나중에 붙이는 판정 결과(#183): correct / false_positive(막았는데 문제없던 변경) / false_negative(통과했는데 회귀였다)
     outcome: Mapped[str | None] = mapped_column(String(20), nullable=True)
     outcome_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -545,6 +549,14 @@ class HumanAnswer(Stamped, Base):
     node_digest: Mapped[str] = mapped_column(String(64), default="", server_default="")
     answer: Mapped[str] = mapped_column(String(80))
     answered_by: Mapped[str] = mapped_column(String(200))
+    # 검토 기록(#336): 왜 사람에게 왔나(사유 문장·원인 코드), 큐에 들어온 시각·답한 시각, 사람에게 오기 전 ARG(모델) 답.
+    # 사람이 남긴 사유(reason)는 검토 근거이고, 로그 원문은 여전히 저장하지 않는다. 예전 행은 null
+    route_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    cause: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model_answer: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    queued_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    answered_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class LlmProvider(Stamped, Base):

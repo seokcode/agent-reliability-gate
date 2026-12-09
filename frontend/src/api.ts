@@ -23,6 +23,12 @@ export interface ComparisonRow { id: string; base_run_id: string; head_run_id: s
 export interface DecisionRow {
   id: string; comparison_id: string; decision: Decision; effective_decision: Decision; reasons: unknown[]
   overridden_by: string | null; override_reason: string | null; created_at: string
+  // #328·#348: observe 는 결정을 기록만 하고 병합을 막지 않는다. 예전 서버 응답에는 없을 수 있다(없으면 enforce)
+  mode?: 'enforce' | 'observe'
+  // #329: 팀 정책이 이 warn 은 approver 승인 전에는 통과하지 않도록 정했다
+  requires_approval?: boolean
+  // D1: 팀 정책의 improvement 기준을 만족했을 때 표시(결정 값은 바꾸지 않는다)
+  improvement?: { applied: boolean; label?: string; reasons?: string[] } | null
 }
 export interface DecisionCreated extends DecisionRow { exit_code: number; approved: unknown }
 export interface ReviewItem { case_id: string; priority?: number; reasons?: string[]; reviewed: boolean }

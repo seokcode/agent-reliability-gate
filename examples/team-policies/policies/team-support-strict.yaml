@@ -1,0 +1,11 @@
+# 고객지원 에이전트 팀(엄격): 경고도 승인 전에는 통과시키지 않고, 환불 도구 순서를 반드시 지킨다.
+version: 1
+name: team-support-strict
+inherit: org-baseline
+checks: [refund_tool_order]
+on_warn: require_approval
+rules:
+  add:
+    - metric: tool_call_compliance
+      min_value: 1.0
+      required: true

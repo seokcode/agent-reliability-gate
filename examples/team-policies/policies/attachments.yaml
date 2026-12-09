@@ -1,0 +1,17 @@
+# 정책 연결: 어떤 저장소·대상 브랜치·변경 경로에 어느 정책을 쓸지(LiteLLM policy_attachments 참고).
+# priority 가 큰 것이 이긴다. 맞는 것이 없으면 default: true 인 연결을 쓴다.
+# 이 파일과 정책 파일은 PR head 가 아니라 base 브랜치에서 읽는다(#349, templates/workflows 참고).
+attachments:
+  - policy: org-baseline
+    default: true
+  - policy: team-support-strict
+    repos: ["acme/support-bot"]
+    branches: ["main", "release/*"]
+    paths: ["prompts/**", "agents/**"]
+    priority: 10
+  - policy: team-cost-sensitive
+    repos: ["acme/batch-summarizer"]
+    priority: 10
+  - policy: team-pilot-observe
+    repos: ["acme/new-agent"]
+    priority: 5

@@ -1,0 +1,31 @@
+id: s12-planted-regression-small
+title: 일부러 심은 결함 1건(24건 중 1건, -4.17%p)은 흔들림 안으로 처리돼 통과한다(게이트의 한계)
+source:
+  kind: dev_news
+  url: https://www.infoworld.com/article/4255140/plant-a-bug-before-you-trust-an-ai-code-reviewer.html
+  checked_at: '2026-12-09'
+  summary: 'InfoWorld(2026-12-02): AI 리뷰어의 댓글 수·수락률은 얼마나 바쁜지만 보여 주고 무엇을 놓쳤는지는 알려주지
+    않는다. 이미 아는 결함을 심어(변이 시험) 잡는지 보고, 리뷰어를 바꿀 때마다·주기적으로 다시 돌려 잡는 비율이 떨어지면 CI 실패처럼 조사하라는
+    제안. 같은 방식으로 게이트가 작은 회귀를 잡는지 본다.'
+change: 'head 에 의도적으로 결함을 심음: exchange 문의 1건(sup-06)이 other 로 분류됨. 24건 중 1건 = -4.17%p.
+  [기록] 실행 전 기대는 fail 이었다. 실행하니 모두 pass: 케이스 1건의 변화(4.17%p)가 흔들림 허용 폭(4.1667)과 같아 흔들림
+  안으로 처리됐다. docs/risks-thresholds-and-judge-agreement.md 의 ''24건에서 유효 임계 4.17%p''
+  와 같은 내용이다. 기대를 사후에 바꿨고, 틀렸던 사실을 남긴다'
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-09T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: pass
+  team-cost-sensitive:
+    decision: pass
+    improvement: false
+  team-pilot-observe:
+    decision: pass
+  team-agent-ops:
+    decision: pass

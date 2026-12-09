@@ -1,0 +1,6 @@
+# 예시(#349): 정책·평가 템플릿 변경은 품질 기준을 정하는 사람(approver)의 리뷰를 받아야 병합된다.
+# 저장소의 .github/CODEOWNERS 로 복사하고 팀 이름을 바꾼다. 브랜치 보호에서 "Require review from Code Owners" 를 켠다.
+# 워크플로가 정책을 base 브랜치에서 읽으므로(templates/workflows/arg-pr-eval-entry.yml), 정책 변경은 이 리뷰를 거쳐 base 에 들어간 뒤에만 효력이 있다.
+/policies/**   @your-org/quality-approvers
+/checks/**     @your-org/quality-approvers
+/scenarios/**  @your-org/quality-approvers
