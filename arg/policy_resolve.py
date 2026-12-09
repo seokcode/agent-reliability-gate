@@ -52,6 +52,14 @@ def _read(path: pathlib.Path) -> dict:
 
 
 def _find(name: str, policy_dir: pathlib.Path) -> pathlib.Path:
+    if "/" in name or "\\" in name or name.endswith((".yaml", ".yml")):     # 경로로 가리킨다: 이 정책 파일이 있는 폴더 기준 상대 경로
+        rel = pathlib.PurePath(name)
+        if rel.is_absolute() or rel.drive or name.startswith(("/", "\\")):
+            raise pol.PolicyError(f"inherit 경로 {name!r} 는 상대 경로여야 한다(이 정책 파일이 있는 폴더 기준)")
+        p = (policy_dir / name)
+        if p.is_file():
+            return p
+        raise pol.PolicyError(f"상속할 정책 파일 {name!r} 를 {policy_dir} 기준으로 찾지 못했다")
     for ext in (".yaml", ".yml"):
         p = policy_dir / f"{name}{ext}"
         if p.is_file():
@@ -164,15 +172,30 @@ def _checks_dir(policy_dir: pathlib.Path, checks_dir) -> pathlib.Path:
     return policy_dir.parent / "checks"
 
 
-def load_check(name: str, checks_dir: pathlib.Path) -> chk_mod.Check:
-    for ext in (".yaml", ".yml"):
-        p = checks_dir / f"{name}{ext}"
-        if p.is_file():
-            c = chk_mod.load(p)
-            if c.name != name:
-                raise pol.PolicyError(f"평가 템플릿 파일 {p.name} 의 name 이 {c.name!r} 다({name!r} 이어야 한다)")
-            return c
-    raise pol.PolicyError(f"평가 템플릿 {name!r} 를 {checks_dir} 에서 찾지 못했다")
+def _checks_dirs(chain, checks_dir) -> list[pathlib.Path]:
+    """평가 템플릿을 찾을 폴더 목록. --checks-dir 가 있으면 그것만. 없으면 팀 정책(사슬의 끝)부터 부모 쪽으로 각 정책 폴더의
+    checks/ 와 그 상위의 checks/ 를 차례로 본다(팀 폴더가 먼저라 팀이 부모 템플릿을 같은 이름으로 덮어쓸 수 있다)."""
+    if checks_dir:
+        return [pathlib.Path(checks_dir)]
+    out: list[pathlib.Path] = []
+    for p, _ in reversed(chain):
+        for c in (p.parent / "checks", p.parent.parent / "checks"):
+            if c.is_dir() and c not in out:
+                out.append(c)
+    return out or [chain[0][0].parent.parent / "checks"]
+
+
+def load_check(name: str, checks_dir) -> chk_mod.Check:
+    dirs = checks_dir if isinstance(checks_dir, (list, tuple)) else [checks_dir]
+    for d in dirs:
+        for ext in (".yaml", ".yml"):
+            p = pathlib.Path(d) / f"{name}{ext}"
+            if p.is_file():
+                c = chk_mod.load(p)
+                if c.name != name:
+                    raise pol.PolicyError(f"평가 템플릿 파일 {p.name} 의 name 이 {c.name!r} 다({name!r} 이어야 한다)")
+                return c
+    raise pol.PolicyError(f"평가 템플릿 {name!r} 를 {', '.join(str(d) for d in dirs)} 에서 찾지 못했다")
 
 
 def resolve(path, checks_dir=None) -> tuple[dict, list[chk_mod.Check]]:
@@ -224,8 +247,8 @@ def resolve(path, checks_dir=None) -> tuple[dict, list[chk_mod.Check]]:
                 appr.update({"thresholds_approved": False, "thresholds_note": f"{d.get('name', where)} 가 기준을 바꿔 팀 승인이 필요하다"})
             flat["approval"] = appr
         flat["name"] = d.get("name", p.stem)
-    cdir = _checks_dir(root_path.parent, checks_dir)
-    loaded = [load_check(n, cdir) for n in check_names] if check_names else []
+    cdirs = _checks_dirs(chain, checks_dir)
+    loaded = [load_check(n, cdirs) for n in check_names] if check_names else []
     metrics = [c.metric for c in loaded]
     if len(set(metrics)) != len(metrics):
         raise pol.PolicyError(f"평가 템플릿 지표 이름이 겹친다: {metrics}")

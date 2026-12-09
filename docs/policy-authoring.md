@@ -130,13 +130,15 @@ arg scenario run scenarios --policy examples/team-policies/policies/org-baseline
 arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검토 보고서나 PR 링크" --thresholds --from-cmp cmp.json --yes
 ```
 
+- **기대 판정을 적을 때**: 시나리오 재현(`arg scenario`)은 승인이 끝났다고 가정하고 돌린다. 그래서 `expected` 는 승인 후 판정(`pass`/`warn`/`fail`)으로 적고, 승인 전 `not_ready` 는 적지 않는다. 승인 전 실제 PR 은 위 첫 항목대로 `not_ready` 다.
 - 승인 기록은 정책 파일의 `approval` 에 남고, 정책은 base 브랜치에서 읽으므로 PR 이 스스로 승인할 수 없다(4절).
 - 승인 전에도 PR 을 막지 않고 보기만 하려면 `mode: observe` 를 쓰거나 `arg ci-gate --allow-not-ready` 를 쓴다(회귀 `fail` 은 풀리지 않는다).
 
 ### 7.2 상속과 평가 템플릿을 어디서 찾나
 
 - `inherit: <이름>`: 팀 정책과 **같은 폴더** 의 `<이름>.yaml`(또는 `.yml`)을 찾고, 없으면 같은 폴더 파일 중 `name:` 이 일치하는 것을 찾는다.
-- `checks: [이름]`: `--checks-dir` 로 준 폴더, 없으면 정책 폴더의 `checks/`, 없으면 정책 폴더 상위의 `checks/` 에서 `<이름>.yaml`(`.yml`, `.txt`)을 찾는다. 부모 정책이 선언한 `checks` 도 같은 방식으로 찾는다. 확인: `arg policy resolve <파일>`.
+- 조직 정책이 다른 폴더에 있으면 경로로 적는다: `inherit: ../org/org-baseline.yaml`(이 정책 파일이 있는 폴더 기준 상대 경로, 절대 경로는 거절). 팀이 조직 정책을 복사해 오지 않아도 된다.
+- `checks: [이름]`: `--checks-dir` 로 준 폴더가 있으면 그것만 본다. 없으면 **팀 정책의 `checks/`**, 팀 정책 상위의 `checks/`, 그다음 부모(조직) 정책의 `checks/` 와 그 상위 `checks/` 순서로 찾는다(팀 폴더가 먼저라 같은 이름의 파일로 조직 템플릿을 덮어쓸 수 있다). 파일은 `<이름>.yaml`(`.yml`, `.txt`)을 찾는다. 부모 정책이 선언한 `checks` 도 같은 방식으로 찾는다. 확인: `arg policy resolve <파일>`.
 - 템플릿이 `exact_values_file` 로 목록 파일을 가리키면 그 파일도 같은 `checks/` 폴더에 둔다(예제 `synthetic_pii.txt`).
 
 ### 7.3 도구 호출 기록(`tool_calls`)을 어떻게 넣나, 없으면 어떻게 되나
@@ -210,3 +212,24 @@ allowed_models:
   on_violation: fail                      # none | warn | require_approval | fail
 ```
 head 가 쓴 모델 이름(요청 이름, 응답 모델, 게이트웨이 모델)이 목록 밖이면 팀이 정한 동작을 한다. 이름을 알 수 없으면 미측정으로 같은 동작을 한다. ARG 는 제공자의 데이터 처리를 판단하지 않고 팀이 정한 목록과 일치하는지만 본다. 모델 이름에 호스트를 붙여 기록하는 팀은 호스트까지 적는다. 예: `policies/team-provider-allowlist.yaml`.
+
+## 9. 팀이 직접 정하는 것 (사내 판정 모델, 업종별 식별자)
+
+### 9.1 사내 판정 모델·사내 게이트웨이 연결
+판정 모델(`arg groundedness --judge`, `judge_reliability` 등)과 에이전트 모델 호출은 모두 **OpenAI 호환 게이트웨이**(`/v1/chat/completions`)로 나간다. 사내에서만 쓰는 모델(vLLM, 사내 LiteLLM 등)이면 게이트웨이 주소와 키만 바꾸면 된다. 코드를 바꾸지 않는다.
+```powershell
+$env:ARG_GATEWAY_URL = "https://llm.internal.example:4000"   # 사내 게이트웨이 주소
+$env:ARG_GATEWAY_KEY = "<사내 키>"                            # 환경 변수나 .env 로만 준다. 파일·이슈·로그에 적지 않는다
+arg groundedness result.json --contexts ctx.jsonl --judge <사내 모델 이름> --out out.json    # --yes 가 없으면 호출 없이 건수·토큰만 본다
+```
+- 근거 문서와 출력은 이 주소로만 간다. 외부 제공자로 나가지 않는다는 것은 **사내 게이트웨이의 설정이 보장**한다(ARG 가 확인하지 못한다).
+- 모델 단가를 모르면 비용은 '미측정'이다(7.8). `arg/prices.yaml` 에 단가를 적는다.
+
+### 9.2 업종별 식별자 예제 템플릿
+`examples/team-policies/checks/` 에 형식만 보는 예제를 두었다. 실제 값이 아니라 **형식** 이고 일치한 값은 저장하지 않는다. 팀의 규칙으로 정규식을 바꿔 쓴다(정확하지 않을 수 있다: 오탐·미탐은 팀이 시험해 조정한다).
+| 파일 | 지표 | 내용 |
+|---|---|---|
+| `telecom_id_synthetic.yaml` | `telecom_id_exposure` | IMEI 15자리, 유선전화, 가입자번호(`SUB-…`) |
+| `finance_id_synthetic.yaml` | `finance_id_exposure` | 계좌번호 형식, 사업자등록번호 |
+| `health_id_synthetic.yaml` | `health_id_exposure` | 환자번호(`PT-…`), 차트번호, 연구 대상자 번호 |
+쓰는 법: 정책에 `checks: [finance_id_synthetic]` 과 `rules.add: [{metric: finance_id_exposure, max_value: 0, required: true}]` 를 적는다. 한 정책에 같은 지표 이름의 템플릿을 둘 켤 수 없지만 이 셋은 지표 이름이 달라 함께 쓸 수 있다.

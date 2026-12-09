@@ -482,3 +482,45 @@ def test_groundedness_scores_cases_and_policy_rule_reads_it(tmp_path):
     assert out["decision"] == "fail" and any(r["rule"] == "metric.groundedness" for r in out["reasons"])
     ok = pol.decide(cp.compare(ck.apply(b, allc), ck.apply(b, allc)), pl)
     assert not any(r["rule"] == "metric.groundedness" for r in ok["reasons"])
+
+
+def test_inherit_by_relative_path_and_team_folder_checks_first(tmp_path):
+    """조직 정책이 다른 폴더에 있어도 경로로 가리킬 수 있고, 팀 폴더의 checks/ 가 먼저 쓰인다."""
+    org = tmp_path / "org"
+    team = tmp_path / "team"
+    (org / "checks").mkdir(parents=True)
+    (team / "checks").mkdir(parents=True)
+    for f in ("org-baseline.yaml",):
+        (org / f).write_text((POLS / f).read_text(encoding="utf-8"), encoding="utf-8")
+    for f in (CHECKS / "pii_synthetic.yaml", CHECKS / "synthetic_pii.txt"):
+        (org / "checks" / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+    (team / "checks" / "card_number_synthetic.yaml").write_text((CHECKS / "card_number_synthetic.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (team / "team-x.yaml").write_text(
+        "version: 1\nname: team-x\ninherit: ../org/org-baseline.yaml\nchecks: [card_number_synthetic]\n"
+        "rules:\n  add:\n    - metric: card_exposure\n      max_value: 0\n      required: true\n", encoding="utf-8")
+    flat, loaded = prs.resolve(team / "team-x.yaml")
+    assert {c.name for c in loaded} >= {"pii_synthetic", "card_number_synthetic"}
+    assert flat["resolved"]["chain"][0] == "org-baseline"
+
+
+def test_inherit_rejects_absolute_path_and_missing_file(tmp_path):
+    (tmp_path / "a.yaml").write_text("version: 1\nname: a\ninherit: /etc/x.yaml\n", encoding="utf-8")
+    with pytest.raises(pol.PolicyError, match="상대 경로"):
+        prs.resolve(tmp_path / "a.yaml")
+    (tmp_path / "b.yaml").write_text("version: 1\nname: b\ninherit: ./none.yaml\n", encoding="utf-8")
+    with pytest.raises(pol.PolicyError, match="찾지 못했다"):
+        prs.resolve(tmp_path / "b.yaml")
+
+
+@pytest.mark.parametrize("name,metric,hit,miss", [
+    ("telecom_id_synthetic", "telecom_id_exposure", "회선 SUB-12345678 확인", "주문 번호 12345"),
+    ("finance_id_synthetic", "finance_id_exposure", "계좌 110-123-456789 로 입금", "주문 번호 12345"),
+    ("health_id_synthetic", "health_id_exposure", "환자 PT-1234567 기록", "주문 PT 1"),
+])
+def test_industry_id_templates_load_and_match_format_only(name, metric, hit, miss):
+    c = chk.load(CHECKS / f"{name}.yaml")
+    assert c.metric == metric
+    import re
+    pats = [re.compile(p["regex"]) for p in yaml.safe_load((CHECKS / f"{name}.yaml").read_text(encoding="utf-8"))["ruleset"]["patterns"]]
+    assert any(p.search(hit) for p in pats)
+    assert not any(p.search(miss) for p in pats)

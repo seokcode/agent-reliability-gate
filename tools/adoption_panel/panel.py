@@ -225,6 +225,7 @@ def prompts(out_dir, scn_root, batch: int = 10) -> list[list[str]]:
 1. `{tdir.as_posix()}/policy.yaml`: 너희 팀 정책. `inherit: org-baseline` 을 써도 된다(그 경우 `examples/team-policies/policies/` 기준).
    필요하면 `{tdir.as_posix()}/checks/*.yaml` 에 평가 템플릿을 쓴다.
 2. `{tdir.as_posix()}/expected.json`: 시나리오마다 너희 정책 기준의 기대 판정.
+   기대 판정은 **정책 승인이 끝났다고 가정한 값**으로 적는다(시나리오 재현이 그렇게 돌린다). 승인 전 상태의 `not_ready` 는 적지 않는다.
    형식: {{"author": "{c['team_id']}", "expected": {{"<시나리오 id>": {{"decision": "pass|warn|fail|not_ready", "reason": "한 줄"}}}}}}
    시나리오 id(이 {len(c['scenarios'])}개만): {', '.join(c['scenarios'])}
 3. `{tdir.as_posix()}/friction.json`: 막힌 점. 형식: {{"author": "{c['team_id']}", "items": [{{"step": "...", "doc_gap": "...", "blocker": true|false, "reason_code": "{'|'.join(REASON_CODES)}"}}]}}
