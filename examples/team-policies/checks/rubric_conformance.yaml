@@ -1,0 +1,11 @@
+# 평가 템플릿: 정답 라벨이 없는 과제에서 출력이 팀이 정한 규칙(기준 목록)을 모두 지킨 케이스 비율.
+# `arg rubric` 가 케이스마다 판정 모델로 쓴 rubric_judge(1.0 = 모든 기준을 지킴, 0.0 = 하나 이상 어김)를 읽는다.
+# 기준은 팀이 rubrics/*.yaml 에 적는다(예: rubrics/summary_rules.yaml). 판정 모델의 예/아니오는 사람 라벨이 아니다.
+version: 1
+name: rubric_conformance
+metric: rubric_conformance
+source: case_metric
+value: compliant_ratio
+description: 출력이 팀이 정한 규칙을 모두 지킨 케이스 비율(판정 모델 예/아니오)
+ruleset:
+  from: rubric_judge

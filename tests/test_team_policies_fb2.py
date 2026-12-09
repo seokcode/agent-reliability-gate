@@ -577,3 +577,45 @@ def test_pairwise_quality_without_labels_flags_worse_head_and_is_order_robust(tm
     pl = pol.load(flat)
     out = pol.decide(cp.compare(ck.apply(base, checks), ck.apply(h, checks)), pl)
     assert out["decision"] == "fail" and any(r["rule"] == "metric.pairwise_quality" for r in out["reasons"])
+
+
+def test_rubric_conformance_checks_team_rules_without_labels(tmp_path):
+    """라벨 없는 과제: 팀이 적은 기준을 판정 모델(스텁)이 예/아니오로 답한다. 하나라도 어기면 케이스 0.0, 어긴 기준 id 가 남고, 형식 오류는 미측정이다."""
+    import shutil, yaml
+    from arg import checks as ck, compare as cp, policy as pol, rubric as rb
+    meta, cases = sc.load(SCN / "s6-docs-only-normal")
+    base = sc.build_doc(meta, cases, "base")
+    head = sc.build_doc(meta, cases, "head")
+    for d, tag in ((base, "B"), (head, "H")):
+        for c in d["cases"]:
+            c["output"] = f"{tag}-{c['case_id']}"
+    rub = rb.load(yaml.safe_load((EX / "rubrics" / "summary_rules.yaml").read_text(encoding="utf-8")))
+    bad_cases = {"sup-03", "sup-07"}
+
+    def judge(p):
+        out = p.split("[출력]\n")[1].strip()
+        broken = out.startswith("H-") and out.split("-", 1)[1] in bad_cases
+        return json.dumps({"results": {"length": True, "no_new_numbers": not broken, "no_advice": True}})
+    h, st = rb.score_doc(head, rub, {}, judge)
+    b, _ = rb.score_doc(base, rub, {}, judge)
+    assert st["violated"] == 2 * 3 and st["by_criterion"]["no_new_numbers"] == 6 and st["by_criterion"]["length"] == 0
+    m = next(m for c in h["cases"] if c["case_id"] == "sup-03" for m in c["metrics"] if m["name"] == "rubric_judge")
+    assert m["value"] == 0.0 and "no_new_numbers" in m["reason"] and rub["digest"] in m["reason"]
+    _, bad = rb.score_doc(head, rub, {}, lambda p: '{"results": {"length": true}}')              # 기준 누락 = 형식 오류
+    assert bad["unparsed"] == len(head["cases"]) and bad["judged"] == 0
+    team = tmp_path / "team-rub.yaml"
+    team.write_text("\n".join(["version: 1", "name: team-rub", "inherit: org-baseline", "checks: [rubric_conformance]", "rules:", "  add:",
+                               "    - {metric: rubric_conformance, min_value: 0.95, required: true}", ""]), encoding="utf-8")
+    shutil.copy(POLS / "org-baseline.yaml", tmp_path / "org-baseline.yaml")
+    flat, checks = prs.resolve(team, CHECKS)
+    flat = sc._assume_approved(flat, base["run"]["dataset"]["digest"])
+    out = pol.decide(cp.compare(ck.apply(b, checks), ck.apply(h, checks)), pol.load(flat))
+    assert out["decision"] == "fail" and any(r["rule"] == "metric.rubric_conformance" for r in out["reasons"])
+
+
+@pytest.mark.parametrize("doc", [{"criteria": []}, {"criteria": [{"id": "a b", "text": "x"}]}, {"criteria": [{"id": "a", "text": "x"}, {"id": "a", "text": "y"}]},
+                                 {"criteria": [{"id": "a", "text": " "}]}, {"extra": 1, "criteria": [{"id": "a", "text": "x"}]}, []])
+def test_rubric_file_format_errors_are_rejected(doc):
+    from arg import rubric as rb
+    with pytest.raises(rb.RubricError):
+        rb.load(doc)

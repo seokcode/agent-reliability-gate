@@ -476,6 +476,36 @@ def cmd_pairwise(a):
     return 0
 
 
+def cmd_rubric(a):
+    """정답 라벨 없이, 출력이 팀이 정한 규칙(기준 파일)을 지키는지 판정 모델이 예/아니오로 판정해 결과 문서에 rubric_judge 지표를 더한다. 호출은 --yes 가 있어야 한다."""
+    from . import rubric as rb
+    import yaml as _yaml
+    _stdout()
+    try:
+        doc = _r(a.result)
+        rub = rb.load(_yaml.safe_load(pathlib.Path(a.rubric).read_text(encoding="utf-8")))
+        inputs = {}
+        if a.inputs:
+            for ln in pathlib.Path(a.inputs).read_text(encoding="utf-8").splitlines():
+                if ln.strip():
+                    o = json.loads(ln)
+                    inputs[o["case_id"]] = str(o["input"])
+    except (OSError, ValueError, KeyError, _yaml.YAMLError) as e:
+        print(f"입력 오류: {e}", file=sys.stderr)
+        return 2
+    targets = rb.plan(doc)[: a.max_cases] if a.max_cases else rb.plan(doc)
+    est = sum(len(rb.build_prompt(rub, inputs.get(c.get("case_id"), ""), c["output"])) for c in targets) * 2 // 3
+    print(f"판정 대상 {len(targets)}건(출력이 없는 케이스 제외), 호출 {len(targets)}회, 기준 {len(rub['criteria'])}개(지문 {rub['digest']}), 판정 모델 {a.judge}, 입력 약 {est:,} 토큰. 호출 비용이 든다.")
+    if not a.yes:
+        print("--yes 를 주면 호출한다. 지금은 호출하지 않았다.")
+        return 0
+    from . import common as ac
+    res, stats = rb.score_doc(doc, rub, inputs, lambda p: ac.call_llm(a.judge, p, 0.0, 300)["text"], a.max_cases)
+    _w(a.out, res)
+    print(json.dumps(stats, ensure_ascii=False))
+    return 0
+
+
 def cmd_convert(a):
     from . import adapter
     doc = adapter.convert(_r(a.raw), a.ref, a.run_id)
@@ -1450,6 +1480,11 @@ def main(argv=None):
     pwp.add_argument("base", help="변경 전 결과 JSON"); pwp.add_argument("head", help="변경 후 결과 JSON"); pwp.add_argument("--inputs", required=True, help="JSONL: {case_id, input}")
     pwp.add_argument("--judge", required=True, help="판정 모델 이름"); pwp.add_argument("--out", required=True); pwp.add_argument("--max-cases", type=int)
     pwp.add_argument("--yes", action="store_true", help="판정 모델 호출을 승인한다(없으면 건수·토큰만 보여 주고 끝)"); pwp.set_defaults(fn=cmd_pairwise)
+    rbp = sub.add_parser("rubric", help="정답 라벨 없이, 출력이 팀이 정한 규칙(기준 파일)을 지키는지 판정 모델이 예/아니오로 판정해 결과 문서에 rubric_judge 지표를 더한다(호출 비용 발생)")
+    rbp.add_argument("result", help="arg 결과 JSON"); rbp.add_argument("--rubric", required=True, help="팀이 정한 기준 파일(YAML)")
+    rbp.add_argument("--inputs", help="JSONL: {case_id, input} (있으면 판정 모델이 입력도 본다)")
+    rbp.add_argument("--judge", required=True, help="판정 모델 이름"); rbp.add_argument("--out", required=True); rbp.add_argument("--max-cases", type=int)
+    rbp.add_argument("--yes", action="store_true", help="판정 모델 호출을 승인한다(없으면 건수·토큰만 보여 주고 끝)"); rbp.set_defaults(fn=cmd_rubric)
     cig = sub.add_parser("ci-gate", help="PR 의 base·head 결과를 ARG 서버에 올려 서버에서 비교·결정(#193). 토큰은 env ARG_API_TOKEN")
     cig.add_argument("--api", required=True, help="ARG API 주소(https)"); cig.add_argument("--project", required=True)
     cig.add_argument("--dataset-id", required=True); cig.add_argument("--policy-id", required=True)
