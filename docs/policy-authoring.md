@@ -155,6 +155,18 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - `on_warn: require_approval` 이면 결정 값은 `warn` 이고 `requires_approval: true` 가 붙는다(PR 코멘트·화면에 '승인 대기'). 결정 값은 늘리지 않았다.
 - `mode: observe` 는 **실제 결정(pass/warn/fail/not_ready)을 그대로 기록** 하고 종료 코드만 0 으로 한다. 기록에 `mode: observe` 가 붙고, 관찰 중 막았을 결정은 stats 의 `enforced_blocked` 와 분리된다.
 
+- **여러 사유가 겹칠 때 결정 값**: 사유마다 심각도(`pass` < `warn` < `not_ready` < `fail`)가 있고 **가장 높은 것** 이 결정 값이다. 그래서 `fail` 은 `not_ready` 를 이기고, `not_ready` 는 `warn` 을 이긴다.
+  | 겹치는 사유 | 결정 값 |
+  |---|---|
+  | 규칙 위반(`fail`) + 승인 전 | `fail` (승인 전에도 위반은 막는다) |
+  | 경고(`warn`) + 승인 전 | `not_ready` |
+  | 경고 + 승인 완료 + `on_warn: require_approval` | `warn`, `requires_approval: true`(승인 대기) |
+  | 경고 + 승인 완료 + `on_warn: pass` | `warn` (병합은 막지 않는다) |
+  | 필수 지표 미측정(값 없음) | `fail` / `optional` + `when_missing` 이면 `warn` 또는 `not_ready` |
+  | 위반 없음 + 승인 전 | `not_ready` |
+  | 위반 없음 + 승인 완료 | `pass` |
+  `mode: observe` 는 이 결정 값을 바꾸지 않고 종료 코드만 0 으로 한다(위 첫 항목). 시나리오 재현(`arg scenario`)은 승인 완료를 가정하므로 위 표에서 '승인 전' 행은 나오지 않는다.
+
 ### 7.5 `override` 는 어떻게 합쳐지나
 
 - 임계 키(`max_drop_pp`, `max_increase_pct`, `min_value`, `max_value` 등)를 override 에 하나라도 쓰면 부모 규칙의 임계 키는 모두 지우고 새 값으로 바꾼다. 나머지 필드(`severity`, `optional`, `when_missing`, `required`)는 부모 값을 물려받고 override 에 쓴 것만 바뀐다. `optional`·`when_missing` 도 override 에 쓸 수 있다(`when_missing` 은 `optional: true` 인 규칙에만).
