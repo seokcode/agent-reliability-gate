@@ -209,6 +209,15 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - **사내 판정 모델**: `ARG_GATEWAY_URL`·`ARG_GATEWAY_KEY` 로 사내 게이트웨이를 가리키고 `--judge <사내 모델 이름>` 을 쓴다(9.1). 판정 호출 데이터는 사내 밖으로 나가지 않는다.
 - **트레이스가 없는 팀**: 도구 호출 규칙(`source: tool_calls`)은 호출 기록이 있어야 잰다. 없으면 `optional: true`, `when_missing: warn` 으로 두고 미측정을 승인 대기로 보이게 한다. 간접 주입·외부 전송 같은 행동 유형은 기록 없이는 탐지하지 못한다(한계).
 
+### 7.11 패널 4차에서 다시 나온 질문
+- **`inherit: org-baseline` 이 되는 이유**: 이름은 팀 정책과 같은 폴더에서만 찾는다(7.2). 패널 도구는 조직 정책을 팀 정책 옆에 복사해 둬서 이름만으로 되지만, 실제 저장소에서는 조직 정책이 다른 폴더에 있는 경우가 많다. 그때는 경로로 적는다. 예: 저장소 루트에 `policies/org-baseline.yaml`, `policies/teams/support/policy.yaml` 이면 `inherit: ../../org-baseline.yaml`(`teams/support` 에서 두 단계 위). 정책 파일이 `a/b/policy.yaml` 이면 `../` 하나가 `a/`, 둘이 저장소 쪽 상위다. 단계 수를 틀리면 오류 메시지가 같은 파일이 있는 맞는 경로(`inherit: ../../…`)를 알려 준다.
+- **트레이스를 저장하지 않는 팀**: `source: tool_calls` 규칙은 `optional: true`, `when_missing: warn` 으로 둔다. 시나리오 재현(`arg scenario`)은 시나리오에 기록된 도구 호출을 **측정된 값** 으로 쓰므로, 같은 팀이 실제 CI 에서는 호출 기록이 없어 `warn` 이 나올 수 있다. 재현에서 `fail` 이고 실제에서 `warn` 인 차이는 기록 유무 때문이다.
+- **트레이스를 저장하기 시작할 때 최소 필드**: 케이스마다 호출 순서대로 `[{"name": "도구이름"}]` 만 있으면 된다. 인자는 `--keep-args` 일 때만 남긴다(8.3). LangGraph·OpenAI Agents SDK 기록은 `arg adapt-trace` 로 바꾸고, SDK 버전별로 검증된 것은 아니므로 실제 기록 한두 건으로 확인한다.
+- **`mode: observe` 에서 `warn`**: 결정 값은 그대로 `warn` 이고 종료 코드만 0 이다. PR 코멘트에 `observe` 표시와 함께 `warn` 이 보이고 병합은 막지 않는다(7.4).
+- **합성 케이스로 첫 승인**: 케이스 파일(JSONL)을 `arg policy approve --cases` 로 승인한다(7.1). 실제 로그가 없는 과제도 같다. 입력, 기대 라벨(있으면), 도구 호출 기록(있으면)을 과제에 맞게 적는다. 승인 `--evidence` 예: `합성 케이스 24건, 실제 로그 없음, 팀 리더 검토`.
+- **새 모델 단가**: `arg/prices.yaml` 의 `models.<이름>` 에 `input_per_1m`, `output_per_1m` 을 적거나 `ARG_PRICES_FILE` 로 팀 파일을 가리킨다. 팀 파일이 기본 표를 덮어쓰는지 합치는지는 코드 기준으로 확인해 이 문서에 적기 전까지는 기본 표에 없는 모델만 팀 파일에 둔다. 단가를 모르면 비용은 미측정이다.
+- **보안팀 승인 자료**: `docs/security-review-checklist.md`.
+
 ## 8. 새로 추가된 기능 (도입 패널 후속)
 
 ### 8.1 도구 이름 별칭 (`ruleset.aliases`)

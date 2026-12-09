@@ -619,3 +619,18 @@ def test_rubric_file_format_errors_are_rejected(doc):
     from arg import rubric as rb
     with pytest.raises(rb.RubricError):
         rb.load(doc)
+
+
+def test_inherit_path_error_suggests_correct_relative_path(tmp_path):
+    org = tmp_path / "org"
+    org.mkdir()
+    (org / "base.yaml").write_text("version: 1\nname: base\nrules: []\n", encoding="utf-8")
+    team = tmp_path / "teams" / "a"
+    team.mkdir(parents=True)
+    pol_file = team / "policy.yaml"
+    pol_file.write_text("version: 1\nname: a\ninherit: ../../../org/base.yaml\n", encoding="utf-8")
+    from arg import policy as pol, policy_resolve as pr
+    import pytest
+    with pytest.raises(pol.PolicyError) as ei:
+        pr.resolve(pol_file)
+    assert "inherit: ../../org/base.yaml" in str(ei.value)
