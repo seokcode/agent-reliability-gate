@@ -313,7 +313,8 @@ def cmd_policy(a):
                 try:
                     digest = _cm.cases_digest(a.cases)
                 except (OSError, ValueError, KeyError) as e:
-                    print(f"--cases 케이스 파일을 읽지 못했다(JSONL, 필드: {', '.join(_cm.CONTENT_FIELDS)}): {e}", file=sys.stderr)
+                    print(f"--cases 케이스 파일을 읽지 못했다(JSONL, 필드: {', '.join(_cm.CONTENT_FIELDS)}): {e}\n"
+                          "--cases 는 CI 실패 분석 형식 파일 전용이다. 다른 과제는 --from-cmp cmp.json 을 쓰거나 --dataset-digest 로 직접 지정한다(docs 7.1)", file=sys.stderr)
                     return 2
             if a.from_cmp:
                 digest = ((_r(a.from_cmp).get("head") or {}).get("dataset") or {}).get("digest")
@@ -366,6 +367,10 @@ def cmd_policy_resolve(a):
           + (", ".join(f"{c['name']}@{c['digest'][:8]}" for c in r["checks"]) or "없음"))
     for rule in flat.get("rules", []):
         print("  - " + ", ".join(f"{k}={v}" for k, v in rule.items()))
+    # 무엇을 검사하지 않는지 보인다(판단하지 않는다): 템플릿이 없는 증거 종류는 위반이 있어도 잡지 못한다
+    sources = {c.source for c in checks}
+    for src, label in (("agent_output", "모델 출력(개인정보·비밀 형식 등)"), ("tool_calls", "도구 호출(순서·금지)")):
+        print(f"검사 범위 · {label}: " + ("켜짐" if src in sources else f"꺼짐(source: {src} 템플릿 없음 — 이런 위반은 잡지 않는다)"))
     if a.out:
         import yaml
         pathlib.Path(a.out).write_text(yaml.safe_dump(flat, allow_unicode=True, sort_keys=False), encoding="utf-8")
