@@ -78,5 +78,24 @@
 
 **남은 일(다음 라운드 전)**: 기대 판정 표기 기준 명시, `inherit` 부모를 팀 폴더 밖 경로로 가리키는 방법(또는 조직 정책을 examples 에서 복사해 쓰라는 명시), 판정 모델 사내 연결 문서, 통신·금융 PII 패턴 예제.
 
+## 3차 실행(편의 기능 반영 후: 경로 상속, 업종 PII 템플릿, `arg pairwise`, `approve --cases`, 기대 판정 표기 기준)
+같은 카드 48장(시드 20261209), 팀 정책을 새로 생성했다(새로 시작한 모델). 지시문에 "기대 판정은 승인을 가정한 값"을 명시했다.
+
+| 항목 | 1차 | 2차 | 3차 |
+|---|---|---|---|
+| 실행된 팀 | 44 | 45 | 47 (형식 검사 제외 1, 정책 검증 오류 4) |
+| 팀 기대 판정 = ARG 판정 | 114/132 (86.4%) | 85/114 (74.6%) | 113/129 (87.6%) |
+| 막힌 점 총 건수 / blocker | 약 250 / 미집계 | 274 / 80 | 277 / 71 |
+| 모델별 일치 | haiku 17/18, gpt-6-luna 17/18, opus 9/9, sonnet 56/63 | haiku 13/15, gpt-6-luna 16/18, opus 9/9, sonnet 43/57 | haiku 18/18, gpt-6-luna 17/18, opus 9/9, sonnet 63/63, solar-mini 4/12, solar-pro4 2/9 |
+
+- blocker 71건: data_unavailable 31, doc_unclear 18, feature_missing 10, doc_missing 9, other 2, schema_error 1.
+- Claude 계열 팀은 90/90 일치했다. 어긋난 16건은 gpt-6-luna 1건과 solar 계열 15건이다. 정책 검증 오류 4건 중 3건도 solar 팀(2건은 규칙 형식·평가 템플릿 지표 이름 중복, 1건은 `inherit` 경로 계산 오류)이고 나머지 1건은 `allow_team_observe` 를 팀 정책에 쓴 경우다.
+- 2차에서 가장 큰 원인이던 "승인 전 not_ready vs 승인 가정" 혼선은 기준을 명시하자 사라졌다.
+- 3차 집계 중 패널 도구의 결함을 고쳤다: 경로로 `inherit` 하는 정책을 작업 폴더로 복사해 상대 경로가 깨지던 것을, 팀 폴더에서 그대로 읽도록 했다(복사 방식이면 경로 상속이 전부 오류로 집계되어 일치율이 44/60 으로 잘못 나왔다).
+
+**한계**: 시뮬레이션 팀이며 같은 카드라도 모델 표본이 매번 달라 1~3차는 직접 비교가 어렵다. Claude 계열의 높은 일치율은 문서에 우호적인 경향의 상한으로 읽는다. solar 계열 낮은 일치율은 문서보다 형식 준수 영향이 크다(소표본). 외부 실사용 0곳은 그대로다.
+
+**3차에서 남은 반복 막힘**: 규칙 단위 `severity: require_approval` 의 결정값 설명, `inherit` 의 `../` 개수 예시, 사용자 정의 실행기용 최소 `cmp.json`, `approvers` 이름 형식, `allowed_models` 의 `모델@호스트` 형식, 사내 판정 모델 예시 정책, 라벨 없는 팀의 승인 예시, 트레이스가 없는 팀은 s10·s11·s15 유형을 탐지할 수 없다는 한계.
+
 ## 재현
 `python tools/adoption_panel/panel.py init|reassign|add-api|prompts|check|run|tally`, API 모델 팀은 `python tools/adoption_panel/api_runner.py --env-file <.env>`. `panel/` 은 커밋하지 않는다.

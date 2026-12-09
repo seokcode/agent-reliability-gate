@@ -401,6 +401,12 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         "cases": cases, "summary": dict(summary, metrics=[m for m in summary["metrics"] if m])}
 
 
+def schema_digest() -> str:
+    """결과 스키마 파일의 지문(앞 12자). 서버 이미지와 클라이언트(CI)가 같은 스키마를 쓰는지 비교하는 데 쓴다."""
+    import hashlib
+    return hashlib.sha256(SCHEMA.read_bytes()).hexdigest()[:12]
+
+
 def validate(doc):
     import jsonschema
     jsonschema.validate(doc, json.loads(SCHEMA.read_text(encoding="utf-8")))

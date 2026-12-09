@@ -26,7 +26,8 @@ def run_with_result(api, ds, doc_name, ref):
 
 
 def test_health_and_auth(api):
-    assert api.get("/healthz").json() == {"status": "ok"}
+    from arg import adapter
+    assert api.get("/healthz").json() == {"status": "ok", "result_schema": adapter.schema_digest()}
     assert api.get("/readyz").status_code == 200
     assert api.get("/v1/projects").status_code == 401                              # 토큰 없음
     assert api.get("/v1/projects", headers=hdr("nope")).status_code == 401         # 잘못된 토큰

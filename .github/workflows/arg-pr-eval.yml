@@ -25,10 +25,10 @@ jobs:
     env:
       ARG_GATEWAY_URL: https://api.upstage.ai
       ARG_GATEWAY_KEY: ${{ secrets.ARG_GATEWAY_KEY }}
-      MODEL: solar-mini4
+      MODEL: solar-mini-4-5
       PROMPT: ci_full
       JUDGE: solar-pro4
-      CROSS_JUDGE: solar-mini4
+      CROSS_JUDGE: solar-mini-4-5
       # PR gate dataset (48 cases, #300 follow-up). Both runs read the head checkout's copy; the server checks it against the
       # approved digest, so a PR that edits it gets not_ready instead of a silently different dataset.
       CASES: data/ci/pr_gate_cases.jsonl
@@ -111,7 +111,10 @@ jobs:
           GATE_EXIT: ${{ steps.gate.outputs.exit }}
           CHECK_EXIT: ${{ steps.check.outputs.exit }}
         run: |
-          echo "regression gate exit=$GATE_EXIT, PR checklist exit=$CHECK_EXIT (1 = fail/not_ready, 2 = error)"
+          echo "regression gate exit=$GATE_EXIT, PR checklist exit=$CHECK_EXIT (1 = fail/not_ready, 2 = error, 3 = 서버 이미지가 이 코드와 다른 버전)"
+          if [ "$GATE_EXIT" = "3" ]; then
+            echo "::error title=ARG 서버 재배포 필요::서버의 결과 스키마가 이 PR 의 스키마와 다르다. PR 내용 문제가 아니라 배포 상태 문제다. 서버 이미지를 이 코드 이후 버전으로 올린 뒤 이 체크를 다시 실행한다."
+          fi
           exit 1
       - uses: actions/upload-artifact@v4
         if: always()

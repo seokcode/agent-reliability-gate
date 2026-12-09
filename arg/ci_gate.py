@@ -21,6 +21,34 @@ class CiGateError(RuntimeError):
     pass
 
 
+class ServerSkew(CiGateError):
+    """서버 이미지가 이 코드와 다른 버전이라 결과를 받지 못하는 경우. PR 내용의 문제가 아니라 배포 상태의 문제다."""
+
+
+def preflight(http: "Http", docs: list[dict]) -> None:
+    """업로드 전에 (1) 결과 문서가 로컬 스키마에 맞는지 (2) 서버가 같은 스키마를 쓰는지 확인한다.
+    (1) 이 틀리면 PR 쪽 문제(CiGateError), (1) 은 맞는데 (2) 가 다르면 서버 재배포가 필요한 상태(ServerSkew)로 구분해 알린다."""
+    from . import adapter
+    for d in docs:
+        try:
+            adapter.validate(d)
+        except Exception as e:
+            raise CiGateError(f"결과 문서가 이 저장소의 arg-result 스키마에 맞지 않는다: {str(e)[:300]}") from e
+    try:
+        code, body = http("GET", "/healthz", None)
+    except Exception:
+        return
+    server = body.get("result_schema") if code == 200 and isinstance(body, dict) else None
+    local = adapter.schema_digest()
+    if server and server != local:
+        raise ServerSkew(f"서버가 쓰는 결과 스키마({server})가 이 저장소({local})와 다르다. 서버 이미지를 이 커밋 이후 버전으로 재배포해야 한다")
+
+
+def _explain_422(what: str, code: int) -> str:
+    return (" — 결과가 이 저장소 스키마에는 맞는데 서버가 거절했다면 서버 이미지가 이 코드보다 오래된 것이다(서버 /healthz 의 result_schema 가 "
+            "없거나 다름). 서버 재배포가 필요하다") if code == 422 and "업로드" in what else ""
+
+
 def http_client(api: str, token: str, timeout: int = 60) -> Http:
     base = api.rstrip("/")
 
@@ -42,7 +70,7 @@ def http_client(api: str, token: str, timeout: int = 60) -> Http:
 def _ok(code: int, body, what: str, expect=(200, 201, 202)):
     if code not in expect:
         detail = body.get("detail") if isinstance(body, dict) else body
-        raise CiGateError(f"{what} 실패: HTTP {code} {str(detail)[:300]}")
+        raise CiGateError(f"{what} 실패: HTTP {code} {str(detail)[:300]}{_explain_422(what, code)}")
     return body
 
 
@@ -60,6 +88,7 @@ def _external_run(http: Http, project: str, dataset_id: str, ref: str, doc: dict
 
 def evaluate(http: Http, project: str, dataset_id: str, policy_id: str, base_doc: dict, head_doc: dict) -> dict:
     """Upload base/head, compare and decide on the server. Returns the server decision plus ids."""
+    preflight(http, [base_doc, head_doc])
     base_id = _external_run(http, project, dataset_id, "base", base_doc)
     head_id = _external_run(http, project, dataset_id, "head", head_doc)
     cmp_ = _ok(*http("POST", f"/v1/projects/{project}/comparisons", {"base_run_id": base_id, "head_run_id": head_id}), "비교")

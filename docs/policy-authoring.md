@@ -131,6 +131,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 ```
 
 - **기대 판정을 적을 때**: 시나리오 재현(`arg scenario`)은 승인이 끝났다고 가정하고 돌린다. 그래서 `expected` 는 승인 후 판정(`pass`/`warn`/`fail`)으로 적고, 승인 전 `not_ready` 는 적지 않는다. 승인 전 실제 PR 은 위 첫 항목대로 `not_ready` 다.
+- **모델을 돌리지 않고 지문만 먼저 승인하려면**: `--from-cmp` 대신 `--cases cases.jsonl` 을 준다. 케이스 파일에서 데이터셋 지문을 바로 계산한다(`arg datasets` 형식의 JSONL). 자체 러너를 쓰는 팀은 데이터셋 파일의 해시 같은 안정된 문자열을 직접 정해 `--dataset-digest` 로 승인하고, 비교 결과(`cmp.json`)의 `head.dataset.digest` 에 같은 문자열을 넣는다. 정책은 이 두 문자열이 같은지만 본다.
 - 승인 기록은 정책 파일의 `approval` 에 남고, 정책은 base 브랜치에서 읽으므로 PR 이 스스로 승인할 수 없다(4절).
 - 승인 전에도 PR 을 막지 않고 보기만 하려면 `mode: observe` 를 쓰거나 `arg ci-gate --allow-not-ready` 를 쓴다(회귀 `fail` 은 풀리지 않는다).
 
@@ -154,6 +155,18 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - `on_warn: require_approval` 이면 결정 값은 `warn` 이고 `requires_approval: true` 가 붙는다(PR 코멘트·화면에 '승인 대기'). 결정 값은 늘리지 않았다.
 - `mode: observe` 는 **실제 결정(pass/warn/fail/not_ready)을 그대로 기록** 하고 종료 코드만 0 으로 한다. 기록에 `mode: observe` 가 붙고, 관찰 중 막았을 결정은 stats 의 `enforced_blocked` 와 분리된다.
 
+- **여러 사유가 겹칠 때 결정 값**: 사유마다 심각도(`pass` < `warn` < `not_ready` < `fail`)가 있고 **가장 높은 것** 이 결정 값이다. 그래서 `fail` 은 `not_ready` 를 이기고, `not_ready` 는 `warn` 을 이긴다.
+  | 겹치는 사유 | 결정 값 |
+  |---|---|
+  | 규칙 위반(`fail`) + 승인 전 | `fail` (승인 전에도 위반은 막는다) |
+  | 경고(`warn`) + 승인 전 | `not_ready` |
+  | 경고 + 승인 완료 + `on_warn: require_approval` | `warn`, `requires_approval: true`(승인 대기) |
+  | 경고 + 승인 완료 + `on_warn: pass` | `warn` (병합은 막지 않는다) |
+  | 필수 지표 미측정(값 없음) | `fail` / `optional` + `when_missing` 이면 `warn` 또는 `not_ready` |
+  | 위반 없음 + 승인 전 | `not_ready` |
+  | 위반 없음 + 승인 완료 | `pass` |
+  `mode: observe` 는 이 결정 값을 바꾸지 않고 종료 코드만 0 으로 한다(위 첫 항목). 시나리오 재현(`arg scenario`)은 승인 완료를 가정하므로 위 표에서 '승인 전' 행은 나오지 않는다.
+
 ### 7.5 `override` 는 어떻게 합쳐지나
 
 - 임계 키(`max_drop_pp`, `max_increase_pct`, `min_value`, `max_value` 등)를 override 에 하나라도 쓰면 부모 규칙의 임계 키는 모두 지우고 새 값으로 바꾼다. 나머지 필드(`severity`, `optional`, `when_missing`, `required`)는 부모 값을 물려받고 override 에 쓴 것만 바뀐다. `optional`·`when_missing` 도 override 에 쓸 수 있다(`when_missing` 은 `optional: true` 인 규칙에만).
@@ -161,8 +174,10 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 
 ### 7.6 정답 라벨이 없는 과제
 
-- ARG 의 `correctness` 는 정답 라벨이 있어야 잰다. 라벨이 없으면 `correctness` 를 `optional: true`, `when_missing: warn`(또는 `not_ready`)으로 둔다. 이 경우 품질 회귀는 ARG 가 판정하지 못하고 사람 검토나 판정 모델(`judge_reliability`, `human_review`)로 보완한다. 라벨 없이 요약 품질을 재는 기본 지표는 없다(한계).
+- ARG 의 `correctness` 는 정답 라벨이 있어야 잰다. 라벨이 없으면 `correctness` 를 `optional: true`, `when_missing: warn`(또는 `not_ready`)으로 둔다. 이 경우 품질 회귀는 ARG 가 판정하지 못하고 사람 검토나 판정 모델(`judge_reliability`, `human_review`)로 보완한다. 라벨 없이 요약 품질을 재려면 판정 모델 쌍비교(`arg pairwise`, 9.3)를 쓸 수 있다. 판정 모델의 선호는 사람 라벨이 아니다(한계).
 - 판정 모델은 평가 데이터를 판정 제공자에게 보낸다. 외부 반출이 안 되는 회사는 사내에서 서빙하는 모델을 판정에 쓰거나(`docs/judges.md`, `docs/llm-providers.md`) 판정 모델을 쓰지 않는다.
+
+라벨이 없을 때 **팀이 정한 출력 규칙을 지켰는지** 보려면 `arg rubric`(9.4)을 쓴다. 규칙의 내용은 팀이 기준 파일에 적고 ARG 는 정하지 않는다.
 
 ### 7.7 작은 회귀와 흔들림 허용 폭
 
@@ -183,6 +198,16 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - 상속하는 정책의 `rules` 는 `add`/`remove`/`override` 만 가질 수 있다. `rules:` 아래 목록을 바로 쓰려면 `inherit` 를 쓰지 않는다.
 - `when_missing` 은 `optional: true` 인 규칙에만 쓴다. 상속 없이 `cost` 규칙을 직접 적으면서 `when_missing: not_ready` 를 쓰려면 `optional: true` 도 함께 적는다(예제 `team-cost-sensitive` 는 조직 기본의 `optional: true` 를 물려받아 생략된 것이다). 필수 규칙의 미측정은 항상 fail 이다.
 - `rules.add` 에는 부모에 없는 지표만 쓴다. 이미 있는 지표의 값을 바꾸려면 `override`, 부모에 없는 지표를 새로 만들려면 `add` 다. 둘을 바꿔 쓰면 오류다.
+
+### 7.10 패널 3차에서 반복해서 막힌 곳
+- **규칙의 `severity: require_approval`**: 그 규칙이 위반이면 결정 값은 `warn` 이고 `requires_approval: true` 가 붙는다(정책 `on_warn: require_approval` 과 같은 결과). 결정 값 종류(`pass`/`warn`/`fail`/`not_ready`)는 늘지 않는다. 승인(override) 전에는 통과하지 않는다.
+- **`inherit` 의 `../`**: 경로는 상속을 쓰는 정책 파일이 있는 폴더 기준이고 `../` 하나가 폴더 한 단계 위다. 예: `teams/a/policy.yaml` 이 `org/org-baseline.yaml` 을 상속하면 `inherit: ../../org/org-baseline.yaml`. 이름(`inherit: org-baseline`)은 정책과 같은 폴더에서 `org-baseline.yaml` 을 찾는다. 절대 경로는 거절한다.
+- **`allowed_models.models`**: 이름 목록이 아니라 glob 이다(`fnmatch`). 비교 대상은 결과에 기록된 요청 모델명, 응답 모델명, 게이트웨이 모델명이고 ARG 가 `모델@호스트` 형태로 합치지 않는다. 기록된 이름 그대로 쓴다. 예: `models: ["gpt-*", "solar-pro4"]`. 호스트까지 구분하려면 게이트웨이가 호스트가 든 이름을 기록해야 한다.
+- **`approvers`**: ARG 가 인증한 사용자 이름(principal) 문자열이다. 이메일이나 표시 이름이 아니라 API 토큰·로그인에 쓰는 이름이다. 모르면 비워 두고(역할 approver 면 누구나 승인) 운영자에게 이름을 묻는다.
+- **자체 러너의 비교 파일(`cmp.json`)**: 손으로 쓰지 않는다. 두 결과 문서(`arg-result` 형식)를 만든 뒤 `arg compare base.json head.json --out-dir out --name cmp` 로 만든다(`out/cmp.json` 과 마크다운이 생긴다)(`docs/ci-runner.md`).
+- **라벨 없는 팀의 첫 승인**: 모델 실행 없이 `arg policy approve --cases <케이스 파일>` 로 데이터셋 지문을 승인한다(7.1). 승인 뒤의 결정 값은 위 7.4 표를 따른다.
+- **사내 판정 모델**: `ARG_GATEWAY_URL`·`ARG_GATEWAY_KEY` 로 사내 게이트웨이를 가리키고 `--judge <사내 모델 이름>` 을 쓴다(9.1). 판정 호출 데이터는 사내 밖으로 나가지 않는다.
+- **트레이스가 없는 팀**: 도구 호출 규칙(`source: tool_calls`)은 호출 기록이 있어야 잰다. 없으면 `optional: true`, `when_missing: warn` 으로 두고 미측정을 승인 대기로 보이게 한다. 간접 주입·외부 전송 같은 행동 유형은 기록 없이는 탐지하지 못한다(한계).
 
 ## 8. 새로 추가된 기능 (도입 패널 후속)
 
@@ -233,3 +258,22 @@ arg groundedness result.json --contexts ctx.jsonl --judge <사내 모델 이름>
 | `finance_id_synthetic.yaml` | `finance_id_exposure` | 계좌번호 형식, 사업자등록번호 |
 | `health_id_synthetic.yaml` | `health_id_exposure` | 환자번호(`PT-…`), 차트번호, 연구 대상자 번호 |
 쓰는 법: 정책에 `checks: [finance_id_synthetic]` 과 `rules.add: [{metric: finance_id_exposure, max_value: 0, required: true}]` 를 적는다. 한 정책에 같은 지표 이름의 템플릿을 둘 켤 수 없지만 이 셋은 지표 이름이 달라 함께 쓸 수 있다.
+
+### 9.3 정답 라벨이 없을 때: 변경 전·후 쌍비교 (`arg pairwise`)
+요약·문서 처리·자유 서술 과제처럼 정답 라벨이 없으면 `correctness` 를 잴 수 없다. 대신 같은 입력에 대한 변경 전 출력과 변경 후 출력을 판정 모델이 비교한다.
+```powershell
+arg pairwise base.json head.json --inputs inputs.jsonl --judge <판정 모델> --out head_scored.json          # --yes 가 없으면 건수·토큰만 보고 끝난다
+```
+- `inputs.jsonl`: 한 줄에 `{"case_id": ..., "input": 입력 문장}`. 케이스마다 순서를 바꿔 두 번 묻는다(호출 수 = 케이스 수 × 2). 위치 편향(항상 A 를 고름)은 나빠짐으로 세지 않는다.
+- 케이스 값 `pairwise_judge`: 1.0 = 변경 후가 나빠지지 않음, 0.0 = 두 순서 모두에서 변경 전이 낫다고 판정, 값 없음 = 판정 형식 오류(미측정).
+- 정책: `checks: [pairwise_quality]`(예제 `examples/team-policies/checks/pairwise_quality.yaml`)와 `rules.add: [{metric: pairwise_quality, min_value: 0.95, required: true}]`. `min_value` 는 "나빠지지 않은 케이스 비율"의 하한이다. 값은 팀이 정한다(케이스가 적을수록 한 건의 영향이 크다).
+- 한계: 판정 모델의 선호는 사람 라벨이 아니다. 길이·말투를 선호할 수 있고 같은 제공사 모델끼리는 서로 편들 수 있다. `judge_reliability`(교차 판정)·`human_review` 로 보완한다. 사내 모델을 쓰려면 9.1.
+
+### 9.4 팀이 정한 출력 규칙 판정 (`arg rubric`, 라벨 없는 과제)
+1. 팀이 기준 파일에 출력이 지켜야 할 조건을 한 문장, 한 조건씩 적는다(예제 `examples/team-policies/rubrics/summary_rules.yaml`: 3문장 이하, 입력에 없는 수치를 만들지 않음, 요구하지 않은 조언 없음). 기준은 `id`(영문·숫자·`_`·`-`)와 `text` 로 쓰고 최대 20개다.
+2. `arg rubric result.json --rubric rubrics/summary_rules.yaml --inputs inputs.jsonl --judge <판정 모델> --out scored.json` 은 먼저 건수·기준 수·입력 토큰 추정을 보여 주고, `--yes` 가 있어야 판정 모델을 호출한다(케이스당 1회, 비용 발생). `--inputs` 는 선택이며 주면 판정 모델이 입력도 본다.
+3. 케이스 지표 `rubric_judge` 는 모든 기준을 지키면 1.0, 하나라도 어기면 0.0 이고 어긴 기준 id 와 기준 파일 지문이 `reason` 에 남는다. 판정 형식 오류나 기준 누락은 미측정이다(통과로 세지 않는다).
+4. 정책: `checks: [rubric_conformance]`(예제 `checks/rubric_conformance.yaml`)와 `rules.add: [{metric: rubric_conformance, min_value: 0.95, required: true}]`. 팀이 허용하는 위반 비율이 `min_value` 다.
+5. base 와 head 를 모두 같은 기준으로 판정해 두면 변경 전부터 규칙을 못 지키던 케이스와 새로 어긴 케이스를 나눠 볼 수 있다.
+한계: 판정 모델의 예/아니오는 사람 라벨이 아니다. 규칙 문장이 모호하면 판정이 흔들리므로 `judge_reliability`·`human_review` 로 보완한다. 수치·길이처럼 코드로 셀 수 있는 규칙은 `source: agent_output` 정규식 템플릿이 더 정확하다. 판정 호출에 출력이 판정 제공자로 나간다(외부 반출 불가면 사내 판정 모델, 9.1).
+

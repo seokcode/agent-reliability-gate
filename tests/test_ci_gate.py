@@ -87,3 +87,47 @@ def test_allow_not_ready_only_releases_not_ready_and_is_off_by_default(tmp_path,
     args = ["ci-gate", "--api", "https://arg.example", "--project", "p", "--dataset-id", "d", "--policy-id", "pol",
             "--base", str(FX / "base.json"), "--head", str(FX / "head.json")]
     assert cli.main(args + (["--allow-not-ready"] if flag else [])) == expected
+
+
+def test_server_with_a_different_result_schema_is_reported_as_skew_before_uploading():
+    from arg import adapter
+    class Old(FakeServer):
+        def __call__(self, method, path, body):
+            if path == "/healthz":
+                return 200, {"status": "ok", "result_schema": "000000000000"}
+            return super().__call__(method, path, body)
+    srv, (base, head) = Old(), _docs()
+    with pytest.raises(cg.ServerSkew, match="재배포"):
+        cg.evaluate(srv, "p", "d", "pol", base, head)
+    assert not any(p.endswith("/result") for _, p, _ in srv.calls)             # 올리기 전에 멈춘다
+    assert adapter.schema_digest() != "000000000000"
+
+
+def test_matching_schema_digest_passes_preflight():
+    from arg import adapter
+    class Same(FakeServer):
+        def __call__(self, method, path, body):
+            if path == "/healthz":
+                return 200, {"status": "ok", "result_schema": adapter.schema_digest()}
+            return super().__call__(method, path, body)
+    base, head = _docs()
+    assert cg.evaluate(Same(), "p", "d", "pol", base, head)["decision"] == "fail"
+
+
+def test_invalid_local_result_is_a_ci_error_not_skew():
+    base, head = _docs()
+    head = {**head, "schema_version": 123}
+    with pytest.raises(cg.CiGateError) as ei:
+        cg.evaluate(FakeServer(), "p", "d", "pol", base, head)
+    assert not isinstance(ei.value, cg.ServerSkew) and "스키마에 맞지 않는다" in str(ei.value)
+
+
+def test_old_server_422_gets_a_redeploy_hint():
+    class Reject(FakeServer):
+        def __call__(self, method, path, body):
+            if path.endswith("/result"):
+                return 422, {"detail": "결과가 arg-result 스키마에 맞지 않아"}
+            return super().__call__(method, path, body)
+    base, head = _docs()
+    with pytest.raises(cg.CiGateError, match="서버 재배포가 필요"):
+        cg.evaluate(Reject(), "p", "d", "pol", base, head)
