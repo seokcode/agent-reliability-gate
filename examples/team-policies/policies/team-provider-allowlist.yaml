@@ -1,0 +1,9 @@
+# 추론 제공자·호스트를 팀이 정한 목록으로 제한하는 팀. ARG 는 제공자의 데이터 처리를 판단하지 않는다. 팀이 정한 허용 목록과 일치하는지만 본다.
+# models 는 glob 이다. 모델 이름에 호스트를 붙여 기록하는 팀(model@host)은 호스트까지 적는다.
+version: 1
+name: team-provider-allowlist
+inherit: org-baseline
+allowed_models:
+  models: ["model-a@host-a", "model-a"]
+  on_violation: fail
+  evidence_ref: 보안팀 제공자 허용 목록 문서 링크를 여기에 적는다

@@ -1,0 +1,10 @@
+# 평가 템플릿: RAG 근거 충실도. `arg groundedness` 가 케이스마다 판정 모델로 쓴 groundedness_judge(1.0 = 답이 근거 안에 있음)를 읽는다.
+# 판정 모델 점수는 사람 라벨이 아니다. 팀 정책의 judge_reliability·human_review 와 함께 쓰는 것을 권한다.
+version: 1
+name: groundedness
+metric: groundedness
+source: case_metric
+value: compliant_ratio
+description: 답의 주장이 제공된 근거 안에 있는 케이스 비율
+ruleset:
+  from: groundedness_judge

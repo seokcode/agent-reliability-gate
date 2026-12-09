@@ -65,3 +65,5 @@ tmp/
 *.session
 .arg-session*
 panel/
+panel_round2/
+panel_run1_contaminated/

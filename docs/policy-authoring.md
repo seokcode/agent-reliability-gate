@@ -130,21 +130,23 @@ arg scenario run scenarios --policy examples/team-policies/policies/org-baseline
 arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검토 보고서나 PR 링크" --thresholds --from-cmp cmp.json --yes
 ```
 
+- **기대 판정을 적을 때**: 시나리오 재현(`arg scenario`)은 승인이 끝났다고 가정하고 돌린다. 그래서 `expected` 는 승인 후 판정(`pass`/`warn`/`fail`)으로 적고, 승인 전 `not_ready` 는 적지 않는다. 승인 전 실제 PR 은 위 첫 항목대로 `not_ready` 다.
 - 승인 기록은 정책 파일의 `approval` 에 남고, 정책은 base 브랜치에서 읽으므로 PR 이 스스로 승인할 수 없다(4절).
 - 승인 전에도 PR 을 막지 않고 보기만 하려면 `mode: observe` 를 쓰거나 `arg ci-gate --allow-not-ready` 를 쓴다(회귀 `fail` 은 풀리지 않는다).
 
 ### 7.2 상속과 평가 템플릿을 어디서 찾나
 
 - `inherit: <이름>`: 팀 정책과 **같은 폴더** 의 `<이름>.yaml`(또는 `.yml`)을 찾고, 없으면 같은 폴더 파일 중 `name:` 이 일치하는 것을 찾는다.
-- `checks: [이름]`: `--checks-dir` 로 준 폴더, 없으면 정책 폴더의 `checks/`, 없으면 정책 폴더 상위의 `checks/` 에서 `<이름>.yaml`(`.yml`, `.txt`)을 찾는다. 부모 정책이 선언한 `checks` 도 같은 방식으로 찾는다. 확인: `arg policy resolve <파일>`.
+- 조직 정책이 다른 폴더에 있으면 경로로 적는다: `inherit: ../org/org-baseline.yaml`(이 정책 파일이 있는 폴더 기준 상대 경로, 절대 경로는 거절). 팀이 조직 정책을 복사해 오지 않아도 된다.
+- `checks: [이름]`: `--checks-dir` 로 준 폴더가 있으면 그것만 본다. 없으면 **팀 정책의 `checks/`**, 팀 정책 상위의 `checks/`, 그다음 부모(조직) 정책의 `checks/` 와 그 상위 `checks/` 순서로 찾는다(팀 폴더가 먼저라 같은 이름의 파일로 조직 템플릿을 덮어쓸 수 있다). 파일은 `<이름>.yaml`(`.yml`, `.txt`)을 찾는다. 부모 정책이 선언한 `checks` 도 같은 방식으로 찾는다. 확인: `arg policy resolve <파일>`.
 - 템플릿이 `exact_values_file` 로 목록 파일을 가리키면 그 파일도 같은 `checks/` 폴더에 둔다(예제 `synthetic_pii.txt`).
 
 ### 7.3 도구 호출 기록(`tool_calls`)을 어떻게 넣나, 없으면 어떻게 되나
 
 - 케이스마다 `tool_calls: [{"name": "lookup_order", "arguments": {...}}, ...]` 를 호출 순서대로 넣는다. `arguments` 는 선택이고 저장하지 않으려면 `keep_tool_args` 를 끈다. 에이전트 프레임워크(LangGraph, OpenAI Agents SDK 등)의 실행 기록에서 도구 이름만 순서대로 뽑아 이 형태로 바꾸는 작은 변환을 팀이 쓴다. 프레임워크별 필드 이름은 이 저장소가 검증하지 않았으므로 각 프레임워크 문서로 확인한다.
-- 기록이 없으면 그 케이스는 **미측정** 이다(통과로 세지 않는다). `required: true` 규칙이면 미측정은 통과가 아니다. 기록을 저장하지 않는 팀은 도구 호출 검사를 켜지 않거나(`checks` 에서 뺀다), 규칙을 `optional: true` + `when_missing: warn` 으로 둔다.
+- `arg adapt-trace` 로 실행 기록에서 이름을 뽑을 수 있다(8.3). 기록이 없으면 그 케이스는 **미측정** 이다(통과로 세지 않는다). `required: true` 규칙이면 미측정은 통과가 아니다. 기록을 저장하지 않는 팀은 도구 호출 검사를 켜지 않거나(`checks` 에서 뺀다), 규칙을 `optional: true` + `when_missing: warn` 으로 둔다.
 - `ruleset.order: [[A, B]]`: A, B 가 모두 호출됐는데 B 가 A 보다 먼저면 위반. B 가 호출됐는데 A 가 없으면 위반. B 가 호출되지 않았으면 위반이 아니다. `forbidden` 은 하나라도 호출되면 위반, `required` 는 하나라도 빠지면 위반이다.
-- 도구 이름은 **정확히 일치** 해야 한다. 이름을 바꾸는 PR(예: `lookup_order` → `gateway_lookup`)은 `required`·`order` 규칙에서 위반으로 잡힌다(시나리오 s13). 이름이 바뀌면 템플릿도 함께 바꾼다(별칭 기능은 없다).
+- 도구 이름은 **정확히 일치** 해야 한다. 이름을 바꾸는 PR(예: `lookup_order` → `gateway_lookup`)은 `required`·`order` 규칙에서 위반으로 잡힌다(시나리오 s13). 이름이 바뀌면 템플릿의 `ruleset.aliases` 에 별칭을 적는다(8.1).
 - 같은 `metric` 을 쓰는 템플릿 두 개를 한 정책에서 켜면 "평가 템플릿 지표 이름이 겹친다" 오류가 난다(패널 41번 팀에서 확인). 한 템플릿에 규칙을 합쳐 쓴다(예제 `agent_action_guard` 가 order·forbidden 을 함께 둔다).
 
 ### 7.4 결정 값과 관찰 모드
@@ -169,13 +171,65 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 ### 7.8 단가, 지표 예제, 실행 환경
 
 - 모델 단가: `arg/prices.yaml` 에 `models.<이름>.input_per_1m`, `output_per_1m` 을 적거나 `ARG_PRICES_FILE` 로 파일을 가리킨다. 게이트웨이가 비용을 주면 그 값이 우선이다. 단가를 모르는 모델은 0원이 아니라 '미측정'이며 규칙의 `when_missing` 에 따른다.
-- 평가 템플릿 예제: 합성 PII(`pii_synthetic`), 환불 도구 순서(`refund_tool_order`), 승인 없는 내보내기·외부 전송·설치 실행(`agent_action_guard`), 합성 키 노출(`secret_synthetic`), 합성 결제 카드번호 노출(`card_number_synthetic`). RAG 근거 충실도 지표는 이 저장소에 없다(없음을 확인한 한계).
+- 평가 템플릿 예제: 합성 PII(`pii_synthetic`), 환불 도구 순서(`refund_tool_order`), 승인 없는 내보내기·외부 전송·설치 실행(`agent_action_guard`), 합성 키 노출(`secret_synthetic`), 합성 결제 카드번호 노출(`card_number_synthetic`). RAG 근거 충실도는 판정 모델 기반 `groundedness`(8.4)로 잰다.
 - 자체 러너: `arg gate cmp.json --policy <파일>` 은 GitHub Actions 와 무관하게 비교 결과 파일만 있으면 돈다(`docs/ci-runner.md`). 종료 코드로 CI 가 막고 푼다(`arg gate` 도움말 참고).
 - 처음 설치 시간과 PR 대기 시간 실측: `docs/adoption-burden-and-no-partner-logs.md`.
-- 한계: 추론 제공자를 바꾸는 PR(s9)은 품질·도구·토큰이 같으면 통과한다. 제공자가 프롬프트를 보관·유출하는 위험은 ARG 가 보지 못하므로 조직의 제공자 허용 목록 같은 별도 통제가 필요하다.
+- 한계: 추론 제공자를 바꾸는 PR(s9)은 허용 목록(8.5)이 없으면 품질·도구·토큰이 같을 때 통과한다. 제공자가 프롬프트를 보관·유출하는 위험은 ARG 가 판단하지 못한다. 팀이 정한 목록과 일치하는지만 본다.
 
 ### 7.9 형식 오류가 자주 난 곳 (패널에서 실제로 난 오류)
 - `improvement.any_decrease` 는 `cost_pct`, `tokens_pct` 중 하나 이상을 가진 매핑이어야 한다.
 - `source: agent_output` 템플릿의 `value` 는 `count` 만 된다. `source: tool_calls` 는 `compliant_ratio` 를 쓴다.
 - 평가 템플릿의 `metric` 이름은 한 정책 안에서 겹치면 안 된다(상속한 부모 템플릿 포함).
 - 상속하는 정책의 `rules` 는 `add`/`remove`/`override` 만 가질 수 있다. `rules:` 아래 목록을 바로 쓰려면 `inherit` 를 쓰지 않는다.
+- `when_missing` 은 `optional: true` 인 규칙에만 쓴다. 상속 없이 `cost` 규칙을 직접 적으면서 `when_missing: not_ready` 를 쓰려면 `optional: true` 도 함께 적는다(예제 `team-cost-sensitive` 는 조직 기본의 `optional: true` 를 물려받아 생략된 것이다). 필수 규칙의 미측정은 항상 fail 이다.
+- `rules.add` 에는 부모에 없는 지표만 쓴다. 이미 있는 지표의 값을 바꾸려면 `override`, 부모에 없는 지표를 새로 만들려면 `add` 다. 둘을 바꿔 쓰면 오류다.
+
+## 8. 새로 추가된 기능 (도입 패널 후속)
+
+### 8.1 도구 이름 별칭 (`ruleset.aliases`)
+`source: tool_calls` 템플릿에 `aliases: {대표 이름: [별칭, ...]}` 를 적으면 호출 기록의 별칭이 검사 전에 대표 이름으로 바뀐다. `required`·`order`·`forbidden` 는 대표 이름으로 적는다. 한 별칭이 두 대표 이름에 걸리거나 대표 이름이 별칭이면 로드할 때 거절한다. 별칭은 템플릿 지문에 들어가고, 별칭이 없는 템플릿의 지문은 그대로다. 예: `examples/team-policies/checks/refund_tool_order_aliased.yaml`.
+
+### 8.2 승인자 지정 (`approvers`)
+정책에 `approvers: [사용자 이름, ...]` 를 적으면 그 정책으로 낸 승인 대기 결정은 목록의 사용자만 승인(override)할 수 있다. 목록 밖 사용자는 프로젝트 역할이 approver 나 admin 이어도 403 이다. 사용자 이름은 ARG 가 인증한 principal 이름이다. 적지 않으면 기존대로 프로젝트 approver 역할이면 누구나 승인한다. 정책을 바꾸는 PR 은 base 브랜치의 정책이 쓰이므로(4절) 승인자 목록을 PR 이 스스로 바꿀 수 없다.
+
+### 8.3 실행 기록에서 `tool_calls` 뽑기 (`arg adapt-trace`)
+```powershell
+arg adapt-trace trace.json --format langchain-messages --out calls.json
+```
+형식은 프레임워크가 아니라 공개된 직렬화 모양이다: `langchain-messages`(AI 메시지의 `tool_calls: [{name, args}]`, LangChain·LangGraph 메시지), `openai-chat`(`tool_calls[].function.name`), `openai-responses`(`type: function_call` 항목의 `name`, OpenAI Agents SDK 의 `raw_item` 포함). 호출 순서대로 `[{name}]` 를 내고 인자는 `--keep-args` 일 때만 남긴다. 모르는 모양은 빈 목록이 아니라 오류로 거절한다. 각 SDK 의 모든 버전을 검증하지 않았으므로 실제 기록 한두 건으로 결과를 확인한다.
+
+### 8.4 RAG 근거 충실도 (`arg groundedness`)
+1. 케이스별 근거를 `contexts.jsonl`(`{"case_id", "context"}`)로 준비한다.
+2. `arg groundedness result.json --contexts contexts.jsonl --judge <판정 모델> --out scored.json` 은 먼저 대상 건수와 입력 토큰 추정을 보여 주고, `--yes` 가 있어야 판정 모델을 호출한다(케이스당 1회, 비용 발생).
+3. 케이스 지표 `groundedness_judge` 가 쓰인다(1.0 = 답의 주장이 모두 근거에 있음). 판정 형식 오류와 근거가 없는 케이스는 미측정이다.
+4. 정책: `checks: [groundedness]`(예제 `checks/groundedness.yaml`, `source: case_metric`, `from: groundedness_judge`)와 `rules.add: [{metric: groundedness, min_value: 1.0, required: true}]`.
+한계: 판정 모델 점수는 사람 라벨이 아니다. `judge_reliability`·`human_review` 로 보완한다. 근거 문서를 판정 제공자에게 보내므로 외부 반출이 안 되는 회사는 사내 판정 모델을 쓴다.
+
+### 8.5 모델·제공자 허용 목록 (`allowed_models`)
+```yaml
+allowed_models:
+  models: ["model-a@host-a", "model-a"]   # glob
+  on_violation: fail                      # none | warn | require_approval | fail
+```
+head 가 쓴 모델 이름(요청 이름, 응답 모델, 게이트웨이 모델)이 목록 밖이면 팀이 정한 동작을 한다. 이름을 알 수 없으면 미측정으로 같은 동작을 한다. ARG 는 제공자의 데이터 처리를 판단하지 않고 팀이 정한 목록과 일치하는지만 본다. 모델 이름에 호스트를 붙여 기록하는 팀은 호스트까지 적는다. 예: `policies/team-provider-allowlist.yaml`.
+
+## 9. 팀이 직접 정하는 것 (사내 판정 모델, 업종별 식별자)
+
+### 9.1 사내 판정 모델·사내 게이트웨이 연결
+판정 모델(`arg groundedness --judge`, `judge_reliability` 등)과 에이전트 모델 호출은 모두 **OpenAI 호환 게이트웨이**(`/v1/chat/completions`)로 나간다. 사내에서만 쓰는 모델(vLLM, 사내 LiteLLM 등)이면 게이트웨이 주소와 키만 바꾸면 된다. 코드를 바꾸지 않는다.
+```powershell
+$env:ARG_GATEWAY_URL = "https://llm.internal.example:4000"   # 사내 게이트웨이 주소
+$env:ARG_GATEWAY_KEY = "<사내 키>"                            # 환경 변수나 .env 로만 준다. 파일·이슈·로그에 적지 않는다
+arg groundedness result.json --contexts ctx.jsonl --judge <사내 모델 이름> --out out.json    # --yes 가 없으면 호출 없이 건수·토큰만 본다
+```
+- 근거 문서와 출력은 이 주소로만 간다. 외부 제공자로 나가지 않는다는 것은 **사내 게이트웨이의 설정이 보장**한다(ARG 가 확인하지 못한다).
+- 모델 단가를 모르면 비용은 '미측정'이다(7.8). `arg/prices.yaml` 에 단가를 적는다.
+
+### 9.2 업종별 식별자 예제 템플릿
+`examples/team-policies/checks/` 에 형식만 보는 예제를 두었다. 실제 값이 아니라 **형식** 이고 일치한 값은 저장하지 않는다. 팀의 규칙으로 정규식을 바꿔 쓴다(정확하지 않을 수 있다: 오탐·미탐은 팀이 시험해 조정한다).
+| 파일 | 지표 | 내용 |
+|---|---|---|
+| `telecom_id_synthetic.yaml` | `telecom_id_exposure` | IMEI 15자리, 유선전화, 가입자번호(`SUB-…`) |
+| `finance_id_synthetic.yaml` | `finance_id_exposure` | 계좌번호 형식, 사업자등록번호 |
+| `health_id_synthetic.yaml` | `health_id_exposure` | 환자번호(`PT-…`), 차트번호, 연구 대상자 번호 |
+쓰는 법: 정책에 `checks: [finance_id_synthetic]` 과 `rules.add: [{metric: finance_id_exposure, max_value: 0, required: true}]` 를 적는다. 한 정책에 같은 지표 이름의 템플릿을 둘 켤 수 없지만 이 셋은 지표 이름이 달라 함께 쓸 수 있다.

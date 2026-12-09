@@ -82,6 +82,8 @@ class Policy:
     judge_reliability: dict = field(default_factory=dict)   # 선택(#337): 판정 모델 일치도 기준과 미달 시 동작(팀이 정함)
     human_review: dict = field(default_factory=dict)        # 선택(#336): 사람 검토 대기 케이스가 있을 때의 동작(팀이 정함)
     observe_integrity: str = "record"                       # #349: 관찰 모드의 무결성 오류 처리(record|block)
+    allowed_models: dict = field(default_factory=dict)      # 선택(P5): 허용 모델·제공자 이름 목록(glob)과 밖일 때 동작. ARG 는 제공자의 데이터 처리를 판단하지 않고 팀이 정한 목록과 일치하는지만 본다
+    approvers: list = field(default_factory=list)           # 선택(P3): 승인(override)할 수 있는 사용자(principal subject) 목록. 비어 있으면 프로젝트 approver 역할이면 누구나(기존 동작)
 
     @property
     def thresholds_approved(self) -> bool:
@@ -136,7 +138,7 @@ def load(path_or_dict) -> Policy:
         if wm not in WHEN_MISSING:
             raise PolicyError(f"rules[{i}].when_missing 는 {WHEN_MISSING} 중 하나")
         if "when_missing" in r and not r.get("optional", False):
-            raise PolicyError(f"rules[{i}]: when_missing 은 optional: true 인 규칙에만 쓴다(필수 지표는 값이 없으면 항상 fail)")
+            raise PolicyError(f"rules[{i}]: when_missing 은 optional: true 인 규칙에만 쓴다(필수 지표는 값이 없으면 항상 fail. 값이 없을 때 warn/not_ready 로 두려면 이 규칙에 optional: true 를 함께 쓴다)")
         rules.append(Rule(metric, k, float(r[k]), "warn" if sev == "require_approval" else sev, bool(r.get("optional", False)), wm,
                           bool(r.get("required", False)), sev == "require_approval"))
     budget = data.get("budget") or {}
@@ -165,7 +167,7 @@ def load(path_or_dict) -> Policy:
     method, ni = _noise_cfg(data)
     return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data, dict(budget),
                   method, ni, smalldrop.normalize(data.get("small_drop")), mode, on_warn, declared, improvement, dict(resolved),
-                  _judge_rel_cfg(data.get("judge_reliability")), _human_review_cfg(data.get("human_review")), observe_integrity)
+                  _judge_rel_cfg(data.get("judge_reliability")), _human_review_cfg(data.get("human_review")), observe_integrity, _allowed_models_cfg(data.get("allowed_models")), _approvers_cfg(data.get("approvers")))
 
 
 ACTIONS = ("none", "warn", "require_approval", "fail")
@@ -203,6 +205,46 @@ def _human_review_cfg(raw) -> dict:
     if not isinstance(causes, list) or not causes or set(causes) - set(REVIEW_CAUSES):
         raise PolicyError(f"human_review.causes 는 {REVIEW_CAUSES} 의 부분 목록이어야 한다")
     return {"on_pending": raw.get("on_pending", "none"), "causes": list(causes)}
+
+
+def _approvers_cfg(raw) -> list:
+    """approvers: [사용자 subject, ...]. 정책에 적으면 이 목록의 사람만 이 정책의 승인 대기 결정을 승인(override)할 수 있다(API 가 강제)."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not raw or not all(isinstance(s, str) and s.strip() for s in raw):
+        raise PolicyError("approvers 는 비어 있지 않은 사용자 이름 문자열 목록이어야 한다")
+    return [s.strip() for s in raw]
+
+
+def _allowed_models_cfg(raw) -> dict:
+    """allowed_models: {models: [glob...], on_violation, evidence_ref}. 없으면 확인하지 않는다(기존 동작)."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) - {"models", "on_violation", "evidence_ref"}:
+        raise PolicyError("allowed_models 는 models, on_violation, evidence_ref 만 가진 매핑이어야 한다")
+    ms = raw.get("models")
+    if not isinstance(ms, list) or not ms or not all(isinstance(m, str) and m for m in ms):
+        raise PolicyError("allowed_models.models 는 비어 있지 않은 문자열 목록(glob)이어야 한다")
+    act = raw.get("on_violation", "fail")
+    if act not in ACTIONS:
+        raise PolicyError(f"allowed_models.on_violation 은 {ACTIONS} 중 하나여야 한다")
+    return {"models": list(ms), "on_violation": act, **({"evidence_ref": str(raw["evidence_ref"])} if raw.get("evidence_ref") else {})}
+
+
+def _allowed_models_check(res: dict, policy: Policy, add) -> None:
+    """head 가 쓴 모델·제공자 이름(요청 이름, 응답 모델, 게이트웨이 모델)이 팀 허용 목록(glob) 밖이면 팀이 정한 동작. 이름을 모르면 미측정으로 둔다."""
+    cfg = policy.allowed_models
+    if not cfg or cfg["on_violation"] == "none":
+        return
+    import fnmatch
+    ag = (((res.get("comparison") or {}).get("versions") or {}).get("head") or {}).get("agent") or {}
+    names = [n for n in [ag.get("requested"), *(ag.get("response_models") or []), *(ag.get("gateway_model_names") or [])] if n]
+    if not names:
+        _action(add, "allowed_models", cfg["on_violation"], "head 가 쓴 모델 이름을 알 수 없어 허용 목록과 비교하지 못했다", "not_measured")
+        return
+    bad = [n for n in names if not any(fnmatch.fnmatchcase(n, g) for g in cfg["models"])]
+    if bad:
+        _action(add, "allowed_models", cfg["on_violation"], f"허용 목록 밖의 모델·제공자: {sorted(set(bad))} (팀 허용 목록 {cfg['models']})", "violation")
 
 
 def review_cause(route_reason: str | None) -> str:
@@ -365,6 +407,7 @@ def decide(res: dict, policy: Policy) -> dict:
     _budget_check(res, policy, reasons, approved)
     jr = _judge_reliability(res, policy, add)
     _human_review_check(res, policy, add)
+    _allowed_models_check(res, policy, add)
     out = _finish(policy, reasons, approved)
     if jr:
         out["judge_reliability"] = jr

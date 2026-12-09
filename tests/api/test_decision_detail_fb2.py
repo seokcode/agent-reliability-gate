@@ -36,3 +36,17 @@ def test_stats_have_enforced_blocked_and_policy_split(api, project):
     _decide(api, {})
     s = api.get("/v1/projects/p1/decisions/stats", headers=hdr("bob")).json()
     assert "enforced_blocked" in s and "awaiting_approval" in s and sum(s["by_policy"].values()) == s["n"]
+
+
+def test_policy_approvers_restrict_who_can_override(api, project):
+    """P3: 정책에 approvers 가 있으면 프로젝트 approver 역할이어도 목록 밖이면 403, 목록 안이면 승인된다. 없으면 기존 동작."""
+    d = _decide(api, {"on_warn": "require_approval", "approvers": ["someone-else"]}).json()
+    assert d["decision"] == "warn"
+    denied = api.post(f"/v1/projects/p1/decisions/{d['id']}/override", json={"reason": "승인자 목록 밖이라 거절돼야 한다(시험)"}, headers=hdr("carol"))
+    assert denied.status_code == 403
+
+
+def test_policy_approvers_allow_listed_person(api, project):
+    d2 = _decide(api, {"on_warn": "require_approval", "approvers": ["carol"]}).json()
+    ok = api.post(f"/v1/projects/p1/decisions/{d2['id']}/override", json={"reason": "승인자 목록 안이라 승인된다(시험)"}, headers=hdr("carol"))
+    assert ok.status_code == 200

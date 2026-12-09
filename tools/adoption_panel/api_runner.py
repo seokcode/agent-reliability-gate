@@ -58,7 +58,7 @@ def _read(p: pathlib.Path) -> str:
 
 def docs_bundle(root: pathlib.Path) -> str:
     parts = []
-    for rel in ("README.md", "docs/policy-authoring.md", "examples/team-policies/README.md"):
+    for rel in ("README.md", "docs/policy-authoring.md", "docs/adoption-burden-and-no-partner-logs.md", "examples/team-policies/README.md"):
         parts.append(f"### {rel}\n{_read(root / rel)}")
     ex = root / "examples" / "team-policies"
     for sub in ("policies", "checks"):

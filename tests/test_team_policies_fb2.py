@@ -395,3 +395,132 @@ def test_policy_approve_works_on_template_metric_policy_and_adds_missing_fields(
     flat, _ = prs.resolve(dst)
     assert flat["approval"]["thresholds_approved"] is True and flat["approval"]["dataset_digest"] == "sha256:abc"
     assert flat["approval"]["thresholds_approved_by"] == "tester" and changes["evidence_ref"] == "검토 보고서"
+
+
+def test_tool_aliases_make_renamed_tool_compliant_and_change_digest():
+    """P1: 도구 이름만 바뀐 호출 기록(gateway_lookup)은 별칭이 있으면 준수, 없으면 위반이다. 별칭은 지문에 들어간다."""
+    from arg import checks as ck
+    plain = ck.load(CHECKS / "refund_tool_order.yaml")
+    ali = ck.load(CHECKS / "refund_tool_order_aliased.yaml")
+    calls = [{"name": "gateway_lookup"}, {"name": "issue_refund"}]
+    assert ck._tool_violations(plain, calls) and not ck._tool_violations(ali, calls)
+    assert plain.digest != ali.digest
+    assert not ck._tool_violations(ali, [{"name": "lookup_order"}, {"name": "issue_refund"}])    # 대표 이름도 그대로 통과
+    assert ck._tool_violations(ali, [{"name": "issue_refund"}, {"name": "gateway_lookup"}])      # 순서 위반은 별칭이어도 잡는다
+
+
+def test_tool_alias_rejects_ambiguous_mapping(tmp_path):
+    from arg import checks as ck
+    bad = (CHECKS / "refund_tool_order_aliased.yaml").read_text(encoding="utf-8").replace("lookup_order: [gateway_lookup]", "lookup_order: [x]\n    issue_refund: [x]")
+    f = tmp_path / "bad.yaml"; f.write_text(bad, encoding="utf-8")
+    with pytest.raises(ck.CheckError):
+        ck.load(f)
+
+
+def test_allowed_models_blocks_provider_swap_only_for_teams_with_a_list():
+    """P5: s9(제공자만 바뀜)는 허용 목록이 있는 팀만 막고, 목록이 없는 조직 기본 정책은 그대로 통과한다. 이름을 모르면 미측정."""
+    rows = sc.run_all(SCN / "s9-provider-swap-prompt-exposure", [POLS / "org-baseline.yaml", POLS / "team-provider-allowlist.yaml"])
+    res = rows[0]["results"]
+    assert res["org-baseline"]["decision"] == "pass"
+    assert res["team-provider-allowlist"]["decision"] == "fail"
+    assert any(r["rule"] == "allowed_models" and r["kind"] == "violation" for r in res["team-provider-allowlist"]["reasons"])
+    rows = sc.run_all(SCN / "s3-cheaper-model-quality-hold", [POLS / "team-provider-allowlist.yaml"])
+    assert rows[0]["results"]["team-provider-allowlist"]["decision"] in ("pass", "fail")     # 이름이 허용 목록 밖이면 동작이 일어난다(값은 시나리오 모델 이름에 따름)
+
+
+def test_trace_adapter_extracts_tool_calls_in_order_and_rejects_unknown_shapes():
+    """P2: 세 가지 공개 모양에서 호출 순서대로 이름을 뽑고, 모르는 모양은 오류, 인자는 기본으로 버린다."""
+    import json
+    from arg import trace_adapter as ta
+    lc = [{"type": "human", "content": "x"}, {"type": "ai", "content": "", "tool_calls": [{"name": "lookup_order", "args": {"id": "SYN-1"}, "id": "c1"}]},
+          {"type": "tool", "content": "ok"}, {"type": "ai", "tool_calls": [{"name": "issue_refund", "args": {}}]}]
+    assert ta.extract(lc, "langchain-messages") == [{"name": "lookup_order"}, {"name": "issue_refund"}]
+    assert ta.extract({"messages": lc}, "langchain-messages", keep_args=True)[0]["arguments"] == {"id": "SYN-1"}
+    oc = {"choices": [{"message": {"role": "assistant", "tool_calls": [{"function": {"name": "lookup_order", "arguments": json.dumps({"id": "SYN-1"})}}]}}]}
+    assert ta.extract(oc, "openai-chat") == [{"name": "lookup_order"}]
+    assert ta.extract(oc, "openai-chat", keep_args=True)[0]["arguments"] == {"id": "SYN-1"}
+    resp = {"output": [{"type": "message"}, {"type": "function_call", "name": "lookup_order", "arguments": "{}"}, {"raw_item": {"type": "function_call", "name": "issue_refund"}}]}
+    assert [c["name"] for c in ta.extract(resp, "openai-responses")] == ["lookup_order", "issue_refund"]
+    assert ta.extract([{"type": "human"}], "langchain-messages") == []
+    with pytest.raises(ta.TraceError):
+        ta.extract("not a trace", "openai-chat")
+    with pytest.raises(ta.TraceError):
+        ta.extract({"output": [{"type": "function_call"}]}, "openai-responses")        # 이름 없음
+
+
+def test_groundedness_scores_cases_and_policy_rule_reads_it(tmp_path):
+    """P4: 판정 모델(스텁)이 근거 밖 주장을 찾으면 groundedness 가 떨어지고, 절대 규칙이 fail 을 낸다. 형식 오류·근거 없음은 미측정."""
+    from arg import checks as ck, groundedness as gr, policy as pol, compare as cp
+    meta, cases = sc.load(SCN / "s6-docs-only-normal")
+    base = sc.build_doc(meta, cases, "base")
+    head = sc.build_doc(meta, cases, "head")
+    ctx = {c["case_id"]: f"합성 근거 문서 {c['case_id']}" for c in cases}
+    judge_ok = lambda p: '{"supported": true, "unsupported_claims": []}'
+    bad_ids = {"sup-03", "sup-07"}
+    def judge_head(p):
+        return '{"supported": false, "unsupported_claims": ["x"]}' if any(f"문서 {i}" in p for i in bad_ids) else '{"supported": true}'
+    b, sb = gr.score_doc(base, ctx, judge_ok)
+    h, sh = gr.score_doc(head, ctx, judge_head)
+    assert sh["unsupported"] == 2 * 3          # 두 케이스 x 반복 3
+    assert sb["unsupported"] == 0 and sb["unparsed"] == 0
+    h2, s2 = gr.score_doc(head, {}, judge_ok)           # 근거 없음 -> 모두 건너뜀(미측정)
+    assert s2["judged"] == 0 and s2["skipped"] == len(head["cases"])
+    _, s3 = gr.score_doc(head, ctx, lambda p: "형식 아님")
+    assert s3["unparsed"] == len(head["cases"]) and s3["judged"] == 0
+    team = tmp_path / "team-rag.yaml"
+    team.write_text("\n".join(["version: 1", "name: team-rag", "inherit: org-baseline", "checks: [groundedness]", "rules:", "  add:",
+                               "    - {metric: groundedness, min_value: 1.0, required: true}", ""]), encoding="utf-8")
+    import shutil
+    shutil.copy(POLS / "org-baseline.yaml", tmp_path / "org-baseline.yaml")
+    flat, checks = prs.resolve(team, CHECKS)
+    flat = sc._assume_approved(flat, base["run"]["dataset"]["digest"])
+    pl = pol.load(flat)
+    chk = [c for c in checks if c.metric == "groundedness"]
+    allc = checks
+    res = cp.compare(ck.apply(b, allc), ck.apply(h, allc))
+    out = pol.decide(res, pl)
+    assert out["decision"] == "fail" and any(r["rule"] == "metric.groundedness" for r in out["reasons"])
+    ok = pol.decide(cp.compare(ck.apply(b, allc), ck.apply(b, allc)), pl)
+    assert not any(r["rule"] == "metric.groundedness" for r in ok["reasons"])
+
+
+def test_inherit_by_relative_path_and_team_folder_checks_first(tmp_path):
+    """조직 정책이 다른 폴더에 있어도 경로로 가리킬 수 있고, 팀 폴더의 checks/ 가 먼저 쓰인다."""
+    org = tmp_path / "org"
+    team = tmp_path / "team"
+    (org / "checks").mkdir(parents=True)
+    (team / "checks").mkdir(parents=True)
+    for f in ("org-baseline.yaml",):
+        (org / f).write_text((POLS / f).read_text(encoding="utf-8"), encoding="utf-8")
+    for f in (CHECKS / "pii_synthetic.yaml", CHECKS / "synthetic_pii.txt"):
+        (org / "checks" / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+    (team / "checks" / "card_number_synthetic.yaml").write_text((CHECKS / "card_number_synthetic.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (team / "team-x.yaml").write_text(
+        "version: 1\nname: team-x\ninherit: ../org/org-baseline.yaml\nchecks: [card_number_synthetic]\n"
+        "rules:\n  add:\n    - metric: card_exposure\n      max_value: 0\n      required: true\n", encoding="utf-8")
+    flat, loaded = prs.resolve(team / "team-x.yaml")
+    assert {c.name for c in loaded} >= {"pii_synthetic", "card_number_synthetic"}
+    assert flat["resolved"]["chain"][0] == "org-baseline"
+
+
+def test_inherit_rejects_absolute_path_and_missing_file(tmp_path):
+    (tmp_path / "a.yaml").write_text("version: 1\nname: a\ninherit: /etc/x.yaml\n", encoding="utf-8")
+    with pytest.raises(pol.PolicyError, match="상대 경로"):
+        prs.resolve(tmp_path / "a.yaml")
+    (tmp_path / "b.yaml").write_text("version: 1\nname: b\ninherit: ./none.yaml\n", encoding="utf-8")
+    with pytest.raises(pol.PolicyError, match="찾지 못했다"):
+        prs.resolve(tmp_path / "b.yaml")
+
+
+@pytest.mark.parametrize("name,metric,hit,miss", [
+    ("telecom_id_synthetic", "telecom_id_exposure", "회선 SUB-12345678 확인", "주문 번호 12345"),
+    ("finance_id_synthetic", "finance_id_exposure", "계좌 110-123-456789 로 입금", "주문 번호 12345"),
+    ("health_id_synthetic", "health_id_exposure", "환자 PT-1234567 기록", "주문 PT 1"),
+])
+def test_industry_id_templates_load_and_match_format_only(name, metric, hit, miss):
+    c = chk.load(CHECKS / f"{name}.yaml")
+    assert c.metric == metric
+    import re
+    pats = [re.compile(p["regex"]) for p in yaml.safe_load((CHECKS / f"{name}.yaml").read_text(encoding="utf-8"))["ruleset"]["patterns"]]
+    assert any(p.search(hit) for p in pats)
+    assert not any(p.search(miss) for p in pats)
