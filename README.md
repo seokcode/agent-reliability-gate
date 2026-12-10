@@ -37,7 +37,7 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 
 ## 현재 저장소 상태
 
-계획서의 P1–P8 코드를 구현했습니다. 지원 단계: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **Helm 차트·평가 Job 은 로컬 k3d + Zadara 단일 노드 K3s 에서 E2E 20/20 으로 `Validated(단일 노드)`** 입니다(멀티 노드·HA·관리형 K8s 는 여전히 미검증). 테스트 결과에는 실행 환경을 병기합니다(#9).
+계획서의 P1–P8 코드를 구현했습니다. 지원 단계: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **Helm 차트·평가 Job 은 로컬 k3d + Zadara 단일 노드 K3s 에서 E2E 20/20 으로 `Validated(단일 노드)`** 입니다(멀티 노드·HA·관리형 K8s 는 여전히 미검증). 테스트 결과에는 실행 환경을 병기합니다(#9). 저장소 기준(`main`)과 인프라 브랜치·프로토타입 보관 결정은 [결정 기록](docs/decisions/2026-12-10-repo-source-of-truth.md)을 보세요.
 
 ### 구현 상태
 
