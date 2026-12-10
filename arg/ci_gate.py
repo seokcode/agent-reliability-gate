@@ -167,8 +167,8 @@ def markdown(res: dict, api_url: str, project: str, base_sha: str, head_sha: str
         L += ["", divergence_line(jd, project, res["ids"]["comparison"])]
     enforced = [r for r in res["reasons"] if r.get("enforced", True)]
     if enforced:
-        from .policy import KIND_LABEL
-        L += ["", "**사유**", ""] + [f"- [{r['severity']}] {KIND_LABEL.get(r.get('kind', 'violation'), '')}`{r['rule']}` {r['message']}" for r in enforced]
+        from .policy import reason_label
+        L += ["", "**사유**", ""] + [f"- [{r['severity']}] {reason_label(r)}`{r['rule']}` {r['message']}" for r in enforced]
     if res["comparison"]["advisory"]:
         L += ["", "<details><summary>참고</summary>", ""] + [f"- {a}" for a in res["comparison"]["advisory"]] + ["", "</details>"]
     L += ["", version_line(res)]

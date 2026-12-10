@@ -80,9 +80,11 @@ improvement:
 해석 순서: 부모 규칙 → `remove` → `override` → `add`. 같은 지표가 두 번 남으면 오류다. 확인: `arg policy resolve <파일>`.
 
 - **절대 규칙**(`min_value`, `max_value`): 평가 템플릿 지표는 절대 규칙만 쓴다. 노이즈·평균·small_drop 으로 상쇄하지 않는다(#334). 케이스 하나라도 위반하면 위반이다.
-- **`required: true`**: 양쪽 모두 측정되지 않아도, 일부 케이스만 미측정이어도 통과가 아니다.
+- **`required: true`**: 양쪽 모두 측정되지 않아도, 일부 케이스만 미측정이어도 통과가 아니다. 상대 규칙(`max_drop_pp`, `max_increase_pct`)에서 변화량을 계산할 수 없어도(base 값이 없음) `fail`(`not_measured`)이다. 증거가 없어 난 `fail` 은 override 로 풀 수 없다.
 - **승인 상속**: 팀이 규칙을 바꾸고 `approval` 을 적지 않으면 데이터셋 승인만 물려받고 `thresholds_approved` 는 false 가 된다. 팀이 바꾼 기준은 팀이 승인한다.
-- **사유 종류(`kind`)**: `violation`(위반), `not_comparable`(비교 불가), `not_measured`(미측정), `approval`(승인 부재), `input`(형식 오류). 결정 값(pass/warn/fail/not_ready)은 늘리지 않았다(API 하위 호환). PR 코멘트와 화면에서 `kind` 로 구분해 보인다.
+- **사유 종류(`kind`)**: `violation`(위반), `not_comparable`(비교 불가), `not_measured`(미측정), `approval`(승인 부재), `input`(형식 오류). 결정 값(pass/warn/fail/not_ready)은 늘리지 않았다(API 하위 호환). PR 코멘트와 화면에서 `kind` 로 구분해 보인다. 응답 필드(`kind`, `downgraded_from`, `approval_wait_seconds`)는 추가만 하므로 모르는 클라이언트는 무시하면 된다. 예전에 저장된 결정에는 `kind` 가 없을 수 있다.
+- **낮춘 경고와 원래 경고**: `small_drop` 이 `fail` 에서 `warn` 으로 낮춘 사유에는 `downgraded_from: fail` 이 붙고 PR 코멘트·화면에 "(fail 에서 낮춤)" 으로 보인다. 처음부터 `warn` 인 규칙에는 없다.
+- **승인 기록**: 승인(override)하면 사유(`override_reason`)와 결정부터 승인까지 걸린 시간(`approval_wait_seconds`, 감사 기록에는 `wait_seconds`)이 남는다.
 - **`judge_reliability`**: 결과의 `run.evaluator.judge_cross_agreement`(메인·교차 판정의 재검토 전 일치율, Cohen κ, n)를 읽는다. 동작 값: `none | warn | require_approval | fail`.
 - **`human_review.causes`**: `cross_disagree`, `recheck_persisted`, `high_risk`, `judge_unusable`, `ambiguous`.
 - **`observe_integrity`**: 관찰 모드에서 형식 오류·비교 불가·필수 지표 미측정이 있으면 `record`(기본, 종료 코드 0) 또는 `block`(종료 코드 1).

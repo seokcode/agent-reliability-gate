@@ -381,8 +381,9 @@ def decide(res: dict, policy: Policy) -> dict:
                     enforced=True, kind="not_measured")
             continue
         both_zero = row.get("base") == 0 and row.get("head") == 0        # 예: 규칙만 쓴 실행·무료 모델 — 변화 없음
-        if rule.threshold_key in ("max_drop_pp", "max_increase_pct") and row.get("change") is None and rule.when_missing != "skip" and not both_zero:
-            sev = "warn" if rule.when_missing == "warn" else "not_ready"
+        if (rule.threshold_key in ("max_drop_pp", "max_increase_pct") and row.get("change") is None
+                and (rule.required or rule.when_missing != "skip") and not both_zero):
+            sev = "fail" if rule.required else "warn" if rule.when_missing == "warn" else "not_ready"      # required(#330): 판정 못 하면 차단
             add(f"metric.{rule.metric}", sev, f"{rule.metric} 변화량을 계산할 수 없다(base 값이 없거나 0). 통과로 보지 않는다",
                 enforced=True, kind="not_measured")
             continue
@@ -397,12 +398,14 @@ def decide(res: dict, policy: Policy) -> dict:
         msg = msg if paired else _note_unknown_noise(msg, rule, row)
         if msg:
             sev = rule.severity
+            extra = {"requires_approval": True} if (sev == "warn" and rule.requires_approval) else {}
             if sev == "fail" and rule.threshold_key == "max_drop_pp" and not paired:
                 adj = smalldrop.adjust(rule.metric, row, rule.threshold, res.get("cases_diff"), policy.small_drop)
                 if adj:
                     sev, why = adj
                     msg = f"{msg} -> {why}"
-            extra = {"requires_approval": True} if (sev == "warn" and rule.requires_approval) else {}
+                    if sev == "warn":
+                        extra["downgraded_from"] = "fail"      # #329: tells a downgraded warn apart from a warn rule
             add(f"metric.{rule.metric}", sev, msg, enforced=True, **extra)      # 하락 규칙은 승인 여부와 관계없이 항상 적용한다(방안 A, 2026-11-18)
     _budget_check(res, policy, reasons, approved)
     jr = _judge_reliability(res, policy, add)
@@ -547,23 +550,23 @@ def _budget_check(res: dict, policy: Policy, reasons: list, approved: bool) -> N
         from . import judge_usage as ju
         agent_t, judge_t = usage.get("total_tokens"), ju.judge_tokens(ev)        # 판정 = 메인 + 교차
         if agent_t is None or judge_t is None:
-            reasons.append({"rule": "budget.run_tokens", "severity": "not_ready", "enforced": True,
+            reasons.append({"rule": "budget.run_tokens", "severity": "not_ready", "enforced": True, "kind": "not_measured",
                             "message": "토큰 상한이 있는데 head 실행의 토큰 합계(에이전트·판정)를 모른다(미측정)"})
         else:
             total = agent_t + judge_t
             if total > b["max_run_tokens"]:
-                reasons.append({"rule": "budget.run_tokens", "severity": sev, "enforced": True,
+                reasons.append({"rule": "budget.run_tokens", "severity": sev, "enforced": True, "kind": "violation",
                                 "message": f"head 실행 토큰 {total:,} > 상한 {b['max_run_tokens']:,} (에이전트 {agent_t:,} + 판정 {judge_t:,})"})
     if "max_run_cost_usd" in b:
         from . import judge_usage as ju
         agent_c, judge_c = usage.get("total_cost"), ju.judge_cost(ev)            # 판정 = 메인 + 교차
         if agent_c is None or judge_c is None:
-            reasons.append({"rule": "budget.run_cost", "severity": "not_ready", "enforced": True,
+            reasons.append({"rule": "budget.run_cost", "severity": "not_ready", "enforced": True, "kind": "not_measured",
                             "message": "비용 상한이 있는데 head 실행 비용을 알 수 없다(가격 미등록 모델). 0원이 아니라 '모름'이므로 통과시키지 않는다"})
         else:
             total = agent_c + (judge_c or 0.0)
             if total > b["max_run_cost_usd"]:
-                reasons.append({"rule": "budget.run_cost", "severity": sev, "enforced": True,
+                reasons.append({"rule": "budget.run_cost", "severity": sev, "enforced": True, "kind": "violation",
                                 "message": f"head 실행 비용 ${total:.6f} > 상한 ${b['max_run_cost_usd']:g} (에이전트 ${agent_c:.6f} + 판정 ${(judge_c or 0.0):.6f})"})
 
 
@@ -593,6 +596,11 @@ def _finish(policy: Policy, reasons: list[dict], approved_dataset: bool = False,
 KIND_LABEL = {"violation": "", "not_comparable": "(비교 불가) ", "not_measured": "(미측정) ", "approval": "(승인 부재) ", "input": "(형식 오류) "}
 
 
+def reason_label(r: dict) -> str:
+    """Prefix shared by `arg gate` output and the PR comment: reason kind, plus whether small_drop lowered it from fail."""
+    return KIND_LABEL.get(r.get("kind", "violation"), "") + ("(fail 에서 낮춤) " if r.get("downgraded_from") else "")
+
+
 def markdown(result: dict) -> str:
     icon = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "not_ready": "NOT READY"}[result["decision"]]
     lines = [f"**ARG release 결정: {icon}** (정책 `{result['policy']['name']}` v{result['policy']['version']}, 승인 {'완료' if result['approved'] else '전'})", ""]
@@ -600,8 +608,7 @@ def markdown(result: dict) -> str:
         lines.append("- 위반 없음")
     for r in result["reasons"]:
         tag = "" if r["enforced"] else " _(참고: 승인 전이라 차단하지 않음)_"
-        kind = KIND_LABEL.get(r.get("kind", "violation"), "")
-        lines.append(f"- [{r['severity']}] {kind}`{r['rule']}`: {r['message']}{tag}")
+        lines.append(f"- [{r['severity']}] {reason_label(r)}`{r['rule']}`: {r['message']}{tag}")
     if result.get("requires_approval"):
         lines.insert(1, "> 승인 대기: 이 경고는 정책상 approver 가 사유와 함께 승인(override)해야 통과한다(on_warn: require_approval).")
     imp = result.get("improvement")
