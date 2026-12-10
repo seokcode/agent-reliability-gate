@@ -43,12 +43,15 @@ export function DecisionBadge({ d, mode, requiresApproval }: { d: Decision; mode
 const DECISION_HINT: Record<Decision, string> = {
   pass: '회귀 없음', warn: '주의 필요(차단 아님)', fail: '기준 넘는 회귀 → 차단', not_ready: '근거 부족 → 차단',
 }
-// 결정 사유: {rule, message, enforced, severity}. enforced=false 는 승인 전이라 아직 차단에 쓰이지 않는 규칙이다.
+// 결정 사유: {rule, message, enforced, severity, kind, downgraded_from}. enforced=false 는 승인 전이라 아직 차단에 쓰이지 않는 규칙이다.
+// kind(#330) 표시는 PR 코멘트(arg/policy.py KIND_LABEL)와 같다. 위반(violation)과 kind 가 없는 예전 결정은 붙이지 않는다.
+const KIND_LABEL: Record<string, string> = { not_comparable: '(비교 불가) ', not_measured: '(미측정) ', approval: '(승인 부재) ', input: '(형식 오류) ' }
 export function reasonText(r: unknown): string {
   if (typeof r === 'string') return r
-  const o = r as { message?: string; severity?: string; enforced?: boolean }
+  const o = r as { message?: string; severity?: string; enforced?: boolean; kind?: string; downgraded_from?: string }
   if (!o || typeof o.message !== 'string') return JSON.stringify(r)
-  return `[${o.severity ?? '-'}${o.enforced === false ? ', 승인 전이라 참고용' : ''}] ${o.message}`
+  const label = (KIND_LABEL[o.kind ?? ''] ?? '') + (o.downgraded_from ? '(fail 에서 낮춤) ' : '')
+  return `[${o.severity ?? '-'}${o.enforced === false ? ', 승인 전이라 참고용' : ''}] ${label}${o.message}`
 }
 
 const errText = (e: unknown) => (e instanceof ApiError ? `${e.message} (HTTP ${e.status})` : e instanceof Error ? e.message : String(e))

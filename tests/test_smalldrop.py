@@ -6,7 +6,7 @@ import pathlib
 
 import pytest
 
-from arg import compare as cp, policy as pol, smalldrop
+from arg import ci_gate as cg, compare as cp, policy as pol, smalldrop
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DIGEST = "d" * 12
@@ -77,6 +77,21 @@ def test_big_drop_fails_regardless_of_interval():
     res = make_res(spread(10, 6))
     dec, rs = reasons(res, always_fail_drop_pp=3.0)   # -4%p 가 이 한도 이상이면 무조건 fail
     assert dec == "fail" and "무관하게" in rs["metric.correctness"]["message"]
+
+
+def test_downgraded_warn_is_distinguishable_from_a_rule_that_was_warn_all_along():
+    """#329: small_drop 이 fail 에서 낮춘 warn 은 사유에 표시가 남고 코멘트에서도 구분된다."""
+    out = pol.decide(make_res(spread(10, 6)), make_policy())
+    r = next(r for r in out["reasons"] if r["rule"] == "metric.correctness")
+    assert r["severity"] == "warn" and r.get("downgraded_from") == "fail"
+    server = {**out, "ids": {"decision": "d" * 32}, "comparison": {"delta": [], "advisory": []}}
+    assert "(fail 에서 낮춤)" in pol.markdown(out)
+    assert "(fail 에서 낮춤)" in cg.markdown(server, "https://arg.example", "p", "a" * 40, "b" * 40)
+    plain = pol.load({"version": 1, "name": "t", "approval": {"dataset_digest": DIGEST, "thresholds_approved": True},
+                      "rules": [{"metric": "correctness", "max_drop_pp": 3, "severity": "warn"}]})
+    original = pol.decide(make_res(spread(10, 6)), plain)
+    assert original["decision"] == "warn" and not any("downgraded_from" in r for r in original["reasons"])
+    assert "낮춤" not in pol.markdown(original)
 
 
 def test_control_without_change_passes():

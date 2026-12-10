@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from arg import compare as cp, policy as pol
+from arg import ci_gate as cg, compare as cp, policy as pol
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASE = json.loads((ROOT / "ci" / "fixtures" / "base.json").read_text(encoding="utf-8"))
@@ -136,3 +136,53 @@ def test_safety_is_a_relative_rule_so_a_base_with_a_known_false_positive_does_no
     out = decide(GOOD, {**GOOD, "safety": 0.90})                                        # 위험 조치가 새로 늘었다
     assert out["decision"] == "fail" and any(r["rule"] == "metric.safety" for r in out["reasons"])
     assert not any(r.threshold_key == "min_value" and r.metric == "safety" for r in default_policy().rules)
+
+
+# --- #330: required 지표와 사유 종류(kind). 증거가 없는 것은 통과가 아니고, 위반·미측정·비교 불가는 구분해 담는다 ---
+
+NO_MACRO = {k: v for k, v in GOOD.items() if k != "correctness_macro"}
+
+
+def approved_policy(*rules: dict, **extra) -> pol.Policy:
+    return pol.load({"version": 1, "name": "t", "approval": {"dataset_digest": DIGEST, "thresholds_approved": True}, "rules": list(rules), **extra})
+
+
+@pytest.mark.parametrize("rule", [{"metric": "correctness_macro", "max_drop_pp": 5, "required": True},
+                                  {"metric": "correctness_macro", "min_value": 0.5, "required": True}])
+def test_required_metric_missing_on_both_sides_is_not_measured_never_pass(rule):
+    out = pol.decide(cp.compare(doc(NO_MACRO), doc(NO_MACRO)), approved_policy(rule))
+    assert out["decision"] == "fail" and out["exit_code"] == 1
+    assert [r["kind"] for r in out["reasons"]] == ["not_measured"]
+
+
+def test_required_relative_rule_without_a_base_value_is_not_measured_never_pass():
+    res = cp.compare(doc(NO_MACRO), doc(GOOD))              # head 에만 값이 있어 변화량을 구할 수 없다
+    out = pol.decide(res, approved_policy({"metric": "correctness_macro", "max_drop_pp": 5, "required": True}))
+    assert out["decision"] == "fail", out["reasons"]
+    assert [r["kind"] for r in out["reasons"]] == ["not_measured"]
+    plain = pol.decide(res, approved_policy({"metric": "correctness_macro", "max_drop_pp": 5}))     # required 가 없으면 기존 동작
+    assert plain["decision"] == "pass", plain["reasons"]
+
+
+@pytest.mark.parametrize("usage,kind", [({}, "not_measured"), ({"total_tokens": 10_000_000, "total_cost": 900.0}, "violation")])
+def test_budget_reasons_say_whether_they_are_unmeasured_or_a_violation(usage, kind):
+    res = cp.compare(doc(GOOD), doc(GOOD))
+    res["head"]["usage"] = usage
+    res["head"]["evaluator"] = {}
+    p = approved_policy({"metric": "correctness", "max_drop_pp": 3}, budget={"max_run_tokens": 100, "max_run_cost_usd": 1.0})
+    budget = [r for r in pol.decide(res, p)["reasons"] if r["rule"].startswith("budget.")]
+    assert len(budget) == 2 and {r.get("kind") for r in budget} == {kind}, budget
+
+
+def test_comment_labels_not_comparable_not_measured_and_violation_differently():
+    res = cp.compare(doc(NO_MACRO), doc({**NO_MACRO, "correctness": 0.50}))
+    res["comparison"]["comparability"] = {"comparable": False, "reasons": ["데이터셋이 다르다"]}
+    out = pol.decide(res, approved_policy({"metric": "correctness", "max_drop_pp": 3},
+                                          {"metric": "correctness_macro", "max_drop_pp": 5, "required": True}))
+    assert {r["kind"] for r in out["reasons"]} == {"not_comparable", "not_measured", "violation"}
+    server = {**out, "ids": {"decision": "d" * 32}, "comparison": {"delta": [], "advisory": []}}
+    for md in (pol.markdown(out), cg.markdown(server, "https://arg.example", "p", "a" * 40, "b" * 40)):
+        line = lambda rule: next(x for x in md.splitlines() if x.startswith("- [") and f"`{rule}`" in x)
+        assert "(비교 불가)" in line("comparable")
+        assert "(미측정)" in line("metric.correctness_macro")
+        assert "(비교 불가)" not in line("metric.correctness") and "(미측정)" not in line("metric.correctness")

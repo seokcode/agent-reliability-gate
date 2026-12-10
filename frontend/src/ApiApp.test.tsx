@@ -1,8 +1,19 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ApiApp from './ApiApp'
+import ApiApp, { reasonText } from './ApiApp'
 import { setToken } from './api'
+
+describe('결정 사유 표시(#329·#330)', () => {
+  it('비교 불가·미측정·위반·낮춘 경고를 구분해 보인다', () => {
+    const r = (extra: object) => reasonText({ severity: 'fail', enforced: true, message: 'm', ...extra })
+    expect(r({ kind: 'not_comparable' })).toBe('[fail] (비교 불가) m')
+    expect(r({ kind: 'not_measured' })).toBe('[fail] (미측정) m')
+    expect(r({ kind: 'violation' })).toBe('[fail] m')
+    expect(r({ severity: 'warn', kind: 'violation', downgraded_from: 'fail' })).toBe('[warn] (fail 에서 낮춤) m')
+    expect(r({})).toBe('[fail] m')
+  })
+})
 
 // 사이드바 네비(#123): 화면 전환은 nav 랜드마크('화면 구역') 안의 항목 버튼으로 한다.
 // nav 로 스코프해 본문의 동명 버튼(예: '승인')과 섞이지 않게 한다. nav 는 프로젝트 로드 후에 그려지므로 기다린다.

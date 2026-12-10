@@ -111,10 +111,18 @@ def run_out(r: EvaluationRun, with_result: bool = False) -> dict:
     return out
 
 
+def _approval_wait_seconds(d: ReleaseDecision) -> int | None:
+    """결정이 난 때부터 승인(override)까지 걸린 시간(#329). 승인 전이면 None. SQLite 는 시간대를 돌려주지 않아 UTC 로 본다."""
+    if not d.overridden_at or not d.created_at:
+        return None
+    start, end = (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc) for t in (d.created_at, d.overridden_at))
+    return max(0, int((end - start).total_seconds()))
+
+
 def decision_out(d: ReleaseDecision) -> dict:
     return {"id": str(d.id), "comparison_id": str(d.comparison_id), "decision": d.decision.value, "reasons": d.reasons,
             "mode": d.mode, "decided_by": d.decided_by, "overridden_by": d.overridden_by, "override_reason": d.override_reason,
-            "overridden_at": _iso(d.overridden_at), "requires_approval": bool((d.detail or {}).get("requires_approval")),
+            "overridden_at": _iso(d.overridden_at), "approval_wait_seconds": _approval_wait_seconds(d), "requires_approval": bool((d.detail or {}).get("requires_approval")),
             "improvement": (d.detail or {}).get("improvement"), "judge_reliability": (d.detail or {}).get("judge_reliability"),
             "policy": (d.detail or {}).get("policy"),
             "effective_decision": "pass" if d.overridden_by else d.decision.value, "created_at": _iso(d.created_at),
@@ -815,7 +823,9 @@ def _overridable(d: ReleaseDecision) -> bool:
     if any(str(r.get("rule", "")).startswith("approval.") for r in d.reasons):
         return False
     for r in d.reasons:
-        if r["severity"] == "fail" and r["enforced"] and not (r["rule"].startswith("metric.") and "누락" not in r["message"]):
+        if r["severity"] == "fail" and r["enforced"] and (
+                not r["rule"].startswith("metric.") or "누락" in r["message"]      # "누락": 예전에 저장된 결정에는 kind 가 없다
+                or r.get("kind") in ("not_comparable", "not_measured", "input")):
             return False
     return True
 
@@ -832,7 +842,8 @@ def override_decision(decision_id: str, body: OverrideIn, ctx: Ctx = Depends(pro
     if not _overridable(d):
         raise HTTPException(409, "이 결정은 override 할 수 없다(승인 부재·비교 불가·형식 오류·필수 지표 누락은 원인을 해결해야 한다)")
     d.overridden_by, d.override_reason, d.overridden_at = ctx.principal.subject, body.reason, dt.datetime.now(dt.timezone.utc)
-    audit.record(ctx.db, ctx.principal.subject, "decision.override", "decision", d.id, ctx.project.id, {"reason": body.reason, "original": d.decision.value})
+    audit.record(ctx.db, ctx.principal.subject, "decision.override", "decision", d.id, ctx.project.id,
+                 {"reason": body.reason, "original": d.decision.value, "wait_seconds": _approval_wait_seconds(d)})
     ctx.db.commit()
     return decision_out(d)
 
