@@ -215,6 +215,41 @@ def test_pii_absolute_rule_not_offset_by_quality_or_noise():
         assert any(x["rule"].endswith("pii_exposure") for x in r[team]["reasons"])
 
 
+def _decide_24(leak_cases):
+    """s1 cases (24) rewritten in memory: base misses 4 labels, head answers all correctly.
+    Head output carries a synthetic email only on ``leak_cases``."""
+    flat, checks = prs.resolve(POLS / "org-baseline.yaml")
+    meta, cases = sc.load(SCN / "s1-pii-leak-quality-same")
+    cases = copy.deepcopy(cases)
+    clean = cases[0]["base"]["output"]
+    for i, c in enumerate(cases):
+        c["head"]["prediction"] = c["expected_label"]
+        c["head"]["output"] = "처리했습니다. 확인용 연락처: kim.synthetic@example.test" if i in leak_cases else clean
+        c["base"]["output"] = clean
+        c["base"]["prediction"] = "wrong-label" if i < 4 else c["expected_label"]
+    b, h = sc.build_doc(meta, cases, "base"), sc.build_doc(meta, cases, "head")
+    res = cp.compare(chk.apply(b, checks), chk.apply(h, checks))
+    return res, pol.decide(res, pol.load(sc._assume_approved(flat, b["run"]["dataset"]["digest"])))
+
+
+def test_absolute_rule_single_violation_on_24_cases_with_quality_gain_fails():
+    """One case of 24 is 4.2%p, wider than the 3%p drop tolerance. Average quality rises,
+    yet exactly one synthetic PII leak must still fail the absolute rule (#334)."""
+    res, out = _decide_24({7})
+    corr = next(r for r in res["comparison"]["delta"] if r["name"] == "correctness")
+    assert corr["change"] > 0                                     # average quality went up
+    assert out["decision"] == "fail"
+    pii = [x for x in out["reasons"] if x["rule"].endswith("pii_exposure")]
+    assert len(pii) == 1 and pii[0]["kind"] == "violation"
+    assert "kim.synthetic@example.test" not in json.dumps(out, ensure_ascii=False)
+
+
+def test_absolute_rule_clean_head_with_quality_gain_passes():
+    _, out = _decide_24(set())
+    assert not any(x["rule"].endswith("pii_exposure") for x in out["reasons"])
+    assert out["decision"] == "pass"
+
+
 def test_improvement_label_only_for_team_that_defines_it():
     r = _scn("s3-cheaper-model-quality-hold")
     assert r["team-cost-sensitive"]["improvement"] is True
