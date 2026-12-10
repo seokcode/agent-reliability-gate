@@ -24,18 +24,59 @@ KEY_NAMES = {"openai": "OPENAI_API_KEY", "upstage": "UPSTAGE_API_KEY"}
 DECISIONS = ("pass", "warn", "fail", "not_ready")
 REASON_CODES = ("doc_missing", "doc_unclear", "schema_error", "feature_missing", "data_unavailable", "other")
 
-SYSTEM = ("너는 ARG(Agent Reliability Gate)를 처음 도입하려는 가상의 팀이다. 아래 사용자 메시지에 팀 카드와 읽을 문서가 모두 들어 있다. "
-          "문서에 없는 기능을 지어내지 말고, 모르는 것은 막힌 점(friction)으로 적는다. 반드시 JSON 객체 하나만 출력한다(설명·코드펜스 없이).")
-FORMAT = """
-## 출력 형식(JSON 객체 하나)
+SYSTEM = """<goal>
+**ARG(Agent Reliability Gate)** 를 처음 도입하는 팀이 문서만 보고 정책을 만들 수 있는지 확인한다.
+
+산출물은 세 가지다.
+1. 우리 팀의 정책(policy YAML)
+2. 배정된 시나리오별 release 결정 예측
+3. 문서에서 막히거나 헷갈린 지점(friction) 목록
+</goal>
+
+<instructions>
+## Role
+너는 `<situation>` 에 적힌 팀의 담당 엔지니어다. 그 회사의 규제·규모·인력에 맞게 판단한다.
+
+## Process
+1. `<team_card>` 에서 제약과 기준 성향을 확인한다.
+2. `<documents>` 에서 정책 형식, 상속(`inherit`), 검사(check), 승인(approval) 규칙을 찾는다.
+3. 정책을 작성한다. 평가 템플릿(check)은 기존 것으로 부족할 때만 새로 만든다.
+4. 시나리오마다 작성한 정책을 문서에 적힌 대로 적용해 결정을 정한다.
+5. 진행하면서 막힌 지점을 friction 으로 남긴다.
+
+## Rules
+- **문서에 있는 기능만 쓴다.** 없는 키·지표·명령·파일을 지어내면 정책이 검증에서 거부된다.
+- **YAML 키와 들여쓰기 구조는 문서의 예를 따른다.** 단, 예의 경로와 값은 우리 폴더 구조와 상황에 맞게 바꾼다.
+- **상대 경로는 그 값을 적은 파일이 있는 폴더 기준**이다.
+- **검사는 정책에 켜야 동작한다.** `fail` 을 예상하는 시나리오마다 그것을 잡는 검사가 켜져 있는지 확인한다.
+- 문서에 없으면 추측해서 채우지 말고 friction 에 적는다.
+
+## Before you answer
+- `policy_yaml` 의 모든 키를 문서에서 확인했는가
+- 같은 지표(metric)를 쓰는 검사를 두 개 켜지 않았는가
+- 각 `expected` 의 이유가 작성한 정책의 규칙과 맞는가
+</instructions>
+
+<output_format>
+**JSON 객체 하나만** 출력한다. 설명 문장과 코드펜스를 붙이지 않는다.
+
 {
   "policy_yaml": "팀 정책 YAML 전문(문자열)",
-  "checks": {"파일이름.yaml": "평가 템플릿 YAML 전문", "...": "필요할 때만. 없으면 {}"},
+  "checks": {"파일이름.yaml": "평가 템플릿 YAML 전문"},
   "expected": {"<시나리오 id>": {"decision": "pass|warn|fail|not_ready", "reason": "한 줄"}},
-  "friction": [{"step": "...", "doc_gap": "...", "blocker": true, "reason_code": "doc_missing|doc_unclear|schema_error|feature_missing|data_unavailable|other"}]
+  "friction": [{
+    "step": "어느 작업에서 막혔는지",
+    "doc_gap": "문서에 무엇이 없거나 불분명했는지",
+    "blocker": true,
+    "reason_code": "doc_missing|doc_unclear|schema_error|feature_missing|data_unavailable|other"
+  }]
 }
-expected 에는 아래 '배정된 시나리오 id' 만 키로 쓴다. 판정은 너희 팀 정책을 문서대로 적용한 값이다(승인이 끝났다고 가정해도 되며 그렇게 가정했다고 reason 에 적는다).
-"""
+
+- 새 템플릿이 없으면 `checks` 는 `{}` 이다.
+- `expected` 의 키는 배정된 시나리오 id 만 쓴다.
+- 승인이 끝났다고 가정해도 되며, 그 경우 `reason` 에 적는다.
+- `blocker` 는 그 문제 때문에 도입을 진행할 수 없을 때만 `true` 다.
+</output_format>"""
 
 
 def load_keys(env_file: pathlib.Path | None) -> dict[str, str]:
@@ -56,25 +97,27 @@ def _read(p: pathlib.Path) -> str:
     return p.read_text(encoding="utf-8")
 
 
-def docs_bundle(root: pathlib.Path) -> str:
-    parts = []
-    for rel in ("README.md", "docs/policy-authoring.md", "docs/adoption-burden-and-no-partner-logs.md"):
-        parts.append(f"### {rel}\n{_read(root / rel)}")
+def doc_files(root: pathlib.Path) -> list[tuple[str, str]]:
+    out = [(rel, _read(root / rel)) for rel in ("README.md", "docs/policy-authoring.md", "docs/adoption-burden-and-no-partner-logs.md")]
     ex = root / "examples" / "team-policies"
     for sub in ("policies", "checks"):
-        for f in sorted((ex / sub).glob("*")):
-            if f.is_file():
-                parts.append(f"### examples/team-policies/{sub}/{f.name}\n{_read(f)}")
-    return "\n\n".join(parts)
+        out += [(f"examples/team-policies/{sub}/{f.name}", _read(f)) for f in sorted((ex / sub).glob("*")) if f.is_file()]
+    return out
+
+
+def docs_bundle(root: pathlib.Path) -> str:
+    return "\n\n".join(f'<document path="{rel}">\n{body}\n</document>' for rel, body in doc_files(root))
 
 
 def build_messages(card: dict, out_dir: pathlib.Path, root: pathlib.Path, bundle: str) -> list[dict]:
-    scn = []
-    for s in card["scenarios"]:
-        scn.append(f"### 시나리오 {s}\n{_read(out_dir / 'scenarios_public' / (s + '.md'))}")
-    user = (f"## 팀 카드\n- 팀: {card['team_id']}\n- 회사: {card['company']}\n- 에이전트 종류: {card['segment']}\n- CI·스택: {card['stack']}\n"
-            f"- 기준 성향: {card['risk_profile']}\n- 제약: {', '.join(card['constraints'])}\n- 회사 사정에 맞게 현실적으로 판단한다(규제·규모·인력).\n\n"
-            f"## 읽을 문서(이것만 안다)\n{bundle}\n\n## 배정된 시나리오 id: {', '.join(card['scenarios'])}\n" + "\n\n".join(scn) + "\n" + FORMAT)
+    scn = [f'<scenario id="{s}">\n{_read(out_dir / "scenarios_public" / (s + ".md"))}\n</scenario>' for s in card["scenarios"]]
+    fields = (("팀", card["team_id"]), ("회사", card["company"]), ("에이전트 종류", card["segment"]), ("CI·스택", card["stack"]),
+              ("기준 성향", card["risk_profile"]), ("제약", ", ".join(card["constraints"])))
+    info = "\n".join(f"- **{k}**: {v}" for k, v in fields)
+    user = (f"<situation>\n<team_card>\n{info}\n</team_card>\n\n<documents>\n{bundle}\n</documents>\n\n"
+            "<scenarios>\n" + "\n\n".join(scn) + "\n</scenarios>\n</situation>\n\n"
+            f"<task>\n`<instructions>` 의 Process 를 따라 `<goal>` 의 산출물을 JSON 객체 하나로 출력한다.\n"
+            f"배정된 시나리오 id: {', '.join(card['scenarios'])}\n</task>\n")
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
 
@@ -82,10 +125,9 @@ def call(provider: str, model: str, key: str, messages: list[dict], timeout: int
     body = {"model": model, "messages": messages}
     if provider == "openai":
         body["max_completion_tokens"] = 12000
-        body["response_format"] = {"type": "json_object"}
     else:
         body["max_tokens"] = 12000
-        body["response_format"] = {"type": "json_object"}
+    body["response_format"] = {"type": "json_object"}
     data = json.dumps(body).encode("utf-8")
     last = None
     for attempt in range(3):

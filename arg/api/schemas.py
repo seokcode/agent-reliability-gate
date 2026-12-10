@@ -72,6 +72,11 @@ class PolicyIn(BaseModel):
     git_ref: str | None = None
 
 
+class PolicyCheckIn(BaseModel):
+    spec: dict[str, Any] | None = None
+    yaml: str | None = Field(default=None, max_length=200_000)
+
+
 class RunIn(BaseModel):
     dataset_id: str
     ref: Literal["base", "head", "adhoc"] = "adhoc"
