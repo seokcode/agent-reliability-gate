@@ -1,6 +1,6 @@
 # Zadara zCompute 배포 가이드
 
-> **상태: ✅ 실제 배포·운영 중.** 단일 노드 K3s + 클러스터 밖 DB VM, Let's Encrypt HTTPS 공개. 공개 URL 경유 E2E 33/33(2026-11-15). 아래는 그 과정에서 실제로 밟은 절차와 부딪힌 함정이다.
+> **상태: ✅ 실제 배포·운영 중.** 단일 노드 K3s + 클러스터 밖 DB VM, Let's Encrypt HTTPS 공개. 공개 URL 경유 E2E 33/33(2026-11-15, 11/18 정책 변경 이전 스크립트 기준. 변경 후 재측정은 #353). 아래는 그 과정에서 실제로 밟은 절차와 부딪힌 함정이다.
 
 공통 절차(이미지 준비 → Secret → helm → 검증)는 [core 런북](../runbook.md)을 따른다. 이 문서는 **Zadara zCompute에서만 다른 점**만 설명한다.
 
@@ -252,7 +252,7 @@ helm upgrade arg deploy/helm/arg -n arg-data --reuse-values \
 kubectl -n arg-data port-forward svc/arg-api 18000:8000
 # /healthz → {"status":"ok"}, /readyz → {"database":true,...}
 set -a; . scripts/secrets/tokens.env; set +a
-python3 scripts/e2e.py --api http://127.0.0.1:18000   # 35/35 통과 기대(결정 흐름 + 검토 큐·점수 척도; 2026-11-18 정책 변경 후 스크립트 기준)
+python3 scripts/e2e.py --api http://127.0.0.1:18000   # 38/38 통과 기대(결정 흐름 + 검토 큐·점수 척도; 로컬 측정 2026-12-10, main b022620)
 ```
 
 **외부(공개 URL)에서 확인할 때**: `/healthz`·`/readyz` 는 Ingress 가 API 로 보내지 않는다 — `https://<host>/readyz` 는 웹 SPA 의 `index.html` 이 200 으로 답하므로 **API·DB 상태가 아니다**. `/readyz` 는 요청마다 모델 게이트웨이를 호출해(3초 시간 제한) 공개하지 않는다. 외부에서는 `/v1`·`/auth` 를 쓴다:

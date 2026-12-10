@@ -64,6 +64,10 @@ def test_stats_split_observed_decisions_from_enforced_ones():
     s = gs.summarize([rec("fail", "observe"), rec("pass", "observe"), rec("fail", "enforce"), gs.record_from_gate({"decision": "pass", "reasons": []}, t)])
     assert s["by_mode"] == {"enforce": 2, "observe": 2}
     assert s["observed_would_block"] == 1       # observe 기간에 enforce 였다면 막혔을 건수
+    # #348: 실제 차단은 enforce 결정만 센다. enforce 결정 2건 중 fail 1건 = 50%. 관찰 결정의 fail 은 넣지 않는다
+    assert s["enforced_blocked"] == pytest.approx(0.5)
+    md = gs.markdown(s)
+    assert "실제 차단(enforce 결정 기준) 50%" in md and "결정 기준 fail+not_ready" in md
 
 
 class _Srv:

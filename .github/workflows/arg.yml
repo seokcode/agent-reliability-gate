@@ -32,10 +32,17 @@ jobs:
           sparse-checkout: |
             policies
             checks
-      - name: 정책 경로 고르기(base 우선)
+      - name: 정책 경로 고르기(PR 에서는 base 만 쓴다)
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ -f .arg-base/policies/default.yaml ]; then echo "ARG_POLICY=.arg-base/policies/default.yaml" >> "$GITHUB_ENV";
-          else echo "ARG_POLICY=policies/default.yaml" >> "$GITHUB_ENV"; fi
+          # #349: PR 에서 cwd 의 policies/ 는 PR head 다. base 에 정책이 없다고 head 것으로 바꿔 읽지 않고 실패한다
+          if [ "$EVENT" = "pull_request" ]; then
+            if [ ! -f .arg-base/policies/default.yaml ]; then echo "base 브랜치에 policies/default.yaml 이 없다. PR head 의 정책은 쓰지 않는다(#349)" >&2; exit 1; fi
+            echo "ARG_POLICY=.arg-base/policies/default.yaml" >> "$GITHUB_ENV"
+          else
+            echo "ARG_POLICY=policies/default.yaml" >> "$GITHUB_ENV"
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

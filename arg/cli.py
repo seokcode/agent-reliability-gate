@@ -287,6 +287,10 @@ def cmd_gate(a):
         out["compared"] = {"base_run_id": res["base"]["run_id"], "head_run_id": res["head"]["run_id"]}
     except (KeyError, TypeError):
         pass
+    try:       # lets `arg gate-stats` split decisions by dataset digest (#338)
+        out["dataset_digest"] = res["head"]["dataset"]["digest"]
+    except (KeyError, TypeError):
+        pass
     print(pol.markdown(out))
     if a.out:
         _w(a.out, out)
@@ -603,6 +607,34 @@ def _now_iso() -> str:
 
 
 # ---------------------------------------------------------------- review (사람 검토 항목: Claude 임시 판단 -> 사람이 최종 결정)
+def _audit_review_confirm(slug: str, run_id: str, confirmed: list) -> str | None:
+    """CLI 확정을 DB 감사 로그에 남긴다(#336). 성공하면 None, 실패하면 오류 문장(한 건도 남기지 않는다)."""
+    from sqlalchemy import select
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from .api import audit
+    from .db.models import Project
+    from .db.session import make_engine, make_session_factory
+
+    try:
+        with make_session_factory(make_engine())() as db:
+            pid = db.scalar(select(Project.id).where(Project.slug == slug))
+            if pid is None:
+                return f"감사 기록 실패: 프로젝트가 없다: {slug}"
+            for case_id, hr in confirmed:
+                # --reviewer is not authenticated, so the "cli:" prefix keeps it apart from API principals.
+                # target_id is String(80); the full ids are kept in detail.
+                audit.record(db, f"cli:{hr['reviewer']}"[:200], "review.confirm", "review", f"{run_id}:{case_id}"[:80], pid,
+                             {"run_id": run_id, "case_id": case_id, "score": hr["provisional_score"], "note": hr.get("note", ""),
+                              **{k: hr.get(k) for k in ("cause", "queued_at", "answered_at", "model_score", "final_decision")}})
+            db.commit()
+    except RuntimeError as e:   # ARG_DATABASE_URL 미설정
+        return f"감사 기록 실패: {e}"
+    except SQLAlchemyError as e:   # the message may contain connection details, so only the type is shown
+        return f"감사 기록 실패: DB 오류({type(e).__name__})"
+    return None
+
+
 def cmd_review(a):
     _stdout()
     doc = _r(a.run)
@@ -629,23 +661,30 @@ def cmd_review(a):
     elif a.action == "confirm":
         # 사람이 리포트를 보고 최종 결정한 항목만 확정한다: decisions = {"<case_id>": {"score": .., "note": ..}}
         dec = _r(a.decisions)
-        n = 0
+        from . import human_queue as hq
+        confirmed = []
         for c in items:
             d = dec.get(c["case_id"])
             if d:
                 hr = c["human_review"]
                 hr.update({"status": "confirmed", "provisional_score": d["score"], "answered_at": _now_iso(),
                            "reviewer": a.reviewer, "note": d.get("note", hr.get("note", ""))})
-                if hr.get("model_score") is not None:      # #336 최종 결론: 사람 확정 점수가 사람에게 오기 전 점수와 같은가
-                    hr["final_decision"] = "upheld" if float(d["score"]) == float(hr["model_score"]) else "overturned"
+                if fd := hq.final_decision(hr.get("model_score"), d["score"]):   # #336 최종 결론
+                    hr["final_decision"] = fd
                 c["metrics"].append({"name": "human_correct", "domain": "quality", "value": d["score"], "unit": "score_0_1",
                                      "direction": "higher_is_better", "source": "human", "availability": "measured",
                                      "reason": d.get("note", "")})
-                n += 1
+                confirmed.append((c["case_id"], hr))
         from . import adapter
         adapter.validate(doc)
+        # audit first: if it cannot be written, the result file stays unconfirmed
+        if a.project and confirmed:
+            if err := _audit_review_confirm(a.project, doc["run"]["run_id"], confirmed):
+                print(err, file=sys.stderr)
+                return 2
         _w(a.run, doc)
-        print(f"{n}건 확정")
+        print(f"{len(confirmed)}건 확정" + (f" (프로젝트 {a.project} 의 감사 기록에 남김)" if a.project else
+              " (결과 파일에만 기록. DB 감사 기록은 남기지 않았다: 남기려면 --project 와 ARG_DATABASE_URL)"))
     else:  # report
         rows = []
         for c in items:
@@ -1270,7 +1309,7 @@ def cmd_gate_stats(a):
         if not token or not a.project:
             print("--api 를 쓰려면 --project 와 env ARG_API_TOKEN 이 필요하다", file=sys.stderr)
             return 2
-        q = urllib.parse.urlencode({k: v for k, v in (("since", a.since), ("until", a.until)) if v})
+        q = urllib.parse.urlencode({k: v for k, v in (("since", a.since), ("until", a.until), ("warn_counts_as", a.warn_counts_as)) if v})
         code, s = cg.http_client(a.api, token)("GET", f"/v1/projects/{urllib.parse.quote(a.project)}/decisions/stats" + (f"?{q}" if q else ""), None)
         if code != 200:
             print(f"서버 조회 실패: HTTP {code} {str(s)[:200]}", file=sys.stderr)
@@ -1446,6 +1485,7 @@ def main(argv=None):
 
     v = sub.add_parser("review"); v.add_argument("action", choices=["list", "apply", "confirm", "report"])
     v.add_argument("--run", required=True); v.add_argument("--decisions"); v.add_argument("--reviewer", default="claude-provisional")
+    v.add_argument("--project", help="confirm 을 이 프로젝트(slug)의 DB 감사 기록에도 남긴다(env ARG_DATABASE_URL 필요)")
     v.set_defaults(fn=cmd_review)
 
     g = sub.add_parser("gate"); g.add_argument("cmp"); g.add_argument("--policy", help="정책 파일(팀 정책이면 inherit 를 따라 해석)")

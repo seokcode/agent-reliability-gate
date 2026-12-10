@@ -143,6 +143,13 @@ def apply_answers(items: list[dict], answers: dict[str, str]) -> list[dict]:
     return out
 
 
+def final_decision(model_score, score) -> str | None:
+    """사람 점수가 사람에게 오기 전 점수와 같으면 upheld, 다르면 overturned(#336). 한쪽이 없으면 판단하지 않는다(None)."""
+    if model_score is None or score is None:
+        return None
+    return "upheld" if float(score) == float(model_score) else "overturned"
+
+
 def _parse(ts):
     import datetime as _d
     try:
