@@ -39,7 +39,7 @@ ARG 는 **통계를 보이고, 팀이 정한 기준을 그대로 적용한다.**
 version: 1
 name: pii_synthetic            # 소문자·숫자·밑줄 3~48자
 metric: pii_exposure           # 새 지표 이름(내장 지표와 겹치면 거절)
-source: agent_output           # agent_output | tool_calls
+source: agent_output           # agent_output | tool_calls | case_metric(ruleset: {from: <케이스 지표 이름>})
 value: count                   # count(위반 케이스 수) | compliant_ratio(준수 비율)
 ruleset:
   patterns: [{name: email, regex: '...'}]
@@ -47,9 +47,11 @@ ruleset:
   limits: {max_regex_len: 200, max_input_chars: 20000}
 ```
 
-- **일치한 값은 저장하지 않는다.** 사유에는 규칙 이름만 남는다. 도구 호출 인자(`arguments`)도 기본으로 지운다(`keep_tool_args: true` 로만 남김).
+- **일치한 값은 저장하지 않는다.** 사유에는 규칙 이름만 남고, `arg checks apply` 가 쓰는 결과 파일의 출력·예측·오류·사유 문장에 있던 값은 `[MASKED:지표/규칙]` 으로 바뀐다. 도구 호출 인자(`arguments`)도 기본으로 지운다(`keep_tool_args: true` 로만 남기며, 이때도 걸린 값은 가린다).
+- 템플릿은 **한 명령에 모두** 준다: `arg checks apply result.json --check a.yaml b.yaml`. 나눠 적용하면 앞 검사가 가린 출력을 뒤 검사가 볼 수 없어 미측정이 된다. 출력을 읽는 판정 단계(groundedness 등)는 적용 전에 돌린다.
+- 가리기는 `max_input_chars` 안에서 검사한 부분에만 적용된다. `--out` 으로 다른 파일에 쓰면 원본 파일은 그대로 남는다.
 - ReDoS 방지: 정규식 길이 상한(기본 200, 최대 500), 중첩 반복(`(a+)+`) 거절, 입력 길이 상한.
-- 출력·도구 호출 기록이 없는 케이스는 **미측정**이다. 통과로 세지 않는다.
+- 출력·도구 호출 기록이 없거나 읽지 못한(`name` 없는 호출) 케이스는 **미측정**이다. 통과로 세지 않는다.
 - 템플릿 내용이 바뀌면 지문이 바뀌고, 지문이 다른 실행끼리는 **비교 불가**다(승인 뒤 기준이 몰래 바뀐 비교를 통과시키지 않는다).
 - 도구 호출 템플릿: `required`(반드시 부를 도구), `order`(A 다음 B), `forbidden`(부르면 안 되는 도구).
 
