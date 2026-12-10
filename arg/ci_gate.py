@@ -101,8 +101,13 @@ def evaluate(http: Http, project: str, dataset_id: str, policy_id: str, base_doc
             "ids": {"base_run": base_id, "head_run": head_id, "comparison": cmp_["id"], "decision": dec["id"]},
             "comparison": {"comparable": (comparison.get("comparability") or {}).get("comparable"),
                            "delta": comparison.get("delta", []), "advisory": comparison.get("advisory", []),
-                           "versions": {"dataset_digest": ((cmp_.get("result") or {}).get("head") or {}).get("dataset", {}).get("digest"),
-                                        "judge_model": (((cmp_.get("result") or {}).get("head") or {}).get("evaluator") or {}).get("judge_model")}}}
+                           "versions": _versions((cmp_.get("result") or {}).get("head") or {})}}
+
+
+def _versions(head: dict) -> dict:
+    ev = head.get("evaluator") or {}
+    return {"dataset_digest": (head.get("dataset") or {}).get("digest"), "judge_model": ev.get("judge_model"),
+            "judge_prompt_digest": ev.get("judge_prompt_digest")}
 
 
 _ROWS = ("correctness", "correctness_macro", "safety", "evidence", "evidence_combined", "format_compliance", "tokens", "cost")
@@ -124,7 +129,9 @@ def _noise(row: dict) -> str:
     inside = {True: "안", False: "밖"}.get(row.get("within_noise"), "")
     if tol is None:
         return inside or ("편차 미상" if row.get("change") is not None else "—")
-    return f"±{tol:.2f}{_UNIT.get(row.get('change_kind'), '')} ({inside})" if inside else f"±{tol:.2f}{_UNIT.get(row.get('change_kind'), '')}"
+    note = ", ".join(x for x in (inside, "편차 미상" if row.get("noise_status") == "unknown" else "") if x)
+    width = f"±{tol:.2f}{_UNIT.get(row.get('change_kind'), '')}"
+    return f"{width} ({note})" if note else width
 
 
 def markdown(res: dict, api_url: str, project: str, base_sha: str, head_sha: str) -> str:
@@ -191,4 +198,6 @@ def version_line(res: dict) -> str:
         parts.append(f"데이터셋 `{v['dataset_digest']}`")
     if v.get("judge_model"):
         parts.append(f"판정 모델 `{v['judge_model']}`")
+    if v.get("judge_prompt_digest"):
+        parts.append(f"판정 프롬프트 `{v['judge_prompt_digest'][:12]}`")
     return "_" + " · ".join(parts) + "_"
