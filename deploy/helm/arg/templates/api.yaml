@@ -43,6 +43,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.api.secrets.databaseUrl.name }}
                   key: {{ .Values.api.secrets.databaseUrl.key }}
+            {{- include "arg.dbCaEnv" . | nindent 12 }}
             - name: ARG_API_TOKENS_FILE
               value: /run/secrets/arg/tokens.json
             - name: ARG_EXECUTOR
@@ -187,6 +188,7 @@ spec:
             {{- end }}
             - name: tmp
               mountPath: /tmp
+            {{- include "arg.dbCaMount" . | nindent 12 }}
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 10
@@ -219,6 +221,7 @@ spec:
         {{- end }}
         - name: tmp
           emptyDir: {}
+        {{- include "arg.dbCaVolume" . | nindent 8 }}
 ---
 apiVersion: v1
 kind: Service

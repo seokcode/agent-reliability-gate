@@ -54,6 +54,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.api.secrets.databaseUrl.name }}
                   key: {{ .Values.api.secrets.databaseUrl.key }}
+            {{- include "arg.dbCaEnv" . | nindent 12 }}
             {{- if eq $ba.revealPassword "secret" }}
             - name: ARG_BOOTSTRAP_PASSWORD
               valueFrom:
@@ -69,7 +70,9 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- include "arg.dbCaMount" . | nindent 12 }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- include "arg.dbCaVolume" . | nindent 8 }}
 {{- end }}

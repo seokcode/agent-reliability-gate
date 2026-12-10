@@ -93,6 +93,7 @@ spec:
                     secretKeyRef:
                       name: {{ .Values.backup.databaseUrlSecret.name }}
                       key: {{ .Values.backup.databaseUrlSecret.key }}
+                {{- include "arg.dbCaEnv" . | nindent 16 }}
                 - name: RETENTION_DAYS
                   value: {{ .Values.backup.retentionDays | quote }}
               resources:
@@ -107,6 +108,7 @@ spec:
                 - { name: scripts, mountPath: /scripts, readOnly: true }
                 - { name: backup, mountPath: /backup }
                 - { name: tmp, mountPath: /tmp }
+                {{- include "arg.dbCaMount" . | nindent 16 }}
           volumes:
             - name: scripts
               configMap:
@@ -120,6 +122,7 @@ spec:
               {{- end }}
             - name: tmp
               emptyDir: {}
+            {{- include "arg.dbCaVolume" . | nindent 12 }}
 {{- if .Values.backup.restoreRehearsal.enabled }}
 ---
 # 일회성 복구 리허설: `--set backup.restoreRehearsal.enabled=true` 로 렌더링하면 한 번 실행된다. 끝난 뒤 값을 끄고 helm upgrade 로 지운다.
@@ -157,6 +160,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.backup.databaseUrlSecret.name }}
                   key: {{ .Values.backup.databaseUrlSecret.key }}
+            {{- include "arg.dbCaEnv" . | nindent 12 }}
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { cpu: 500m, memory: 512Mi }
@@ -169,6 +173,7 @@ spec:
             - { name: scripts, mountPath: /scripts, readOnly: true }
             - { name: backup, mountPath: /backup, readOnly: true }
             - { name: tmp, mountPath: /tmp }
+            {{- include "arg.dbCaMount" . | nindent 12 }}
       volumes:
         - name: scripts
           configMap:
@@ -182,5 +187,6 @@ spec:
           {{- end }}
         - name: tmp
           emptyDir: {}
+        {{- include "arg.dbCaVolume" . | nindent 8 }}
 {{- end }}
 {{- end }}
