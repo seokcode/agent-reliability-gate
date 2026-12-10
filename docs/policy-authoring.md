@@ -100,6 +100,7 @@ improvement:
 | 흔들림 허용 폭(±값과 안/밖) | PR 코멘트 지표 표(#335) |
 | 정책 이름·지문, 평가 템플릿 지문, 데이터셋 지문, 판정 모델 | PR 코멘트 끝 한 줄(#335) |
 | 판정 모델 일치도 κ·일치율·n, 팀 기준과 동작 | PR 코멘트, `arg gate` 출력(#337) |
+| 판정 모델이 갈린 케이스 수와 표본 수, 케이스별 모델 결론 | PR 코멘트(수), `GET /v1/projects/{slug}/comparisons/{comparison_id}/judges`(상세, #337, [judges.md](judges.md)) |
 | 승인 대기, 개선 표시 | PR 코멘트, 웹 결정 배지, commit status `pending`(#329, D1) |
 | 관찰 모드 배지, 실제 차단 건수 분리 | 웹 대시보드, telemetry `mode` 라벨, stats `enforced_blocked`(#348) |
 | 사람 검토 원인·대기 시간·뒤집힌 비율 | `arg review report`(#336) |

@@ -13,6 +13,7 @@ import urllib.request
 from typing import Callable
 
 from . import summary_score as _summary
+from .compare import judge_divergence
 
 Http = Callable[[str, str, dict | None], tuple[int, dict | list]]
 
@@ -96,7 +97,7 @@ def evaluate(http: Http, project: str, dataset_id: str, policy_id: str, base_doc
     comparison = (cmp_.get("result") or {}).get("comparison") or {}
     return {"decision": dec["decision"], "exit_code": dec.get("exit_code", 1), "mode": dec.get("mode", "enforce"), "approved": dec.get("approved"),
             "requires_approval": bool(dec.get("requires_approval")), "improvement": dec.get("improvement"),
-            "judge_reliability": dec.get("judge_reliability"),
+            "judge_reliability": dec.get("judge_reliability"), "judge_divergence": judge_divergence(head_doc),
             "reasons": dec.get("reasons", []), "policy": dec.get("policy") or {"name": "server", "version": None},
             "ids": {"base_run": base_id, "head_run": head_id, "comparison": cmp_["id"], "decision": dec["id"]},
             "comparison": {"comparable": (comparison.get("comparability") or {}).get("comparable"),
@@ -161,6 +162,9 @@ def markdown(res: dict, api_url: str, project: str, base_sha: str, head_sha: str
     jr = res.get("judge_reliability")
     if jr:
         L += ["", judge_line(jr)]
+    jd = res.get("judge_divergence") or {}
+    if jd.get("n"):
+        L += ["", divergence_line(jd, project, res["ids"]["comparison"])]
     enforced = [r for r in res["reasons"] if r.get("enforced", True)]
     if enforced:
         from .policy import KIND_LABEL
@@ -185,6 +189,14 @@ def judge_line(jr: dict) -> str:
     if jr.get("n", 0) < 30:
         s += " · 표본이 작아 구간이 넓다"
     return s + "_"
+
+
+def divergence_line(jd: dict, project: str, comparison_id: str) -> str:
+    """갈린 케이스 수 한 줄(#337). 케이스별 상세는 서버 조회 API 에서 본다."""
+    s = f"_판정 모델이 갈린 케이스: {jd['n_diverged']}건 (head, 메인·교차가 모두 채점한 호출 n={jd['n']}, 재검토 전)"
+    if jd["small_sample"]:
+        s += " · 표본이 작아 신뢰하기 어렵다"
+    return s + f" · 모델별 결론: `GET /v1/projects/{project}/comparisons/{comparison_id}/judges`_"
 
 
 def version_line(res: dict) -> str:
