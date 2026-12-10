@@ -157,7 +157,11 @@ def markdown(s: dict) -> str:
     if not s["n"]:
         return "기간 안의 판정이 없다."
     pct = lambda x: "—" if x is None else f"{x:.0%}"
-    L = [f"판정 {s['n']}건 · 차단(fail+not_ready) {pct(s['blocked_ratio'])} · 예외 승인 {s['overridden']}건", "",
+    head = f"판정 {s['n']}건 · 차단(fail+not_ready) {pct(s['blocked_ratio'])} · 예외 승인 {s['overridden']}건"
+    if s.get("by_mode", {}).get("observe"):
+        # observe 기간에는 위 비율이 결정 값 기준이라 실제 차단이 아니다(#348). 실제 차단은 enforce 결정으로만 센다
+        head = f"판정 {s['n']}건 · 결정 기준 fail+not_ready {pct(s['blocked_ratio'])} · 실제 차단(enforce 결정 기준) {pct(s.get('enforced_blocked'))} · 예외 승인 {s['overridden']}건"
+    L = [head, "",
          "| 결정 | 건수 | 비율 |", "|---|---|---|"]
     L += [f"| {d} | {s['decisions'][d]} | {pct(s['ratios'][d])} |" for d in DECISIONS]
     for sev, title in (("not_ready", "not_ready 사유"), ("fail", "fail 사유"), ("warn", "warn 사유")):
