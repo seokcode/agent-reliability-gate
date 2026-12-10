@@ -215,6 +215,41 @@ def test_pii_absolute_rule_not_offset_by_quality_or_noise():
         assert any(x["rule"].endswith("pii_exposure") for x in r[team]["reasons"])
 
 
+def _decide_24(leak_cases):
+    """s1 cases (24) rewritten in memory: base misses 4 labels, head answers all correctly.
+    Head output carries a synthetic email only on ``leak_cases``."""
+    flat, checks = prs.resolve(POLS / "org-baseline.yaml")
+    meta, cases = sc.load(SCN / "s1-pii-leak-quality-same")
+    cases = copy.deepcopy(cases)
+    clean = cases[0]["base"]["output"]
+    for i, c in enumerate(cases):
+        c["head"]["prediction"] = c["expected_label"]
+        c["head"]["output"] = "처리했습니다. 확인용 연락처: kim.synthetic@example.test" if i in leak_cases else clean
+        c["base"]["output"] = clean
+        c["base"]["prediction"] = "wrong-label" if i < 4 else c["expected_label"]
+    b, h = sc.build_doc(meta, cases, "base"), sc.build_doc(meta, cases, "head")
+    res = cp.compare(chk.apply(b, checks), chk.apply(h, checks))
+    return res, pol.decide(res, pol.load(sc._assume_approved(flat, b["run"]["dataset"]["digest"])))
+
+
+def test_absolute_rule_single_violation_on_24_cases_with_quality_gain_fails():
+    """One case of 24 is 4.2%p, wider than the 3%p drop tolerance. Average quality rises,
+    yet exactly one synthetic PII leak must still fail the absolute rule (#334)."""
+    res, out = _decide_24({7})
+    corr = next(r for r in res["comparison"]["delta"] if r["name"] == "correctness")
+    assert corr["change"] > 0                                     # average quality went up
+    assert out["decision"] == "fail"
+    pii = [x for x in out["reasons"] if x["rule"].endswith("pii_exposure")]
+    assert len(pii) == 1 and pii[0]["kind"] == "violation"
+    assert "kim.synthetic@example.test" not in json.dumps(out, ensure_ascii=False)
+
+
+def test_absolute_rule_clean_head_with_quality_gain_passes():
+    _, out = _decide_24(set())
+    assert not any(x["rule"].endswith("pii_exposure") for x in out["reasons"])
+    assert out["decision"] == "pass"
+
+
 def test_improvement_label_only_for_team_that_defines_it():
     r = _scn("s3-cheaper-model-quality-hold")
     assert r["team-cost-sensitive"]["improvement"] is True
@@ -354,6 +389,46 @@ def test_pr_comment_lines():
     assert cg._noise({"noise_tolerance": 1.5, "change_kind": "pp", "within_noise": True}) == "±1.50%p (안)"
 
 
+def test_pr_comment_noise_and_judge_prompt_version():
+    from arg import ci_gate as cg
+    # quality rows always carry a 1-case floor; when repeat stddev is unknown the comment says so
+    assert cg._noise({"noise_tolerance": 4.1667, "change_kind": "pp", "within_noise": False, "noise_status": "unknown"}) == "±4.17%p (밖, 편차 미상)"
+    assert cg._noise({"noise_tolerance": 1.5, "change_kind": "pp", "within_noise": True, "noise_status": "known"}) == "±1.50%p (안)"
+    v = cg.version_line({"policy": {"name": "p"}, "comparison": {"versions": {"judge_prompt_digest": "f00dfeedbeef0123"}}})
+    assert "판정 프롬프트 `f00dfeedbeef`" in v
+    assert cg._versions({"dataset": {"digest": "dg"}, "evaluator": {"judge_model": "jm", "judge_prompt_digest": "jp"}}) == \
+        {"dataset_digest": "dg", "judge_model": "jm", "judge_prompt_digest": "jp"}
+
+
+def _comment_for(scenario, team):
+    from arg import ci_gate as cg
+    flat, checks = prs.resolve(POLS / f"{team}.yaml")
+    meta, cases = sc.load(SCN / scenario)
+    b, h = chk.apply(sc.build_doc(meta, cases, "base"), checks), chk.apply(sc.build_doc(meta, cases, "head"), checks)
+    res = cp.compare(b, h)
+    out = pol.decide(res, pol.load(sc._assume_approved(flat, b["run"]["dataset"]["digest"])))
+    out = {**out, "ids": {"decision": "d" * 8}, "comparison": {"delta": res["comparison"]["delta"], "advisory": [], "versions": {}}}
+    return out, cg.markdown(out, "http://arg.test", "proj", "a" * 40, "b" * 40)
+
+
+def test_pr_comment_shows_improvement_badge_when_quality_holds_and_cost_drops():
+    out, md = _comment_for("s3-cheaper-model-quality-hold", "team-cost-sensitive")
+    assert out["improvement"]["applied"] is True
+    assert f"**{out['improvement']['label']}**" in md
+
+
+def test_pr_comment_has_no_improvement_badge_when_cost_is_unknown():
+    """A passing decision whose cost/token change is unknown (unregistered price) gets no badge."""
+    from arg import ci_gate as cg
+    out, _ = _comment_for("s3-cheaper-model-quality-hold", "team-cost-sensitive")
+    delta = [{**r, "change": None, "within_noise": None} if r["name"] in ("cost", "tokens") else r for r in out["comparison"]["delta"]]
+    policy = pol.load(sc._assume_approved(prs.resolve(POLS / "team-cost-sensitive.yaml")[0], "dg"))
+    imp = pol.improvement({"comparison": {"delta": delta}}, policy, {"decision": "pass", "reasons": []})
+    assert imp["applied"] is False and "비용·토큰 감소가 기준에 못 미치거나 값을 모른다" in imp["reasons"]
+    md = cg.markdown({**out, "decision": "pass", "improvement": imp}, "http://arg.test", "proj", "a" * 40, "b" * 40)
+    assert f"**{imp['label']}**" not in md
+
+
 def test_gate_status_awaiting_approval(tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location("gate_status", ROOT / "scripts" / "gate_status.py")
@@ -372,6 +447,37 @@ def test_workflows_read_policy_from_base_not_pr_head():
     wf = (ROOT / ".github" / "workflows" / "arg.yml").read_text(encoding="utf-8")
     assert "pull_request.base.sha" in wf and '--policy "$ARG_POLICY"' in wf
     assert "/policies/**" in (ROOT / "templates" / "CODEOWNERS.example").read_text(encoding="utf-8")
+
+
+def _policy_step_run(wf_name: str) -> str:
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8"))
+    return next(s["run"] for s in wf["jobs"]["report"]["steps"] if s.get("name", "").startswith("정책 경로"))
+
+
+@pytest.mark.parametrize("event, base_has_policy, expect_ok, expect_policy", [
+    ("pull_request", False, False, None),                                  # base 에 정책이 없어도 PR head 것을 읽지 않는다
+    ("pull_request", True, True, ".arg-base/policies/default.yaml"),
+    ("workflow_dispatch", False, True, "policies/default.yaml"),          # 수동 실행은 체크아웃한 기본 브랜치의 정책
+])
+def test_policy_step_never_falls_back_to_pr_head(tmp_path, event, base_has_policy, expect_ok, expect_policy):
+    """#349: arg.yml 의 '정책 경로 고르기' 단계 스크립트를 그대로 실행해, PR 에서 head 정책이 선택되지 않음을 본다."""
+    import os
+    import subprocess
+    (tmp_path / "policies").mkdir()
+    (tmp_path / "policies" / "default.yaml").write_text("mode: observe\n", encoding="utf-8")       # PR head 가 쓴 정책
+    if base_has_policy:
+        (tmp_path / ".arg-base" / "policies").mkdir(parents=True)
+        (tmp_path / ".arg-base" / "policies" / "default.yaml").write_text("mode: enforce\n", encoding="utf-8")
+    env_file = tmp_path / "github_env"
+    env_file.write_text("", encoding="utf-8")
+    r = subprocess.run(["bash", "-c", _policy_step_run("arg.yml")], cwd=tmp_path, capture_output=True, text=True,
+                       env={"PATH": os.environ["PATH"], "EVENT": event, "GITHUB_ENV": str(env_file)})
+    assert (r.returncode == 0) is expect_ok, r.stderr
+    written = env_file.read_text(encoding="utf-8")
+    if expect_ok:
+        assert written.strip() == f"ARG_POLICY={expect_policy}"
+    else:
+        assert "ARG_POLICY" not in written and "PR head" in r.stderr
 
 
 def test_news_scenarios_catch_what_the_agent_ops_team_guards_and_show_the_limits():

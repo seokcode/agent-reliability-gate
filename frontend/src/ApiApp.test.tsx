@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ApiApp, { reasonText } from './ApiApp'
+import ApiApp, { DecisionBadge, reasonText } from './ApiApp'
 import { setToken } from './api'
 
 describe('결정 사유 표시(#329·#330)', () => {
@@ -386,5 +386,25 @@ describe('화면 구성(2026-11-14 재설계)', () => {
     expect(await screen.findByRole('heading', { name: '데이터셋' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '정책 기준값' })).toBeInTheDocument()
     expect(document.querySelector('ul.plain')).toBeNull()
+  })
+})
+
+describe('관찰 모드 배지(#348)', () => {
+  it('observe 결정은 FAIL 옆에 "관찰, 차단 안 함" 배지를 붙이고, enforce 나 mode 없는 응답에는 붙이지 않는다', () => {
+    const { container, unmount } = render(<DecisionBadge d="fail" mode="observe" />)
+    expect(container.querySelector('[data-decision="fail"]')).toHaveTextContent('실패')
+    expect(screen.getByText('관찰, 차단 안 함')).toBeInTheDocument()
+    unmount()
+    const enforced = render(<DecisionBadge d="fail" mode="enforce" />)
+    expect(screen.queryByText('관찰, 차단 안 함')).toBeNull()
+    enforced.unmount()
+    render(<DecisionBadge d="fail" />)
+    expect(screen.queryByText('관찰, 차단 안 함')).toBeNull()
+  })
+
+  it('observe 면 승인 대기 배지를 붙이지 않는다(병합을 막지 않으므로)', () => {
+    render(<DecisionBadge d="warn" mode="observe" requiresApproval />)
+    expect(screen.queryByText('승인 대기')).toBeNull()
+    expect(screen.getByText('관찰, 차단 안 함')).toBeInTheDocument()
   })
 })

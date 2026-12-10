@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import compare as cp
+from .. import human_queue as hq
 from .. import versions as ver
 from .. import policy as pol
 from .. import review as rv
@@ -742,6 +743,22 @@ def get_comparison(comparison_id: str, ctx: Ctx = Depends(project_access(Role.vi
     return {"id": str(c.id), "base_run_id": str(c.base_run_id), "head_run_id": str(c.head_run_id), "result": c.result}
 
 
+@router.get("/projects/{slug}/comparisons/{comparison_id}/judges", tags=["comparisons"])
+def comparison_judges(comparison_id: str, ctx: Ctx = Depends(project_access(Role.viewer))):
+    """판정 모델별 결론, 갈린 케이스, 최종 결정(#337). head(PR) 실행 기준이며 n 은 두 판정이 모두 채점한 호출 수다.
+    케이스의 conclusion: pass·fail(재검토로 일치), human_reviewed(사람이 검토함), unresolved(그 밖)."""
+    c = _comparison(ctx, comparison_id)
+    head = ctx.db.get(EvaluationRun, c.head_run_id)
+    out = cp.judge_divergence(head.result_summary or {})
+    reviewed = set(ctx.db.scalars(select(AuditLog.target_id).where(AuditLog.project_id == ctx.project.id, AuditLog.action == "review.score",
+                                                          AuditLog.target_id.startswith(f"{head.id}:"))))
+    for case in out["cases"]:
+        if f"{head.id}:{case['case_id']}" in reviewed:
+            case["conclusion"] = "human_reviewed"
+    d = ctx.db.scalar(select(ReleaseDecision).where(ReleaseDecision.comparison_id == c.id).order_by(ReleaseDecision.created_at.desc()).limit(1))
+    return {"comparison_id": str(c.id), "head_run_id": str(head.id), **out, "decision": decision_out(d) if d else None}
+
+
 # ----------------------------------------------------------------------------- release 결정
 def _effective_policy(ctx: Ctx, policy_row: Policy, comparison: Comparison) -> pol.Policy:
     """정책 spec 의 approval 블록은 무시하고 **DB 의 승인 상태**를 원본으로 쓴다(데이터셋 승인 + threshold 승인)."""
@@ -759,6 +776,7 @@ def create_decision(comparison_id: str, body: DecisionIn, request: Request, ctx:
     c = _comparison(ctx, comparison_id)
     pr = _get(ctx.db, Policy, _uuid(body.policy_id, "policy_id"), ctx.project, "정책")
     out = pol.decide(c.result, _effective_policy(ctx, pr, c))
+    out["policy"]["version"] = pr.version      # spec "version" is the schema version (always 1); record the DB policy version (#338)
     d = ReleaseDecision(comparison_id=c.id, policy_id=pr.id, decision=Decision(out["decision"]), reasons=out["reasons"], mode=out["mode"], decided_by=ctx.principal.subject,
                         detail=_decision_detail(out))
     ctx.db.add(d)
@@ -791,14 +809,22 @@ def decision_stats(since: str | None = None, until: str | None = None, warn_coun
     t_since, t_until = us.parse_iso(since) if since else None, us.parse_iso(until) if until else None
     if (since and t_since is None) or (until and t_until is None):
         raise HTTPException(422, "since/until 은 ISO 날짜(예: 2026-11-01)")
-    q = (select(ReleaseDecision).join(Comparison, Comparison.id == ReleaseDecision.comparison_id)
+    q = (select(ReleaseDecision, Comparison.result, Policy).join(Comparison, Comparison.id == ReleaseDecision.comparison_id)
+         .outerjoin(Policy, Policy.id == ReleaseDecision.policy_id)
          .where(Comparison.project_id == ctx.project.id))
     recs = []
-    for d in ctx.db.scalars(q):
+    for d, result, p in ctx.db.execute(q):
         at = d.created_at if d.created_at is None or d.created_at.tzinfo else d.created_at.replace(tzinfo=dt.timezone.utc)
         det = d.detail or {}
+        info = det.get("policy") or {}
+        if p is not None:
+            # A policy spec is never rewritten (each upload adds a row), so the row is accurate even for decisions saved before #338.
+            # No digest here: it comes from the uploaded spec and can be stale after an edit, which would merge two versions.
+            info = {"name": p.name, "version": p.version, "checks": (p.spec.get("resolved") or {}).get("checks")}
+        dataset = ((result or {}).get("head") or {}).get("dataset") or {}
         recs.append(gs.record_from_gate({"decision": d.decision.value, "reasons": d.reasons, "requires_approval": det.get("requires_approval"),
-                                         "policy": det.get("policy") or {}}, at, overridden=bool(d.overridden_by), outcome=d.outcome, mode=d.mode))
+                                         "policy": info, "dataset_digest": dataset.get("digest")},
+                                        at, overridden=bool(d.overridden_by), outcome=d.outcome, mode=d.mode))
     try:
         return gs.summarize(recs, t_since, t_until, warn_counts_as=warn_counts_as)
     except gs.StatsError as e:
@@ -879,13 +905,27 @@ def review_queue(run_id: str, top: float | None = None, ctx: Ctx = Depends(proje
     return {"run_id": str(run.id), "top_fraction": top if top is not None else rv.top_fraction(), "items": items}
 
 
+def _review_record(run: EvaluationRun, case_id: str, score: float | None, answered_at: dt.datetime,
+                   queued_fallback: dt.datetime | None = None) -> dict:
+    """검토 감사 기록에 붙이는 값(#336): 원인, 큐 진입·응답 시각, 사람에게 오기 전 점수, 최종 결론. 모르는 값은 None 으로 둔다."""
+    # only one repeat per case carries human_review (the first one that escalated)
+    hr = next((c["human_review"] for c in (run.result_summary or {}).get("cases", [])
+               if c.get("case_id") == case_id and c.get("human_review")), {})
+    queued_at = hr.get("queued_at")
+    if not queued_at and queued_fallback:
+        queued_at = _ensure_aware(queued_fallback).isoformat(timespec="seconds")
+    return {"cause": hr.get("cause"), "queued_at": queued_at, "answered_at": answered_at.isoformat(timespec="seconds"),
+            "model_score": hr.get("model_score"), "final_decision": hq.final_decision(hr.get("model_score"), score)}
+
+
 @router.post("/projects/{slug}/runs/{run_id}/review/{case_id}", tags=["review"])
 def review_case(run_id: str, case_id: str, body: ReviewIn, ctx: Ctx = Depends(project_access(Role.evaluator))):
     run = _get(ctx.db, EvaluationRun, _uuid(run_id, "run_id"), ctx.project, "실행")
     known = {c["case_id"] for c in (run.result_summary or {}).get("cases", [])}
     if case_id not in known:
         raise HTTPException(404, "이 실행에 없는 케이스다")
-    audit.record(ctx.db, ctx.principal.subject, "review.score", "review", f"{run.id}:{case_id}", ctx.project.id, {"score": body.score, "note": body.note})
+    audit.record(ctx.db, ctx.principal.subject, "review.score", "review", f"{run.id}:{case_id}", ctx.project.id,
+                 {"score": body.score, "note": body.note, **_review_record(run, case_id, body.score, _now())})
     ctx.db.commit()
     return {"run_id": str(run.id), "case_id": case_id, "score": body.score, "reviewer": ctx.principal.subject}
 
@@ -1301,6 +1341,7 @@ def complete_item(queue_id: str, item_id: str, body: QueueCompleteIn, ctx: Ctx =
 
     # --- 점수 검증(쓰기 전에, 부작용 없이) ---
     score_num: float | None = None
+    unit_score: float | None = None   # set only when the scale is comparable with the 0..1 rule score (final_decision)
     allowed = set(q.score_config_ids or [])
     if body.config_id is not None:
         if body.config_id not in allowed:
@@ -1316,10 +1357,14 @@ def complete_item(queue_id: str, item_id: str, body: QueueCompleteIn, ctx: Ctx =
             score_num = float(body.score_value)
         except (TypeError, ValueError):
             score_num = None   # 범주형 등 숫자가 아닌 점수는 audit·note 에 남는다
+        if cfg.data_type is ScoreDataType.boolean:
+            unit_score = 1.0 if body.score_value in (True, "true", "1") else 0.0
+        elif cfg.data_type is ScoreDataType.numeric and (cfg.min_value, cfg.max_value) == (0, 1):
+            unit_score = score_num
     elif allowed:
         raise HTTPException(422, "이 큐는 점수 설정을 요구한다(config_id 를 지정하라)")
     else:
-        score_num = _as_unit_score(body.score_value)   # config 없는 큐는 0..1 숫자(기존 review 호환)
+        score_num = unit_score = _as_unit_score(body.score_value)   # config 없는 큐는 0..1 숫자(기존 review 호환)
 
     # --- 원자적 상태 전이: pending 이고 '내가 잡았거나 락이 없거나 만료됨'일 때만 완료 ---
     me, now = ctx.principal.subject, _now()
@@ -1340,9 +1385,11 @@ def complete_item(queue_id: str, item_id: str, body: QueueCompleteIn, ctx: Ctx =
         if cur is not None and cur.status is AnnotationStatus.completed:
             raise HTTPException(409, "이미 완료된 아이템이다")
         raise HTTPException(409, "다른 사람이 검토 중인 아이템이다")
+    run = ctx.db.get(EvaluationRun, it.run_id)
     audit.record(ctx.db, me, "review.score", "review", f"{it.run_id}:{it.case_id}", ctx.project.id,
                  {"queue_id": str(q.id), "item_id": str(it.id), "config_id": body.config_id,
-                  "score_value": body.score_value, "note": body.note})
+                  "score_value": body.score_value, "note": body.note,
+                  **_review_record(run, it.case_id, unit_score, now, it.created_at)})
     ctx.db.commit()
     ctx.db.expire_all()
     return _item_out(ctx.db.get(AnnotationQueueItem, iid))

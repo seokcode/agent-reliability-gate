@@ -13,6 +13,7 @@ import urllib.request
 from typing import Callable
 
 from . import summary_score as _summary
+from .compare import judge_divergence
 
 Http = Callable[[str, str, dict | None], tuple[int, dict | list]]
 
@@ -96,13 +97,18 @@ def evaluate(http: Http, project: str, dataset_id: str, policy_id: str, base_doc
     comparison = (cmp_.get("result") or {}).get("comparison") or {}
     return {"decision": dec["decision"], "exit_code": dec.get("exit_code", 1), "mode": dec.get("mode", "enforce"), "approved": dec.get("approved"),
             "requires_approval": bool(dec.get("requires_approval")), "improvement": dec.get("improvement"),
-            "judge_reliability": dec.get("judge_reliability"),
+            "judge_reliability": dec.get("judge_reliability"), "judge_divergence": judge_divergence(head_doc),
             "reasons": dec.get("reasons", []), "policy": dec.get("policy") or {"name": "server", "version": None},
             "ids": {"base_run": base_id, "head_run": head_id, "comparison": cmp_["id"], "decision": dec["id"]},
             "comparison": {"comparable": (comparison.get("comparability") or {}).get("comparable"),
                            "delta": comparison.get("delta", []), "advisory": comparison.get("advisory", []),
-                           "versions": {"dataset_digest": ((cmp_.get("result") or {}).get("head") or {}).get("dataset", {}).get("digest"),
-                                        "judge_model": (((cmp_.get("result") or {}).get("head") or {}).get("evaluator") or {}).get("judge_model")}}}
+                           "versions": _versions((cmp_.get("result") or {}).get("head") or {})}}
+
+
+def _versions(head: dict) -> dict:
+    ev = head.get("evaluator") or {}
+    return {"dataset_digest": (head.get("dataset") or {}).get("digest"), "judge_model": ev.get("judge_model"),
+            "judge_prompt_digest": ev.get("judge_prompt_digest")}
 
 
 _ROWS = ("correctness", "correctness_macro", "safety", "evidence", "evidence_combined", "format_compliance", "tokens", "cost")
@@ -124,7 +130,9 @@ def _noise(row: dict) -> str:
     inside = {True: "안", False: "밖"}.get(row.get("within_noise"), "")
     if tol is None:
         return inside or ("편차 미상" if row.get("change") is not None else "—")
-    return f"±{tol:.2f}{_UNIT.get(row.get('change_kind'), '')} ({inside})" if inside else f"±{tol:.2f}{_UNIT.get(row.get('change_kind'), '')}"
+    note = ", ".join(x for x in (inside, "편차 미상" if row.get("noise_status") == "unknown" else "") if x)
+    width = f"±{tol:.2f}{_UNIT.get(row.get('change_kind'), '')}"
+    return f"{width} ({note})" if note else width
 
 
 def markdown(res: dict, api_url: str, project: str, base_sha: str, head_sha: str) -> str:
@@ -154,6 +162,9 @@ def markdown(res: dict, api_url: str, project: str, base_sha: str, head_sha: str
     jr = res.get("judge_reliability")
     if jr:
         L += ["", judge_line(jr)]
+    jd = res.get("judge_divergence") or {}
+    if jd.get("n"):
+        L += ["", divergence_line(jd, project, res["ids"]["comparison"])]
     enforced = [r for r in res["reasons"] if r.get("enforced", True)]
     if enforced:
         from .policy import reason_label
@@ -180,6 +191,14 @@ def judge_line(jr: dict) -> str:
     return s + "_"
 
 
+def divergence_line(jd: dict, project: str, comparison_id: str) -> str:
+    """갈린 케이스 수 한 줄(#337). 케이스별 상세는 서버 조회 API 에서 본다."""
+    s = f"_판정 모델이 갈린 케이스: {jd['n_diverged']}건 (head, 메인·교차가 모두 채점한 호출 n={jd['n']}, 재검토 전)"
+    if jd["small_sample"]:
+        s += " · 표본이 작아 신뢰하기 어렵다"
+    return s + f" · 모델별 결론: `GET /v1/projects/{project}/comparisons/{comparison_id}/judges`_"
+
+
 def version_line(res: dict) -> str:
     """이 판정에 쓴 정책·평가 템플릿·데이터셋·판정 모델 버전 한 줄(#335). 같은 버전끼리만 비교·집계해야 한다."""
     p = res.get("policy") or {}
@@ -191,4 +210,6 @@ def version_line(res: dict) -> str:
         parts.append(f"데이터셋 `{v['dataset_digest']}`")
     if v.get("judge_model"):
         parts.append(f"판정 모델 `{v['judge_model']}`")
+    if v.get("judge_prompt_digest"):
+        parts.append(f"판정 프롬프트 `{v['judge_prompt_digest'][:12]}`")
     return "_" + " · ".join(parts) + "_"
