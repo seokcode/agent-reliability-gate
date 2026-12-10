@@ -10,6 +10,7 @@ import ApiKeysScreen from './ApiKeysScreen'
 import UsageScreen from './UsageScreen'
 import AuditScreen from './AuditScreen'
 import PolicyScreen from './PolicyScreen'
+import LlmScreen from './LlmScreen'
 import { NewComparisonForm, NewRunForm } from './RunForms'
 import Brand from './Brand'
 import { Callout, EmptyLine, KpiCard, KpiGrid, PageHeader, Panel, RankBars, Split, StatusTiles, Steps } from './layout'
@@ -826,10 +827,11 @@ function Sparklines({ series, unit }: { series: PanelData['series']; unit: strin
   )
 }
 
-type Tab = 'dashboard' | 'comparisons' | 'runs' | 'policies' | 'approvals' | 'review' | 'observability' | 'usage' | 'keys' | 'audit'
+type Tab = 'dashboard' | 'comparisons' | 'runs' | 'policies' | 'approvals' | 'review' | 'observability' | 'usage' | 'keys' | 'audit' | 'llm'
 const NAV_ITEMS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['policies', '정책'], ['approvals', '승인'], ['review', '사람 검토'], ['observability', '관측'], ['usage', '사용량'], ['keys', 'API 키']]
 const AUDIT_ITEM: [Tab, string] = ['audit', '감사 기록']     // approver 이상만(API 도 approver 이상만 허용)
-const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', policies: '정책', approvals: '승인', review: '사람 검토', observability: '관측', usage: '사용량', keys: 'API 키', audit: '감사 기록' }
+const LLM_ITEM: [Tab, string] = ['llm', '모델 설정']        // 플랫폼 관리자만(프로젝트 역할과 무관)
+const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', policies: '정책', approvals: '승인', review: '사람 검토', observability: '관측', usage: '사용량', keys: 'API 키', audit: '감사 기록', llm: '모델 설정' }
 
 export default function ApiApp() {
   // 인증 상태: 토큰(CI용)이 있으면 즉시 'in', 없으면 세션 쿠키를 확인한다.
@@ -842,6 +844,9 @@ export default function ApiApp() {
     return () => { live = false }
   }, [auth])
   const authed = auth === 'in'
+  // 관리자 메뉴 표시 여부: 서버가 플랫폼 관리자에게만 열어 주는 읽기 API 가 성공하는지로 판단한다(실패하면 숨긴다).
+  const admin = useAsync<boolean>(() => (authed ? api.llmKinds().then((k) => Array.isArray(k), () => false) : Promise.resolve(false)), [auth])
+  const isAdmin = authed && admin.data === true
   const projects = useAsync<Project[]>(() => (authed ? api.projects() : Promise.resolve([])), [auth])
   const [slug, setSlug] = useState('')
   const [tab, setTab] = useState<Tab>('comparisons')   // 기본 탭은 기존 동작 유지(비교·결정)
@@ -853,6 +858,8 @@ export default function ApiApp() {
   useEffect(() => { if (!slug && projects.data?.[0]) setSlug(projects.data[0].slug) }, [projects.data, slug])
   // 감사 탭을 연 채로 권한이 낮은 프로젝트로 바꾸면 빈 화면이 되지 않게 기본 화면으로
   useEffect(() => { if (tab === 'audit' && proj.data && !(role === 'approver' || role === 'admin')) setTab('comparisons') }, [tab, role, proj.data])
+  // 관리자 화면을 연 채로 다른 계정으로 다시 로그인한 경우도 같다
+  useEffect(() => { if (tab === 'llm' && admin.data === false) setTab('comparisons') }, [tab, admin.data])
 
   if (auth === 'checking') return <p role="status" className="muted">세션 확인 중…</p>
   const logout = async () => { setToken(''); try { await authLogout() } catch { /* 쿠키 없더라도 로그아웃 처리 */ } setSlug(''); setAuth('out') }
@@ -879,7 +886,7 @@ export default function ApiApp() {
         )}
         {slug && (
           <nav className="sidebar-nav" aria-label="화면 구역">
-            <SideNav items={role === 'approver' || role === 'admin' ? [...NAV_ITEMS, AUDIT_ITEM] : NAV_ITEMS} value={tab} onChange={setTab} />
+            <SideNav items={[...NAV_ITEMS, ...(role === 'approver' || role === 'admin' ? [AUDIT_ITEM] : []), ...(isAdmin ? [LLM_ITEM] : [])]} value={tab} onChange={setTab} />
           </nav>
         )}
         <div className="sidebar-foot">
@@ -900,6 +907,12 @@ export default function ApiApp() {
               <ApiKeysScreen embedded />
             </details>
           )}
+          {projects.data?.length === 0 && !projects.error && isAdmin && (
+            <details className="keys-standalone">
+              <summary>모델·제공사 설정 (플랫폼 관리자)</summary>
+              <LlmScreen embedded />
+            </details>
+          )}
           {slug && (
             <section aria-label={TAB_TITLE[tab]}>
               {tab === 'dashboard' && <Dashboard slug={slug} />}
@@ -912,6 +925,7 @@ export default function ApiApp() {
               {tab === 'usage' && <UsageScreen slug={slug} />}
               {tab === 'keys' && <ApiKeysScreen />}
               {tab === 'audit' && (role === 'approver' || role === 'admin') && <AuditScreen slug={slug} />}
+              {tab === 'llm' && isAdmin && <LlmScreen />}
             </section>
           )}
         </main>

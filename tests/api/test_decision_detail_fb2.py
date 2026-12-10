@@ -1,4 +1,10 @@
 """2차 피드백(#329·#335·#336·#337·#338·#348): 결정 부가 정보 저장, 승인 시각, 통계 정의 옵션."""
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from arg import gate_stats as gs
+from arg.db.models import ReleaseDecision
+
 from .conftest import hdr
 from .test_api import make_dataset, run_with_result
 
@@ -36,6 +42,59 @@ def test_stats_have_enforced_blocked_and_policy_split(api, project):
     _decide(api, {})
     s = api.get("/v1/projects/p1/decisions/stats", headers=hdr("bob")).json()
     assert "enforced_blocked" in s and "awaiting_approval" in s and sum(s["by_policy"].values()) == s["n"]
+
+
+def _comparison_id(api):
+    ds = make_dataset(api)
+    base = run_with_result(api, ds, "base.json", "base")
+    head = run_with_result(api, ds, "head.json", "head")
+    return api.post("/v1/projects/p1/comparisons", json={"base_run_id": base, "head_run_id": head}, headers=hdr("alice")).json()["id"]
+
+
+def _upload_and_decide(api, cid, spec):
+    pid = api.post("/v1/projects/p1/policies", json={"spec": spec}, headers=hdr("alice")).json()["id"]
+    return api.post(f"/v1/projects/p1/comparisons/{cid}/decision", json={"policy_id": pid}, headers=hdr("alice")).json()
+
+
+def test_new_policy_version_splits_stats_and_past_decision_keeps_its_spec(api, project):
+    """#338: 서버에 올린 정책은 spec 의 version 이 늘 1 이다. 통계·결정 기록은 DB 버전으로 구분해야 한다."""
+    cid = _comparison_id(api)
+    spec1 = {"version": 1, "name": "team-x", "rules": [{"metric": "correctness", "max_drop_pp": 3.0}]}
+    spec2 = {"version": 1, "name": "team-x", "rules": [{"metric": "correctness", "max_drop_pp": 50.0}]}
+
+    def listed():
+        return api.get(f"/v1/projects/p1/comparisons/{cid}/decisions", headers=hdr("bob")).json()
+
+    def specs():
+        return {p["version"]: p["spec"] for p in api.get("/v1/projects/p1/policies", headers=hdr("bob")).json()}
+
+    assert _upload_and_decide(api, cid, spec1)["policy"]["version"] == 1
+    before = listed()[0]
+    pid2 = api.post("/v1/projects/p1/policies", json={"spec": spec2}, headers=hdr("alice")).json()["id"]
+    assert listed() == [before]                                   # 새 버전을 올려도 과거 결정은 그대로다
+    assert specs()[before["policy"]["version"]] == spec1          # 과거 결정이 가리키는 버전의 spec 도 그대로다
+    d2 = api.post(f"/v1/projects/p1/comparisons/{cid}/decision", json={"policy_id": pid2}, headers=hdr("alice")).json()
+    assert d2["policy"]["version"] == 2
+    s = api.get("/v1/projects/p1/decisions/stats", headers=hdr("bob")).json()
+    assert s["by_policy"] == {"team-x@v1": 1, "team-x@v2": 1}
+    assert s["by_dataset"] == {"34eb73a8222d0f9f": 2}
+    assert "정책 버전이 2개" in gs.markdown(s)
+
+
+def test_stats_read_versions_from_the_policy_row(api, project, engine):
+    """예전 행(부가 정보 없음)과, 다른 버전의 spec 에 같은 resolved.digest 가 남은 경우도 DB 버전으로 나눈다."""
+    cid = _comparison_id(api)
+    for drop, check_digest in ((3.0, "a" * 10), (50.0, "b" * 10)):
+        _upload_and_decide(api, cid, {"version": 1, "name": "team-x", "rules": [{"metric": "correctness", "max_drop_pp": drop}],
+                                      "resolved": {"digest": "same", "checks": [{"name": "pii", "metric": "pii", "digest": check_digest}]}})
+    with Session(engine) as db:
+        for d in db.scalars(select(ReleaseDecision)):
+            d.detail = None                                       # #335 이전 행
+        db.commit()
+    s = api.get("/v1/projects/p1/decisions/stats", headers=hdr("bob")).json()
+    assert s["by_policy"] == {"team-x@v1": 1, "team-x@v2": 1}
+    assert s["by_template"] == {"pii@aaaaaaaa": 1, "pii@bbbbbbbb": 1}
+    assert "평가 템플릿 버전이 2개" in gs.markdown(s)
 
 
 def test_policy_approvers_restrict_who_can_override(api, project):

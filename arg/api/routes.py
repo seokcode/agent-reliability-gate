@@ -735,6 +735,22 @@ def get_comparison(comparison_id: str, ctx: Ctx = Depends(project_access(Role.vi
     return {"id": str(c.id), "base_run_id": str(c.base_run_id), "head_run_id": str(c.head_run_id), "result": c.result}
 
 
+@router.get("/projects/{slug}/comparisons/{comparison_id}/judges", tags=["comparisons"])
+def comparison_judges(comparison_id: str, ctx: Ctx = Depends(project_access(Role.viewer))):
+    """판정 모델별 결론, 갈린 케이스, 최종 결정(#337). head(PR) 실행 기준이며 n 은 두 판정이 모두 채점한 호출 수다.
+    케이스의 conclusion: pass·fail(재검토로 일치), human_reviewed(사람이 검토함), unresolved(그 밖)."""
+    c = _comparison(ctx, comparison_id)
+    head = ctx.db.get(EvaluationRun, c.head_run_id)
+    out = cp.judge_divergence(head.result_summary or {})
+    reviewed = set(ctx.db.scalars(select(AuditLog.target_id).where(AuditLog.project_id == ctx.project.id, AuditLog.action == "review.score",
+                                                          AuditLog.target_id.startswith(f"{head.id}:"))))
+    for case in out["cases"]:
+        if f"{head.id}:{case['case_id']}" in reviewed:
+            case["conclusion"] = "human_reviewed"
+    d = ctx.db.scalar(select(ReleaseDecision).where(ReleaseDecision.comparison_id == c.id).order_by(ReleaseDecision.created_at.desc()).limit(1))
+    return {"comparison_id": str(c.id), "head_run_id": str(head.id), **out, "decision": decision_out(d) if d else None}
+
+
 # ----------------------------------------------------------------------------- release 결정
 def _effective_policy(ctx: Ctx, policy_row: Policy, comparison: Comparison) -> pol.Policy:
     """정책 spec 의 approval 블록은 무시하고 **DB 의 승인 상태**를 원본으로 쓴다(데이터셋 승인 + threshold 승인)."""
@@ -752,6 +768,7 @@ def create_decision(comparison_id: str, body: DecisionIn, request: Request, ctx:
     c = _comparison(ctx, comparison_id)
     pr = _get(ctx.db, Policy, _uuid(body.policy_id, "policy_id"), ctx.project, "정책")
     out = pol.decide(c.result, _effective_policy(ctx, pr, c))
+    out["policy"]["version"] = pr.version      # spec "version" is the schema version (always 1); record the DB policy version (#338)
     d = ReleaseDecision(comparison_id=c.id, policy_id=pr.id, decision=Decision(out["decision"]), reasons=out["reasons"], mode=out["mode"], decided_by=ctx.principal.subject,
                         detail=_decision_detail(out))
     ctx.db.add(d)
@@ -784,14 +801,22 @@ def decision_stats(since: str | None = None, until: str | None = None, warn_coun
     t_since, t_until = us.parse_iso(since) if since else None, us.parse_iso(until) if until else None
     if (since and t_since is None) or (until and t_until is None):
         raise HTTPException(422, "since/until 은 ISO 날짜(예: 2026-11-01)")
-    q = (select(ReleaseDecision).join(Comparison, Comparison.id == ReleaseDecision.comparison_id)
+    q = (select(ReleaseDecision, Comparison.result, Policy).join(Comparison, Comparison.id == ReleaseDecision.comparison_id)
+         .outerjoin(Policy, Policy.id == ReleaseDecision.policy_id)
          .where(Comparison.project_id == ctx.project.id))
     recs = []
-    for d in ctx.db.scalars(q):
+    for d, result, p in ctx.db.execute(q):
         at = d.created_at if d.created_at is None or d.created_at.tzinfo else d.created_at.replace(tzinfo=dt.timezone.utc)
         det = d.detail or {}
+        info = det.get("policy") or {}
+        if p is not None:
+            # A policy spec is never rewritten (each upload adds a row), so the row is accurate even for decisions saved before #338.
+            # No digest here: it comes from the uploaded spec and can be stale after an edit, which would merge two versions.
+            info = {"name": p.name, "version": p.version, "checks": (p.spec.get("resolved") or {}).get("checks")}
+        dataset = ((result or {}).get("head") or {}).get("dataset") or {}
         recs.append(gs.record_from_gate({"decision": d.decision.value, "reasons": d.reasons, "requires_approval": det.get("requires_approval"),
-                                         "policy": det.get("policy") or {}}, at, overridden=bool(d.overridden_by), outcome=d.outcome, mode=d.mode))
+                                         "policy": info, "dataset_digest": dataset.get("digest")},
+                                        at, overridden=bool(d.overridden_by), outcome=d.outcome, mode=d.mode))
     try:
         return gs.summarize(recs, t_since, t_until, warn_counts_as=warn_counts_as)
     except gs.StatsError as e:

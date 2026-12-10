@@ -287,6 +287,10 @@ def cmd_gate(a):
         out["compared"] = {"base_run_id": res["base"]["run_id"], "head_run_id": res["head"]["run_id"]}
     except (KeyError, TypeError):
         pass
+    try:       # lets `arg gate-stats` split decisions by dataset digest (#338)
+        out["dataset_digest"] = res["head"]["dataset"]["digest"]
+    except (KeyError, TypeError):
+        pass
     print(pol.markdown(out))
     if a.out:
         _w(a.out, out)
@@ -1305,7 +1309,7 @@ def cmd_gate_stats(a):
         if not token or not a.project:
             print("--api 를 쓰려면 --project 와 env ARG_API_TOKEN 이 필요하다", file=sys.stderr)
             return 2
-        q = urllib.parse.urlencode({k: v for k, v in (("since", a.since), ("until", a.until)) if v})
+        q = urllib.parse.urlencode({k: v for k, v in (("since", a.since), ("until", a.until), ("warn_counts_as", a.warn_counts_as)) if v})
         code, s = cg.http_client(a.api, token)("GET", f"/v1/projects/{urllib.parse.quote(a.project)}/decisions/stats" + (f"?{q}" if q else ""), None)
         if code != 200:
             print(f"서버 조회 실패: HTTP {code} {str(s)[:200]}", file=sys.stderr)

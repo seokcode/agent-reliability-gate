@@ -182,3 +182,20 @@ arg judge-agreement base.raw.json base.solar-mini4.json   # n, 일치율, kappa,
 - **[미확인]** LiteLLM 이 응답 `model` 에 별칭이 아니라 제공사가 돌려준 실제 ID 를 담는지는 제공사·LiteLLM 버전에 따라 다를 수 있다. 별칭이 그대로 오면 이 기록만으로는 스냅샷 변경을 알 수 없다 — 위처럼 게이트웨이 설정에서 스냅샷 ID 로 고정하는 것이 우선이다.
 
 **실제 로그에서의 재측정(2026-11-18):** 합성 24건 대신 실제 GitHub Actions 로그 94건으로 `gpt-6-luna` 와 `solar-pro4` 의 일치를 다시 쟀더니 **79.8%, kappa 0.44**(합성 95.8%, 0.78)로 #187 기준(0.6)에 못 미쳤다. 상세·한계: [measurements/2026-11-18-real-logs-aa-and-cross.md](measurements/2026-11-18-real-logs-aa-and-cross.md).
+
+## PR(비교) 단위로 모델별 갈림 보기 (#337)
+
+`GET /v1/projects/{slug}/comparisons/{comparison_id}/judges` (프로젝트 viewer 이상)는 head 실행 기준으로 다음을 돌려준다.
+
+| 필드 | 뜻 |
+|---|---|
+| `models` | 메인·교차 판정 모델 이름과 각 통과율 |
+| `n`, `kappa`, `agreement`, `small_sample` | 두 판정이 모두 채점한 호출 수(표본 수), 일치도. `n` < 30 이면 `small_sample: true` — 값을 믿기 어렵다 |
+| `n_diverged`, `cases` | 첫 판정(재검토 전)이 갈린 케이스. 반복마다 `main`·`cross`(`pass`/`fail`)와 재검토 결과(`recheck`) |
+| `cases[].conclusion` | `pass`·`fail`(재검토로 일치), `human_reviewed`(사람이 검토함), `unresolved`(그 밖) |
+| `decision` | 이 비교의 최신 release 결정(최종 결론). 아직 없으면 `null` |
+| `complete` | `false` 면 케이스별 판정이 기록되기 전에 올린 결과다. 목록이 빠질 수 있고 모델별 결론은 `null` 이다 |
+
+PR 코멘트에는 갈린 케이스 수와 표본 수가 한 줄로 붙는다(교차 판정을 돌린 경우만).
+
+케이스별 판정은 결과 JSON 의 `cases[].judge_verdicts` 에 YES/NO 만 남긴다(판정 이유는 서버에 저장하지 않는다). 결과 스키마가 바뀌었으므로 **서버를 먼저 재배포**해야 한다. 서버가 예전 버전이면 `arg ci-gate` 가 스키마 불일치로 알려 준다.

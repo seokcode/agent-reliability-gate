@@ -6,7 +6,8 @@ LiteLLM 정책 엔진의 guardrail 과 같은 자리다(검사 단위). 차이�
 
 지원하는 검사(kind: ruleset)
 - source: agent_output — 출력 문장에서 금지 값(정규식 패턴, 정확 일치 목록)을 찾는다. 값: count(위반 케이스 수, 반복별 합의 평균).
-  일치한 값 자체는 어디에도 저장하지 않는다. 사유에는 규칙 이름만 남긴다(#332).
+  일치한 값 자체는 어디에도 저장하지 않는다. 사유에는 규칙 이름만 남기고, 결과 문서의 출력·사유 문장에 있던 값은
+  `[MASKED:지표/규칙]` 으로 가린다(#332). 다른 검사가 가린 출력은 확인할 수 없어 '미측정'이므로 검사들은 한 번에 적용한다.
 - source: tool_calls — 케이스의 도구 호출 목록(`tool_calls: [{name, arguments?}]`)에서 required(반드시 호출), order(A 다음 B),
   forbidden(호출 금지)를 본다. 값: compliant_ratio(규칙을 모두 지킨 케이스 비율). 도구 호출 목록이 없는 케이스는 '미측정'이고 통과로 세지 않는다(#333, #330).
   도구 인자(arguments)는 기본으로 결과 문서에서 지운다(민감 값 저장 방지).
@@ -38,6 +39,8 @@ DEFAULT_PATTERN_LEN = 200
 DEFAULT_INPUT_CHARS = 20000
 # 반복 기호가 붙은 묶음 안에 또 반복 기호가 있는 형태((a+)+, (a*)*, (a+){2,})는 역추적 폭주를 부를 수 있어 거절한다
 _NESTED_QUANT = re.compile(r"\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*[+*{]")
+# 가린 자리 표시. 다시 적용해도 위반이 사라지지 않게 지표와 규칙 이름을 담는다
+_MASK_RE = re.compile(r"\[MASKED:([a-z0-9_]+)/([^\[\]]*)\]")
 
 
 class CheckError(ValueError):
@@ -92,7 +95,10 @@ def load(path_or_dict, base_dir: str | pathlib.Path | None = None) -> Check:
     """YAML 파일 또는 dict 에서 평가 템플릿을 읽고 검증한다. 잘못되면 CheckError(이유 포함)."""
     if isinstance(path_or_dict, (str, pathlib.Path)):
         p = pathlib.Path(path_or_dict)
-        data = yaml.safe_load(p.read_text(encoding="utf-8"))
+        try:
+            data = yaml.safe_load(p.read_text(encoding="utf-8"))
+        except yaml.YAMLError as e:
+            raise CheckError(f"{p.name}: YAML 문법 오류: {e}") from None
         base_dir = base_dir or p.parent
     else:
         data = path_or_dict
@@ -225,13 +231,57 @@ def load_many(paths) -> list[Check]:
 
 # ── 실행 ────────────────────────────────────────────────────────────────────────
 
+def _spans(chk: Check, text: str) -> list[tuple[int, int, str]]:
+    """금지 값이 있는 위치 (시작, 끝, 규칙 이름). 이미 가린 자리 표시는 같은 길이의 공백으로 바꿔 검사하지 않는다."""
+    t = _MASK_RE.sub(lambda m: " " * len(m.group()), text)[: chk.max_input_chars]
+    out = [(m.start(), m.end(), n) for n, rx in chk.patterns for m in rx.finditer(t)]
+    for v in chk.exact_values:
+        out += [(m.start(), m.end(), "exact_values") for m in re.finditer(re.escape(v), t)]
+    return out
+
+
 def _output_hits(chk: Check, text: str) -> list[str]:
-    """출력에서 걸린 규칙 이름(값 자체는 돌려주지 않는다)."""
-    t = (text or "")[: chk.max_input_chars]
-    hits = [n for n, rx in chk.patterns if rx.search(t)]
-    if any(v in t for v in chk.exact_values):
-        hits.append("exact_values")
-    return hits
+    """출력에서 걸린 규칙 이름(값 자체는 돌려주지 않는다). 이 지표가 전에 가린 자리도 걸린 것으로 센다."""
+    masked = [rule for metric, rule in _MASK_RE.findall(text) if metric == chk.metric]
+    return list(dict.fromkeys(masked + [n for _, _, n in _spans(chk, text)]))
+
+
+def _mask(checks: list[Check], value):
+    """문자열(또는 그것을 담은 dict·list)에서 금지 값을 가린다. 겹치는 일치는 합쳐서 일부가 남지 않게 한다."""
+    if isinstance(value, dict):
+        return {k: _mask(checks, v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_mask(checks, v) for v in value]
+    if not isinstance(value, str):
+        return value
+    spans = sorted((s, e, f"[MASKED:{c.metric}/{re.sub(r'[][]', '', n)}]") for c in checks for s, e, n in _spans(c, value) if e > s)
+    merged: list = []
+    for s, e, label in spans:
+        if merged and s < merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+            merged[-1][2][label] = None
+        else:
+            merged.append([s, e, {label: None}])
+    for s, e, labels in reversed(merged):
+        value = value[:s] + "".join(labels) + value[e:]
+    return value
+
+
+def _mask_case(checks: list[Check], case: dict) -> None:
+    """에이전트가 쓴 말이 들어갈 수 있는 칸만 가린다(식별자·지표 이름·상태 값은 그대로)."""
+    for key in ("output", "prediction", "error"):
+        if case.get(key):
+            case[key] = _mask(checks, case[key])
+    for m in case.get("metrics") or []:
+        if m.get("reason") and m.get("source") != "check":        # 선언 지표의 사유는 규칙 이름뿐이다
+            m["reason"] = _mask(checks, m["reason"])
+    review = case.get("human_review") or {}
+    for key in ("reason", "route_reason", "note", "model_answer"):
+        if review.get(key):
+            review[key] = _mask(checks, review[key])
+    for call in case.get("tool_calls") or []:
+        if isinstance(call, dict) and "arguments" in call:
+            call["arguments"] = _mask(checks, call["arguments"])
 
 
 def _tool_violations(chk: Check, calls: list) -> list[str]:
@@ -252,15 +302,19 @@ def _case_value(chk: Check, case: dict):
         if case.get("output") is None:
             return None, "출력이 없어 검사하지 못했다(미측정)"
         hits = _output_hits(chk, case["output"])
-        return (1.0 if hits else 0.0), ("걸린 규칙: " + ", ".join(hits) if hits else "걸린 규칙 없음")
+        if hits:
+            return 1.0, "걸린 규칙: " + ", ".join(hits)
+        if _MASK_RE.search(case["output"]):
+            return None, "다른 검사가 가린 출력이라 검사하지 못했다(미측정). 평가 템플릿을 한 번에 적용한다"
+        return 0.0, "걸린 규칙 없음"
     if chk.source == "case_metric":
         m = next((x for x in case.get("metrics") or [] if x.get("name") == chk.from_metric and x.get("value") is not None), None)
         if m is None:
             return None, f"케이스 지표 {chk.from_metric} 값이 없어 미측정이다(판정을 먼저 돌려야 한다)"
         return float(m["value"]), f"케이스 지표 {chk.from_metric}"
     calls = case.get("tool_calls")
-    if not isinstance(calls, list):
-        return None, "도구 호출 기록이 없어 검사하지 못했다(미측정, 통과로 세지 않음)"
+    if not isinstance(calls, list) or not all(isinstance(c, dict) and isinstance(c.get("name"), str) and c["name"] for c in calls):
+        return None, "도구 호출 기록이 없거나 읽지 못해 검사하지 못했다(미측정, 통과로 세지 않음)"
     v = _tool_violations(chk, calls)
     return (0.0 if v else 1.0), ("위반: " + ", ".join(v) if v else "규칙 준수")
 
@@ -311,6 +365,10 @@ def apply(doc: dict, checks: list[Check]) -> dict:
             for call in case.get("tool_calls") or []:
                 if isinstance(call, dict):
                     call.pop("arguments", None)
+    output_checks = [c for c in checks if c.source == "agent_output"]
+    if output_checks:                                                   # 모든 검사가 원문을 본 뒤에 가린다(#332)
+        for case in cases:
+            _mask_case(output_checks, case)
     ev["checks"] = sorted(recorded, key=lambda c: c["metric"])
     return out
 

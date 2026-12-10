@@ -153,7 +153,7 @@ export default function PolicyScreen({ slug, role }: { slug: string; role: strin
               {selected.length > 0 && (
                 <details className="ci-hint">
                   <summary>CI 에 추가할 명령 (없으면 값이 없어 차단됩니다)</summary>
-                  <pre>{selected.map((c) => `arg checks apply result.json --check ${c.file} --out result.json`).join('\n')}</pre>
+                  <pre>{`arg checks apply result.json --check ${selected.map((c) => c.file).join(' ')} --out result.json`}</pre>
                 </details>
               )}
             </Panel>

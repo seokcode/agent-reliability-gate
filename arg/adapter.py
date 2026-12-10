@@ -104,16 +104,20 @@ def review_settings(cfg: dict) -> dict:
             "on_cross_disagree": bool(r.get("on_cross_disagree", True))}
 
 
+def _verdict_pair(c: dict) -> tuple[bool, bool] | None:
+    """First (main, cross) verdicts of one call, or None unless both judges produced a score."""
+    ms = (c.get("judge_scores") or {}).get("evidence") or {}
+    cs = (c.get("judge_cross_scores") or {}).get("evidence") or {}
+    if ms.get("score") is None or cs.get("score") is None:
+        return None
+    return bool(ms.get("success")), bool(cs.get("success"))
+
+
 def cross_agreement(calls: list) -> dict:
     """메인·교차 판정의 첫 판정(재검토 전) 일치도(#337). 두 판정 점수가 모두 있는 호출만 센다. ARG 는 이 값으로 스스로 판단하지 않고,
     정책의 judge_reliability 기준(팀이 정함)이 있을 때만 결정에 반영한다."""
     from .rejudge import cohen_kappa
-    pairs = []
-    for c in calls:
-        ms = (c.get("judge_scores") or {}).get("evidence") or {}
-        cs = (c.get("judge_cross_scores") or {}).get("evidence") or {}
-        if ms.get("score") is not None and cs.get("score") is not None:
-            pairs.append((bool(ms.get("success")), bool(cs.get("success"))))
+    pairs = [p for c in calls if (p := _verdict_pair(c))]
     n = len(pairs)
     if not n:
         return {"n": 0}
@@ -280,6 +284,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             **({"category": c["category"]} if c.get("category") else {}),
             **({"label_source": c["label_source"]} if c.get("label_source") else {}),
             **({"evidence_flags": c["_ev_flags"]} if c.get("_ev_flags") else {}),
+            **({"judge_verdicts": {"main": p[0], "cross": p[1]}} if (p := _verdict_pair(c)) else {}),
             **({"judge_recheck": c["judge_recheck"]} if c.get("judge_recheck") else {}),
             "metrics": metrics,
             "usage": {"tokens": {"prompt": c["prompt_tokens"], "completion": c["completion_tokens"]},

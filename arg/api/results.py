@@ -29,5 +29,9 @@ def slim(doc: dict) -> dict:
             # #336 review audit fields; omit absent ones so the stored summary never carries nulls the schema rejects
             row["human_review"].update({k: hr[k] for k in ("cause", "model_score", "queued_at", "answered_at", "final_decision")
                                         if hr.get(k) is not None})
+        if c.get("judge_verdicts"):                    # 갈림 조회(#337): 메인·교차 판정의 YES/NO 만
+            row["judge_verdicts"] = c["judge_verdicts"]
+        if c.get("judge_recheck"):                     # 재검토 결과만. 오류 문자열은 저장하지 않는다
+            row["judge_recheck"] = {k: c["judge_recheck"].get(k) for k in ("resolved", "final")}
         cases.append(row)
     return {"schema_version": doc.get("schema_version"), "run": doc.get("run"), "summary": doc.get("summary"), "cases": cases}
