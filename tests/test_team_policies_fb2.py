@@ -374,6 +374,37 @@ def test_workflows_read_policy_from_base_not_pr_head():
     assert "/policies/**" in (ROOT / "templates" / "CODEOWNERS.example").read_text(encoding="utf-8")
 
 
+def _policy_step_run(wf_name: str) -> str:
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8"))
+    return next(s["run"] for s in wf["jobs"]["report"]["steps"] if s.get("name", "").startswith("정책 경로"))
+
+
+@pytest.mark.parametrize("event, base_has_policy, expect_ok, expect_policy", [
+    ("pull_request", False, False, None),                                  # base 에 정책이 없어도 PR head 것을 읽지 않는다
+    ("pull_request", True, True, ".arg-base/policies/default.yaml"),
+    ("workflow_dispatch", False, True, "policies/default.yaml"),          # 수동 실행은 체크아웃한 기본 브랜치의 정책
+])
+def test_policy_step_never_falls_back_to_pr_head(tmp_path, event, base_has_policy, expect_ok, expect_policy):
+    """#349: arg.yml 의 '정책 경로 고르기' 단계 스크립트를 그대로 실행해, PR 에서 head 정책이 선택되지 않음을 본다."""
+    import os
+    import subprocess
+    (tmp_path / "policies").mkdir()
+    (tmp_path / "policies" / "default.yaml").write_text("mode: observe\n", encoding="utf-8")       # PR head 가 쓴 정책
+    if base_has_policy:
+        (tmp_path / ".arg-base" / "policies").mkdir(parents=True)
+        (tmp_path / ".arg-base" / "policies" / "default.yaml").write_text("mode: enforce\n", encoding="utf-8")
+    env_file = tmp_path / "github_env"
+    env_file.write_text("", encoding="utf-8")
+    r = subprocess.run(["bash", "-c", _policy_step_run("arg.yml")], cwd=tmp_path, capture_output=True, text=True,
+                       env={"PATH": os.environ["PATH"], "EVENT": event, "GITHUB_ENV": str(env_file)})
+    assert (r.returncode == 0) is expect_ok, r.stderr
+    written = env_file.read_text(encoding="utf-8")
+    if expect_ok:
+        assert written.strip() == f"ARG_POLICY={expect_policy}"
+    else:
+        assert "ARG_POLICY" not in written and "PR head" in r.stderr
+
+
 def test_news_scenarios_catch_what_the_agent_ops_team_guards_and_show_the_limits():
     """뉴스 기반 시나리오: 승인 우회·검색 오염·간접 주입·키 노출은 agent-ops 팀만 막고, 기본 정책은 통과(= 팀이 정해야 막힌다는 한계). 케이스 1건 결함은 흔들림 안으로 통과한다."""
     rows = {r["scenario"]: r["results"] for r in sc.run_all(SCN, _pol_paths())}

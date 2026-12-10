@@ -91,7 +91,8 @@ improvement:
 - `attachments.yaml` 로 저장소·대상 브랜치·변경 경로별 정책을 고른다: `arg gate cmp.json --attachments policies/attachments.yaml --repo o/r --branch main --paths prompts/a.txt`.
 - **정책·평가 템플릿은 PR head 가 아니라 base 브랜치에서 읽는다.** 템플릿 워크플로(`templates/workflows/arg-pr-eval-entry.yml`)와 이 저장소의 `.github/workflows/arg.yml` 이 그렇게 한다. PR 이 `mode: observe` 나 `approval` 을 한 줄 고쳐 자기 차단을 끌 수 없다.
 - `policies/**`, `checks/**` 에 CODEOWNERS 를 둔다(`templates/CODEOWNERS.example`).
-- PR 체크리스트(`arg pr-check`)는 회귀 게이트와 따로 `--mode observe` 로 정한다(첫 적용에서 회귀 게이트만 풀고 체크리스트는 막는 일이 없게 팀이 고른다).
+- base 브랜치에 `policies/default.yaml` 이 없는 PR 에서는 `.github/workflows/arg.yml` 이 **실패한다**(PR head 의 정책으로 대체하지 않는다). 시험: `tests/test_team_policies_fb2.py::test_policy_step_never_falls_back_to_pr_head`.
+- **PR 체크리스트(`arg pr-check`)의 관찰 모드 방침(#349)**: 체크리스트의 기본은 `enforce` 다. 워크플로 템플릿(`arg-pr-check.yml`)은 `--mode` 를 넘기지 않으므로 체크리스트는 계속 막는다. 회귀 게이트만 관찰하고 체크리스트는 막는 식으로 나누려면 팀이 워크플로에 `--mode observe` 를 직접 넣는다. 입력 오류(종료 코드 2)는 관찰 모드에서도 그대로 실패한다.
 
 ## 5. 무엇이 어디에 보이나
 

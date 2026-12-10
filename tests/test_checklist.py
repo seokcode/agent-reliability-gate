@@ -336,6 +336,18 @@ def test_markdown_states_limits_and_lists_findings():
 
 
 # ---------------------------------------------------------------- CLI
+def test_cli_observe_mode_records_fail_but_exits_zero(tmp_path, capsys):
+    """#349: --mode observe 는 체크리스트 fail 을 기록만 하고 종료 코드 0. 입력 오류(2)는 관찰 모드에서도 그대로다."""
+    bad = tmp_path / "bad.diff"
+    bad.write_text(mkdiff("a.py", ["<<<<<<< HEAD"]), encoding="utf-8")
+    out = tmp_path / "r.json"
+    assert main(["pr-check", "--diff", str(bad), "--mode", "observe", "--out", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["decision"] == "fail"    # 결정 값은 그대로 기록된다
+    assert "관찰 모드" in capsys.readouterr().out
+    assert main(["pr-check", "--diff", str(bad)]) == 1                           # 기본(enforce)은 막는다
+    assert main(["pr-check", "--diff", str(tmp_path / "missing.diff"), "--mode", "observe"]) == 2
+
+
 def test_cli_diff_file_exit_codes_outputs_and_errors(tmp_path, capsys):
     bad = tmp_path / "bad.diff"
     bad.write_text(mkdiff("a.py", ["<<<<<<< HEAD"]), encoding="utf-8")
