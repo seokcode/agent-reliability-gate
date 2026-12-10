@@ -217,7 +217,7 @@ def prompts(out_dir, scn_root, batch: int = 10) -> list[list[str]]:
 - 회사 사정에 맞게 현실적으로 판단한다(규제·규모·인력).
 
 ## 읽을 것(이것만)
-- `README.md`, `docs/policy-authoring.md`, `docs/adoption-burden-and-no-partner-logs.md`, `examples/team-policies/`
+- `README.md`, `docs/policy-authoring.md`, `docs/adoption-burden-and-no-partner-logs.md`, `examples/team-policies/`(**`examples/team-policies/README.md` 는 읽지 않는다**)
 - 너희 팀이 겪는 PR 시나리오 설명(이 파일들만, 다른 시나리오 파일·`scenarios/` 폴더는 읽지 않는다): {scn_files}
 - ARG 소스 코드(`arg/`)와 다른 팀 폴더는 읽지 않는다. 문서만으로 도입 가능한지 보려는 시험이다.
 

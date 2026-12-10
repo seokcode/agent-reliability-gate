@@ -33,6 +33,8 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 
 실제 접속 절차와 점검 방법은 provider 가이드([providers/zadara.md](docs/cloud/zadara.md))에 정리했습니다. 접속 주소와 승인된 자격증명은 내부 인프라 현황 시트의 `접속 정보` 탭에서 관리하고, 공개 Git에는 비밀값을 올리지 않습니다.
 
+도입 전 보안 검토에 쓰는 데이터 흐름과 확인 항목은 [docs/security-review-checklist.md](docs/security-review-checklist.md), 팀 정책 작성법은 [docs/policy-authoring.md](docs/policy-authoring.md) 에 있다.
+
 ## 현재 저장소 상태
 
 계획서의 P1–P8 코드를 구현했습니다. 지원 단계: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **Helm 차트·평가 Job 은 로컬 k3d + Zadara 단일 노드 K3s 에서 E2E 20/20 으로 `Validated(단일 노드)`** 입니다(멀티 노드·HA·관리형 K8s 는 여전히 미검증). 테스트 결과에는 실행 환경을 병기합니다(#9).

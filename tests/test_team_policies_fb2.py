@@ -634,3 +634,20 @@ def test_inherit_path_error_suggests_correct_relative_path(tmp_path):
     with pytest.raises(pol.PolicyError) as ei:
         pr.resolve(pol_file)
     assert "inherit: ../../org/base.yaml" in str(ei.value)
+
+
+def test_policy_resolve_hints_and_coverage(tmp_path, capsys):
+    from arg import cli, policy as pol, policy_resolve as pr
+    import pytest
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("version: 1\nname: bad\nrules:\n  add:\n  - metric: x\n  설명 문장\n", encoding="utf-8")
+    with pytest.raises(pol.PolicyError, match="YAML 문법 오류"):
+        pr.resolve(bad)
+    miss = tmp_path / "miss.yaml"
+    miss.write_text("version: 1\nname: miss\nchecks: [nope]\nrules: []\n", encoding="utf-8")
+    with pytest.raises(pol.PolicyError, match="examples/team-policies/checks"):
+        pr.resolve(miss)
+    plain = tmp_path / "plain.yaml"
+    plain.write_text("version: 1\nname: plain\nrules:\n  - {metric: cost, max_increase_pct: 5}\n", encoding="utf-8")
+    assert cli.main(["policy", "resolve", str(plain)]) == 0
+    assert "검사 범위 · 도구 호출(순서·금지): 꺼짐" in capsys.readouterr().out

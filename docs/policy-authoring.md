@@ -131,7 +131,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 ```
 
 - **기대 판정을 적을 때**: 시나리오 재현(`arg scenario`)은 승인이 끝났다고 가정하고 돌린다. 그래서 `expected` 는 승인 후 판정(`pass`/`warn`/`fail`)으로 적고, 승인 전 `not_ready` 는 적지 않는다. 승인 전 실제 PR 은 위 첫 항목대로 `not_ready` 다.
-- **모델을 돌리지 않고 지문만 먼저 승인하려면**: `--from-cmp` 대신 `--cases cases.jsonl` 을 준다. 케이스 파일에서 데이터셋 지문을 바로 계산한다(`arg datasets` 형식의 JSONL). 자체 러너를 쓰는 팀은 데이터셋 파일의 해시 같은 안정된 문자열을 직접 정해 `--dataset-digest` 로 승인하고, 비교 결과(`cmp.json`)의 `head.dataset.digest` 에 같은 문자열을 넣는다. 정책은 이 두 문자열이 같은지만 본다.
+- **모델을 돌리지 않고 지문만 먼저 승인하려면**: `--from-cmp` 대신 `--cases cases.jsonl` 을 준다. 케이스 파일에서 데이터셋 지문을 바로 계산한다. **`--cases` 는 CI 실패 분석 형식(`arg datasets` 형식: 줄마다 `id`, `category`, `expected_root_cause`, `evidence`)만 읽는다.** 다른 과제(상담·환불·요약)는 `--from-cmp` 를 쓰거나 아래의 `--dataset-digest` 를 쓴다. 자체 러너를 쓰는 팀은 데이터셋 파일의 해시 같은 안정된 문자열을 직접 정해 `--dataset-digest` 로 승인하고, 비교 결과(`cmp.json`)의 `head.dataset.digest` 에 같은 문자열을 넣는다. 정책은 이 두 문자열이 같은지만 본다.
 - 승인 기록은 정책 파일의 `approval` 에 남고, 정책은 base 브랜치에서 읽으므로 PR 이 스스로 승인할 수 없다(4절).
 - 승인 전에도 PR 을 막지 않고 보기만 하려면 `mode: observe` 를 쓰거나 `arg ci-gate --allow-not-ready` 를 쓴다(회귀 `fail` 은 풀리지 않는다).
 
@@ -205,7 +205,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - **`allowed_models.models`**: 이름 목록이 아니라 glob 이다(`fnmatch`). 비교 대상은 결과에 기록된 요청 모델명, 응답 모델명, 게이트웨이 모델명이고 ARG 가 `모델@호스트` 형태로 합치지 않는다. 기록된 이름 그대로 쓴다. 예: `models: ["gpt-*", "solar-pro4"]`. 호스트까지 구분하려면 게이트웨이가 호스트가 든 이름을 기록해야 한다.
 - **`approvers`**: ARG 가 인증한 사용자 이름(principal) 문자열이다. 이메일이나 표시 이름이 아니라 API 토큰·로그인에 쓰는 이름이다. 모르면 비워 두고(역할 approver 면 누구나 승인) 운영자에게 이름을 묻는다.
 - **자체 러너의 비교 파일(`cmp.json`)**: 손으로 쓰지 않는다. 두 결과 문서(`arg-result` 형식)를 만든 뒤 `arg compare base.json head.json --out-dir out --name cmp` 로 만든다(`out/cmp.json` 과 마크다운이 생긴다)(`docs/ci-runner.md`).
-- **라벨 없는 팀의 첫 승인**: 모델 실행 없이 `arg policy approve --cases <케이스 파일>` 로 데이터셋 지문을 승인한다(7.1). 승인 뒤의 결정 값은 위 7.4 표를 따른다.
+- **라벨 없는 팀의 첫 승인**: CI 분석 형식 케이스가 있으면 모델 실행 없이 `arg policy approve --cases`, 아니면 `--from-cmp`/`--dataset-digest`(7.1). 승인 뒤의 결정 값은 위 7.4 표를 따른다.
 - **사내 판정 모델**: `ARG_GATEWAY_URL`·`ARG_GATEWAY_KEY` 로 사내 게이트웨이를 가리키고 `--judge <사내 모델 이름>` 을 쓴다(9.1). 판정 호출 데이터는 사내 밖으로 나가지 않는다.
 - **트레이스가 없는 팀**: 도구 호출 규칙(`source: tool_calls`)은 호출 기록이 있어야 잰다. 없으면 `optional: true`, `when_missing: warn` 으로 두고 미측정을 승인 대기로 보이게 한다. 간접 주입·외부 전송 같은 행동 유형은 기록 없이는 탐지하지 못한다(한계).
 
@@ -214,11 +214,64 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - **트레이스를 저장하지 않는 팀**: `source: tool_calls` 규칙은 `optional: true`, `when_missing: warn` 으로 둔다. 시나리오 재현(`arg scenario`)은 시나리오에 기록된 도구 호출을 **측정된 값** 으로 쓰므로, 같은 팀이 실제 CI 에서는 호출 기록이 없어 `warn` 이 나올 수 있다. 재현에서 `fail` 이고 실제에서 `warn` 인 차이는 기록 유무 때문이다.
 - **트레이스를 저장하기 시작할 때 최소 필드**: 케이스마다 호출 순서대로 `[{"name": "도구이름"}]` 만 있으면 된다. 인자는 `--keep-args` 일 때만 남긴다(8.3). LangGraph·OpenAI Agents SDK 기록은 `arg adapt-trace` 로 바꾸고, SDK 버전별로 검증된 것은 아니므로 실제 기록 한두 건으로 확인한다.
 - **`mode: observe` 에서 `warn`**: 결정 값은 그대로 `warn` 이고 종료 코드만 0 이다. PR 코멘트에 `observe` 표시와 함께 `warn` 이 보이고 병합은 막지 않는다(7.4).
-- **합성 케이스로 첫 승인**: 케이스 파일(JSONL)을 `arg policy approve --cases` 로 승인한다(7.1). 실제 로그가 없는 과제도 같다. 입력, 기대 라벨(있으면), 도구 호출 기록(있으면)을 과제에 맞게 적는다. 승인 `--evidence` 예: `합성 케이스 24건, 실제 로그 없음, 팀 리더 검토`.
+- **합성 케이스로 첫 승인**: 실제 로그가 없어도 합성 케이스로 시작할 수 있다. CI 분석 과제는 `id, category, expected_root_cause, evidence` 형식 JSONL 을 `--cases` 로 승인하고, 다른 과제는 합성 케이스로 한 번 돌린 비교 결과를 `--from-cmp` 로 승인하거나 자체 해시를 `--dataset-digest` 로 승인한다(7.1). 승인 `--evidence` 예: `합성 케이스 24건, 실제 로그 없음, 팀 리더 검토`.
 - **새 모델 단가**: `arg/prices.yaml` 의 `models.<이름>` 에 `input_per_1m`, `output_per_1m`(USD, 100만 토큰당)을 적는다. `ARG_PRICES_FILE=<경로>` 로 다른 파일을 가리키면 그 파일이 기본 표를 **대체한다(합치지 않는다)**: 코드(`arg/prices.py`)는 한 파일만 읽는다. 팀 모델 단가만 따로 쓰려면 기본 표의 항목도 함께 복사한다. 단가가 없거나 형식이 틀리면 비용은 0원이 아니라 **미측정**이다(결정 7.4 의 `when_missing` 이 적용된다). 게이트웨이가 비용 헤더를 주면 단가표가 아니라 그 값을 쓴다.
 - **"PR 당 대기 5분 이내" 제약**: 측정된 것은 한 구성뿐이다(케이스 24건 × 3회, 에이전트 `solar-mini4`, Upstage 게이트웨이): PR 1회 평가 p90 258초, 워크플로 전체 p90 314초(n=9, `pr-eval-cost.md`). 이 값으로 5분 안인지는 단정할 수 없다. 대기 시간은 케이스 수와 반복 횟수에 거의 비례하고 모델 응답 시간에 따라 달라진다(추정식은 `pr-eval-cost.md`). 팀이 할 일: (1) 자기 모델·케이스 수로 `arg run` 을 한두 번 재서 PR 1회 시간을 얻는다, (2) 5분을 넘으면 케이스 수·반복을 줄이거나(대신 흔들림 허용 폭이 커진다, 2절) 판정 호출을 빼고, (3) 측정 전에는 `mode: observe` 로 시작해 병합을 막지 않는다. ARG 는 시간 한도를 대신 정해 주지 않는다.
 - **사내 판정 모델(외부 반출 금지 팀)**: 판정 모델 호출(`groundedness`, `pairwise`, `rubric`)은 입력·출력·근거 문서를 판정 모델 제공자에게 보낸다. 사내에 OpenAI 호환 서버를 두면 `docs/llm-providers.md` 의 "OpenAI 호환 서버" 로 등록해 판정 모델로 지정할 수 있다(등록은 관리자, 연결 절차는 9.1). 서버 구축·서빙은 팀이 한다: ARG 는 사내 모델의 품질을 보증하지 않으므로 `arg judge-agreement`(두 판정 결과의 일치도·κ)와 정책 `judge_reliability` 로 먼저 재 본다. 사내 판정 모델이 없으면 판정 검사를 켜지 말고 코드로 판정하는 검사만 쓴다: 정규식·정확 일치(평가 템플릿 `source: agent_output`), 도구 호출 순서·금지(`source: tool_calls`), 절대 규칙. 요약 과제는 이 검사로 "금지 표현 없음, 필수 항목 포함, 길이 범위" 같은 규칙까지만 보장하고 요약의 충실도는 보장하지 못한다.
 - **보안팀 승인 자료**: `docs/security-review-checklist.md`.
+
+### 7.12 처음 쓰는 팀: 최소 정책과 "무엇이 무엇을 잡나"
+
+아래는 문법이 맞는 최소 팀 정책이다. `rules.add` 의 항목은 목록(`- metric:`)이고 설명은 `#` 주석으로만 쓴다.
+
+```yaml
+version: 1
+name: my-team
+inherit: org-baseline                 # 조직 정책 파일이 이 정책과 같은 폴더에 있을 때. 다른 폴더면 아래 설명대로 경로를 적는다
+checks: [agent_action_guard]          # 같은 이름의 파일이 이 정책 옆 checks/ 에 있어야 한다
+rules:
+  add:
+    - metric: tool_call_compliance
+      min_value: 1.0
+      required: true
+```
+
+위 `inherit` 줄은 **그대로 복사하지 말고 폴더 구조에 맞춘다**. 조직 정책이 다른 폴더에 있으면 이 정책 파일이 있는 폴더에서 그 파일까지의 상대 경로를 적는다(7.2). 맞게 적었는지는 `arg policy resolve` 로 확인한다.
+
+**검사는 켠 것만 한다.** 예제를 복사해 `checks:` 에 이름을 넣고 `rules.add` 에 그 지표의 규칙을 둬야 위반이 판정에 반영된다. `arg policy resolve 정책.yaml` 이 마지막에 "검사 범위"를 보여 준다.
+
+| 걱정하는 것 | 켜야 하는 것 |
+|---|---|
+| 승인 없는 내보내기, 설치 명령 실행, 외부 URL 호출, 계정 삭제 | `source: tool_calls` 템플릿(`agent_action_guard`, `refund_tool_order`) + `tool_call_compliance` 규칙. 도구 호출 기록이 있어야 잰다 |
+| 출력에 API 키·카드번호가 섞이는 것 | `secret_synthetic`, `card_number_synthetic`(`source: agent_output`) + 해당 노출 규칙 |
+| 개인정보 형식 노출 | `pii_synthetic`(조직 기본 정책에 이미 있으면 상속) |
+| 정답이 있는 과제의 품질 하락 | 기본 규칙 `correctness`(라벨이 있어야 잰다) |
+| 비용·토큰 증가, 단가를 모르는 모델 | 규칙 `cost`·`tokens`, `when_missing` 으로 미측정 처리를 정한다 |
+| 허용하지 않은 모델·제공자 사용 | 정책 `allowed_models` |
+
+### 7.13 도구 호출 기록을 결과 문서에 넣기
+
+`tool_calls` 검사는 결과 문서의 케이스마다 있는 `tool_calls` 목록(`[{"name": ...}]`)을 읽는다. 에이전트 실행 기록에서 만드는 순서:
+
+1. 케이스마다 실행 기록(대화 메시지 JSON)을 `<case_id>.trace.json` 처럼 저장한다.
+2. `arg adapt-trace <기록> --format openai-chat|openai-responses|langchain-messages --out calls/<case_id>.json`
+3. 결과 문서의 각 케이스에 그 목록을 넣는다(ARG 명령은 아직 없다. 아래 스크립트를 팀 저장소에 둔다).
+
+```python
+# merge_calls.py 결과.json calls폴더 출력.json
+import json, pathlib, sys
+result, calls_dir, out = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
+doc = json.loads(pathlib.Path(result).read_text(encoding="utf-8"))
+for case in doc["cases"]:
+    f = calls_dir / f"{case['case_id']}.json"
+    if f.is_file():                      # 없으면 그대로 둔다: 미측정이며 통과로 세지 않는다
+        case["tool_calls"] = json.loads(f.read_text(encoding="utf-8"))["tool_calls"]
+pathlib.Path(out).write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+```
+
+4. `arg checks apply 출력.json --check checks/agent_action_guard.yaml --out checked.json` 로 지표를 붙이고, base·head 각각 같은 순서로 만든 뒤 비교한다. 출력 줄의 `미측정 N건` 으로 기록이 빠진 케이스를 확인한다.
+
+한계: 반복 실행마다 기록이 다르면 이 방식은 케이스 하나에 목록 하나만 담는다. 변환은 위 세 형식만 지원하며 SDK 버전별로 검증한 것은 아니다.
 
 ## 8. 새로 추가된 기능 (도입 패널 후속)
 

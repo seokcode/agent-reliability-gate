@@ -46,6 +46,10 @@ def _read(path: pathlib.Path) -> dict:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except OSError as e:
         raise pol.PolicyError(f"정책 파일을 읽지 못했다: {path.name}: {e}") from None
+    except yaml.YAMLError as e:
+        raise pol.PolicyError(f"{path.name}: YAML 문법 오류: {e}\n  "
+                              "`rules:` 아래는 `add:`/`remove:`/`override:` 키이고, `add:` 아래 항목은 `- metric: ...` 처럼 "
+                              "들여 쓴 목록이다. 설명 문장은 `#` 주석으로만 넣는다(docs/policy-authoring.md 7.12)") from None
     if not isinstance(data, dict):
         raise pol.PolicyError(f"{path.name}: 정책은 매핑이어야 한다")
     return data
@@ -209,7 +213,8 @@ def load_check(name: str, checks_dir) -> chk_mod.Check:
                 if c.name != name:
                     raise pol.PolicyError(f"평가 템플릿 파일 {p.name} 의 name 이 {c.name!r} 다({name!r} 이어야 한다)")
                 return c
-    raise pol.PolicyError(f"평가 템플릿 {name!r} 를 {', '.join(str(d) for d in dirs)} 에서 찾지 못했다")
+    raise pol.PolicyError(f"평가 템플릿 {name!r} 를 {', '.join(str(d) for d in dirs)} 에서 찾지 못했다. 예제 템플릿은 `examples/team-policies/checks/` 에 있다: "
+                          "필요한 파일을 팀 정책의 `checks/` 로 복사하거나 직접 만든다(파일 이름과 `name:` 이 같아야 한다)")
 
 
 def resolve(path, checks_dir=None) -> tuple[dict, list[chk_mod.Check]]:
