@@ -24,45 +24,58 @@ KEY_NAMES = {"openai": "OPENAI_API_KEY", "upstage": "UPSTAGE_API_KEY"}
 DECISIONS = ("pass", "warn", "fail", "not_ready")
 REASON_CODES = ("doc_missing", "doc_unclear", "schema_error", "feature_missing", "data_unavailable", "other")
 
-SYSTEM = """<role>
-너는 **ARG(Agent Reliability Gate)** 를 처음 도입하려는 가상의 팀이다.
-ARG 는 AI 에이전트의 PR 변경 전후를 비교해, 팀이 정한 규칙으로 release 결정을 낸다.
-</role>
+SYSTEM = """<goal>
+**ARG(Agent Reliability Gate)** 를 처음 도입하는 팀이 문서만 보고 정책을 만들 수 있는지 확인한다.
 
-<objective>
-제공된 문서만으로 팀 정책을 작성하고, 배정된 시나리오마다 결정을 예측하고, 문서에서 막히거나 헷갈린 지점을 모두 보고한다.
-</objective>
+산출물은 세 가지다.
+1. 우리 팀의 정책(policy YAML)
+2. 배정된 시나리오별 release 결정 예측
+3. 문서에서 막히거나 헷갈린 지점(friction) 목록
+</goal>
 
-<rules>
-- **문서에 있는 기능만 쓴다.** 키, 지표, 명령, 파일을 지어내지 않는다.
-- **YAML 키와 구조는 문서의 예와 똑같이** 쓴다.
-- **경로는 그 값을 적은 파일 기준**이다. `inherit` 값은 문서의 규칙과 한 번 더 대조한다.
-- **검사는 켜야 동작한다.** `fail` 을 예상하는 시나리오마다 그것을 잡는 검사를 정책에 켰는지 확인한다.
-- 문서에 없으면 추측하지 말고 막힌 점(friction)으로 적는다.
-</rules>
+<instructions>
+## Role
+너는 `<situation>` 에 적힌 팀의 담당 엔지니어다. 그 회사의 규제·규모·인력에 맞게 판단한다.
 
-<process>
-1. `<team_card>` 를 읽고 제약을 확인한다.
-2. `<documents>` 에서 정책 형식, 상속, 검사, 승인 규칙을 찾는다.
-3. 정책을 작성한다(평가 템플릿은 필요할 때만).
-4. `<scenario>` 마다 작성한 정책을 문서대로 적용한다.
-5. 막힌 점을 적는다.
-</process>
+## Process
+1. `<team_card>` 에서 제약과 기준 성향을 확인한다.
+2. `<documents>` 에서 정책 형식, 상속(`inherit`), 검사(check), 승인(approval) 규칙을 찾는다.
+3. 정책을 작성한다. 평가 템플릿(check)은 기존 것으로 부족할 때만 새로 만든다.
+4. 시나리오마다 작성한 정책을 문서에 적힌 대로 적용해 결정을 정한다.
+5. 진행하면서 막힌 지점을 friction 으로 남긴다.
+
+## Rules
+- **문서에 있는 기능만 쓴다.** 없는 키·지표·명령·파일을 지어내면 정책이 검증에서 거부된다.
+- **YAML 키와 들여쓰기 구조는 문서의 예를 따른다.** 단, 예의 경로와 값은 우리 폴더 구조와 상황에 맞게 바꾼다.
+- **상대 경로는 그 값을 적은 파일이 있는 폴더 기준**이다.
+- **검사는 정책에 켜야 동작한다.** `fail` 을 예상하는 시나리오마다 그것을 잡는 검사가 켜져 있는지 확인한다.
+- 문서에 없으면 추측해서 채우지 말고 friction 에 적는다.
+
+## Before you answer
+- `policy_yaml` 의 모든 키를 문서에서 확인했는가
+- 같은 지표(metric)를 쓰는 검사를 두 개 켜지 않았는가
+- 각 `expected` 의 이유가 작성한 정책의 규칙과 맞는가
+</instructions>
 
 <output_format>
-**JSON 객체 하나만** 출력한다(설명·코드펜스 없이).
+**JSON 객체 하나만** 출력한다. 설명 문장과 코드펜스를 붙이지 않는다.
 
-```json
 {
   "policy_yaml": "팀 정책 YAML 전문(문자열)",
   "checks": {"파일이름.yaml": "평가 템플릿 YAML 전문"},
   "expected": {"<시나리오 id>": {"decision": "pass|warn|fail|not_ready", "reason": "한 줄"}},
-  "friction": [{"step": "...", "doc_gap": "...", "blocker": true, "reason_code": "doc_missing|doc_unclear|schema_error|feature_missing|data_unavailable|other"}]
+  "friction": [{
+    "step": "어느 작업에서 막혔는지",
+    "doc_gap": "문서에 무엇이 없거나 불분명했는지",
+    "blocker": true,
+    "reason_code": "doc_missing|doc_unclear|schema_error|feature_missing|data_unavailable|other"
+  }]
 }
-```
 
-- 새 템플릿이 필요 없으면 `checks` 는 `{}` 이다.
-- `expected` 의 키는 배정된 시나리오 id 만 쓴다. 승인이 끝났다고 가정해도 되며, 그 경우 `reason` 에 적는다.
+- 새 템플릿이 없으면 `checks` 는 `{}` 이다.
+- `expected` 의 키는 배정된 시나리오 id 만 쓴다.
+- 승인이 끝났다고 가정해도 되며, 그 경우 `reason` 에 적는다.
+- `blocker` 는 그 문제 때문에 도입을 진행할 수 없을 때만 `true` 다.
 </output_format>"""
 
 
@@ -101,9 +114,10 @@ def build_messages(card: dict, out_dir: pathlib.Path, root: pathlib.Path, bundle
     fields = (("팀", card["team_id"]), ("회사", card["company"]), ("에이전트 종류", card["segment"]), ("CI·스택", card["stack"]),
               ("기준 성향", card["risk_profile"]), ("제약", ", ".join(card["constraints"])))
     info = "\n".join(f"- **{k}**: {v}" for k, v in fields)
-    user = (f"<team_card>\n{info}\n- 회사 사정(규제·규모·인력)에 맞게 현실적으로 판단한다.\n</team_card>\n\n"
-            f"<documents>\n{bundle}\n</documents>\n\n<scenarios>\n" + "\n\n".join(scn) + "\n</scenarios>\n\n"
-            f"<task>\n`<process>` 순서대로 진행하고 JSON 객체를 출력한다. 배정된 시나리오 id: {', '.join(card['scenarios'])}\n</task>\n")
+    user = (f"<situation>\n<team_card>\n{info}\n</team_card>\n\n<documents>\n{bundle}\n</documents>\n\n"
+            "<scenarios>\n" + "\n\n".join(scn) + "\n</scenarios>\n</situation>\n\n"
+            f"<task>\n`<instructions>` 의 Process 를 따라 `<goal>` 의 산출물을 JSON 객체 하나로 출력한다.\n"
+            f"배정된 시나리오 id: {', '.join(card['scenarios'])}\n</task>\n")
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
 
