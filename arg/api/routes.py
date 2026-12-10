@@ -751,6 +751,7 @@ def create_decision(comparison_id: str, body: DecisionIn, request: Request, ctx:
     c = _comparison(ctx, comparison_id)
     pr = _get(ctx.db, Policy, _uuid(body.policy_id, "policy_id"), ctx.project, "정책")
     out = pol.decide(c.result, _effective_policy(ctx, pr, c))
+    out["policy"]["version"] = pr.version      # spec "version" is the schema version (always 1); record the DB policy version (#338)
     d = ReleaseDecision(comparison_id=c.id, policy_id=pr.id, decision=Decision(out["decision"]), reasons=out["reasons"], mode=out["mode"], decided_by=ctx.principal.subject,
                         detail=_decision_detail(out))
     ctx.db.add(d)
@@ -783,14 +784,22 @@ def decision_stats(since: str | None = None, until: str | None = None, warn_coun
     t_since, t_until = us.parse_iso(since) if since else None, us.parse_iso(until) if until else None
     if (since and t_since is None) or (until and t_until is None):
         raise HTTPException(422, "since/until 은 ISO 날짜(예: 2026-11-01)")
-    q = (select(ReleaseDecision).join(Comparison, Comparison.id == ReleaseDecision.comparison_id)
+    q = (select(ReleaseDecision, Comparison.result, Policy).join(Comparison, Comparison.id == ReleaseDecision.comparison_id)
+         .outerjoin(Policy, Policy.id == ReleaseDecision.policy_id)
          .where(Comparison.project_id == ctx.project.id))
     recs = []
-    for d in ctx.db.scalars(q):
+    for d, result, p in ctx.db.execute(q):
         at = d.created_at if d.created_at is None or d.created_at.tzinfo else d.created_at.replace(tzinfo=dt.timezone.utc)
         det = d.detail or {}
+        info = det.get("policy") or {}
+        if p is not None:
+            # A policy spec is never rewritten (each upload adds a row), so the row is accurate even for decisions saved before #338.
+            # No digest here: it comes from the uploaded spec and can be stale after an edit, which would merge two versions.
+            info = {"name": p.name, "version": p.version, "checks": (p.spec.get("resolved") or {}).get("checks")}
+        dataset = ((result or {}).get("head") or {}).get("dataset") or {}
         recs.append(gs.record_from_gate({"decision": d.decision.value, "reasons": d.reasons, "requires_approval": det.get("requires_approval"),
-                                         "policy": det.get("policy") or {}}, at, overridden=bool(d.overridden_by), outcome=d.outcome, mode=d.mode))
+                                         "policy": info, "dataset_digest": dataset.get("digest")},
+                                        at, overridden=bool(d.overridden_by), outcome=d.outcome, mode=d.mode))
     try:
         return gs.summarize(recs, t_since, t_until, warn_counts_as=warn_counts_as)
     except gs.StatsError as e:

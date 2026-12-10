@@ -71,6 +71,8 @@ ARG 를 처음 붙이는 팀이 PR 을 한꺼번에 막지 않고 단계적으�
 - 읽는 법: `approval.thresholds`·`approval.dataset` 이 많으면 1절 단계가 끝나지 않은 것이다. `metric.cost` warn 이 많으면 단가 미설정(`arg/prices.yaml`)이다.
 - **오탐·미탐 표시(#183)**: 나중에 알게 된 사실로 approver 가 결정에 결과를 붙인다 — `POST /v1/projects/{slug}/decisions/{id}/outcome {"outcome": "false_positive"|"false_negative"|"correct", "note": "근거"}`. 결정 자체는 바뀌지 않고 감사 기록 `decision.outcome` 이 남는다. 오탐은 막거나 경고한 결정에만, 미탐은 통과시킨 결정에만 붙일 수 있다(그 밖은 422).
 - 통계(`decisions/stats`, `arg gate-stats --api <서버> --project <slug>`)에 표시 건수·미표시 건수·오탐률(막거나 경고하고 표시된 결정 중 오탐)·미탐률(통과하고 표시된 결정 중 미탐)이 나온다. 분모는 **표시된** 결정이다 — 표시하지 않은 결정은 '정답'이 아니라 '모름'이다.
+- **warn 과 관찰 모드(#338)**: warn 을 어느 분모에 넣을지는 `?warn_counts_as=`(CLI 파일 집계는 `--warn-counts-as`)로 고른다 — `both`(기본, 양쪽), `blocked`, `passed`, `by_approval`(승인 대기였던 warn 은 막은 것, 나머지는 통과). 관찰(observe) 모드 결정은 병합을 막지 않았으므로 두 분모에서 모두 뺀다(뺀 건수는 `rate_denominators.observe_excluded`).
+- **버전 섞임(#338)**: 정책 버전(`by_policy`, 서버는 `이름@vN`), 평가 템플릿 지문(`by_template`), 데이터셋 지문(`by_dataset`)별 건수를 내고, 기간 안에 둘 이상이면 경고한다. 새 정책을 올려도 과거 결정이 가리키는 버전의 spec 은 바뀌지 않는다.
 
 ## 4. 재현 기록
 운영(Zadara)에서 이 절차를 따라 한 결과는 각 이슈의 코멘트에 남긴다(#195, #196).
