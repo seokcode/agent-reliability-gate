@@ -20,7 +20,17 @@ permissions:
   contents: read
 jobs:
   release-gate:
-    runs-on: [self-hosted, arg-ci]
+    # GitHub-hosted with a PostgreSQL service: the self-hosted runner image has no `make` (#354).
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: arg, POSTGRES_PASSWORD: ci-only-throwaway, POSTGRES_DB: arg }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U arg" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      ARG_TEST_DATABASE_URL: postgresql+psycopg://arg:ci-only-throwaway@127.0.0.1:5432/arg
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
