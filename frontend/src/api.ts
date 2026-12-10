@@ -76,6 +76,23 @@ export interface UsageGroup {
 }
 export interface UsageResponse { group_by: string[]; groups: UsageGroup[]; runs_considered: number; skipped_runs: number; limit: number; note: string }
 
+// 모델·제공사 설정(#324, 플랫폼 관리자만). 키는 보낼 때만 있고 응답에는 설정 여부와 지문만 온다.
+export interface LlmKind { kind: string; label: string; default_base_url: string | null; base_url_required: boolean }
+export interface LlmProviderRow {
+  id: string; name: string; kind: string; base_url: string | null; enabled: boolean; key_set: boolean; key_fingerprint: string
+  allow_patterns: string[]; deny_patterns: string[]; models: string[]
+  last_test_status: 'ok' | 'error' | null; last_test_error: string | null; last_test_at: string | null
+  external_transfer_notice: string
+}
+export interface LlmProviderCreate {
+  kind: string; name: string; api_key: string; base_url: string | null; enabled: boolean; allow_patterns: string[]; deny_patterns: string[]
+}
+export interface LlmTestResult { ok: boolean; status: number | null; models: string[]; error: string | null }
+export interface LlmModelRow { model_id: string; provider_id: string; provider: string; kind: string }
+export type LlmRole = 'main_judge' | 'cross_judge' | 'default_agent'
+export type LlmRoles = Record<LlmRole, { model_id: string; provider: string | null; updated_by: string } | null>
+export interface LlmRoleSaved { role: string; model_id: string; provider: string; warnings: string[] }
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) { super(message); this.status = status }
@@ -212,4 +229,16 @@ export const api = {
   listKeys: () => call<ApiKeyRow[]>('GET', '/keys'),
   createKey: (body: { name: string; expires_in_days?: number }) => call<ApiKeyCreated>('POST', '/keys', body),
   revokeKey: (id: string) => call<ApiKeyRow>('POST', `/keys/${encodeURIComponent(id)}/revoke`),
+  // 모델·제공사 설정(#324). 본문이 없는 쓰기도 {} 를 보낸다: 쿠키 세션의 CSRF 검사가 JSON Content-Type 을 요구한다.
+  llmKinds: () => call<LlmKind[]>('GET', '/llm/kinds'),
+  llmProviders: () => call<LlmProviderRow[]>('GET', '/llm/providers'),
+  createLlmProvider: (body: LlmProviderCreate) => call<LlmProviderRow>('POST', '/llm/providers', body),
+  updateLlmProvider: (id: string, body: { enabled?: boolean; api_key?: string }) =>
+    call<LlmProviderRow>('PATCH', `/llm/providers/${encodeURIComponent(id)}`, body),
+  deleteLlmProvider: (id: string) => call<{ deleted: boolean; cleared_roles: LlmRole[] }>('DELETE', `/llm/providers/${encodeURIComponent(id)}`, {}),
+  testLlmProvider: (id: string) => call<LlmTestResult>('POST', `/llm/providers/${encodeURIComponent(id)}/test`, {}),
+  llmModels: () => call<LlmModelRow[]>('GET', '/llm/models'),
+  llmRoles: () => call<LlmRoles>('GET', '/llm/roles'),
+  setLlmRole: (role: LlmRole, modelId: string) => call<LlmRoleSaved>('PUT', `/llm/roles/${role}`, { model_id: modelId }),
+  clearLlmRole: (role: LlmRole) => call<{ cleared: boolean }>('DELETE', `/llm/roles/${role}`, {}),
 }
