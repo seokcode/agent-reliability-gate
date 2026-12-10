@@ -7,6 +7,8 @@ on:
       api: { description: "arg-api digest (sha256:...)", required: true }
       eval: { description: "arg-eval-runner digest (sha256:...)", required: true }
       web: { description: "arg-web digest (sha256:...)", required: true }
+      pg_client: { description: "arg-pg-client digest (sha256:..., optional)", required: false, default: "" }
+      export: { description: "Upload verified images as an artifact for registry-less nodes (docker save, 1 day)", type: boolean, default: false }
 permissions:
   contents: read
   packages: read
@@ -22,11 +24,34 @@ jobs:
           API: ${{ inputs.api }}
           EVAL: ${{ inputs.eval }}
           WEB: ${{ inputs.web }}
+          PGC: ${{ inputs.pg_client }}
         run: |
           ident="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/publish-images.yml@refs/heads/main"
-          for ref in "ghcr.io/seokcode/arg-api@${API}" "ghcr.io/seokcode/arg-eval-runner@${EVAL}" "ghcr.io/seokcode/arg-web@${WEB}"; do
+          refs=("ghcr.io/seokcode/arg-api@${API}" "ghcr.io/seokcode/arg-eval-runner@${EVAL}" "ghcr.io/seokcode/arg-web@${WEB}")
+          [[ -n "$PGC" ]] && refs+=("ghcr.io/seokcode/arg-pg-client@${PGC}")
+          printf "%s\n" "${refs[@]}" > verified-refs.txt
+          for ref in "${refs[@]}"; do
             [[ "${ref##*@}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "not a digest: $ref"; exit 1; }
             cosign verify "$ref" --certificate-identity "$ident" --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
             cosign verify-attestation "$ref" --type spdxjson --certificate-identity "$ident" --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
             echo "verified signature + SBOM attestation: $ref"
           done
+      # Only images whose signature was verified above are exported, by digest (the archive keeps the RepoDigest).
+      - name: export verified images
+        if: ${{ inputs.export }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          mkdir -p export
+          while read -r ref; do
+            docker pull -q --platform linux/amd64 "$ref"
+            name="${ref#ghcr.io/seokcode/}"; name="${name%@*}"
+            docker save "$ref" | gzip > "export/${name}.tar.gz"
+          done < verified-refs.txt
+          cp verified-refs.txt export/
+          (cd export && sha256sum *.tar.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        if: ${{ inputs.export }}
+        with:
+          name: verified-images
+          path: export/
+          retention-days: 1
