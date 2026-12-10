@@ -1,6 +1,6 @@
 # 로컬 Kubernetes 배포 가이드
 
-> **상태: ✅ 검증 완료.** 로컬 k3d/OrbStack 단일 노드에 `helm install`로 ARG를 배포하고 `/readyz`(database:true)·E2E 20/20을 확인했다. **로컬이 ARG의 기본(local-first) 배포 대상이며, 클라우드 provider는 같은 절차를 각 환경에서 밟는 것이다.**
+> **상태: ✅ 검증 완료.** 로컬 k3d/OrbStack 단일 노드에 `helm install`로 ARG를 배포하고 `/readyz`(database:true)·E2E 38/38을 확인했다(2026-12-10, OrbStack K8s v1.36.5, main `2a6c94a`, 별도 namespace `arg-e2e-1210` 에 설치 후 삭제). **로컬이 ARG의 기본(local-first) 배포 대상이며, 클라우드 provider는 같은 절차를 각 환경에서 밟는 것이다.**
 
 이 문서는 개발자 소유 로컬 Kubernetes(k3d, kind, minikube, OrbStack 등)에 ARG를 배포하는 방법이다. 코드를 몰라도 되는 **체험**은 배포가 아니라 [demo.md](demo.md)를 보라 — 그건 단일 컨테이너 데모다. 이 문서는 실제 Helm 배포 경로의 로컬 버전이다.
 
@@ -47,7 +47,7 @@ kubectl rollout status deploy/arg-api
 kubectl port-forward svc/arg-api 18000:8000 &
 # /healthz → ok, /readyz → database:true
 set -a; . scripts/secrets/tokens.env; set +a
-python scripts/e2e.py --api http://127.0.0.1:18000    # 35/35 통과 기대(2026-12-08 재측정, 로컬 프로세스 + PostgreSQL 17)
+python scripts/e2e.py --api http://127.0.0.1:18000    # 38/38 통과 기대(2026-12-10, OrbStack K8s + 번들 PostgreSQL)
 # 웹: kubectl port-forward svc/arg-web 8080:8080 → http://127.0.0.1:8080
 ```
 
