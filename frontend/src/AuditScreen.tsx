@@ -27,12 +27,12 @@ export default function AuditScreen({ slug }: { slug: string }) {
       {error && <p role="alert" className="error">{error}</p>}
       <label>거르기 <input aria-label="동작 또는 주체로 거르기" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="예: decision, override, carol" /></label>
       {!rows && !error && <p role="status" className="muted">불러오는 중…</p>}
-      <table className="cases">
+      <div className="scroll"><table className="cases">
         <thead><tr><th>시각</th><th>주체</th><th>동작</th><th>대상</th><th>내용</th></tr></thead>
         <tbody>
           {shown.map((r) => (
             <tr key={r.id}>
-              <td>{new Date(r.at).toLocaleString('ko-KR')}</td>
+              <td className="nowrap">{new Date(r.at).toLocaleString('ko-KR')}</td>
               <td>{r.actor}</td>
               <td><code>{r.action}</code></td>
               <td>{r.target_type}{r.target_id ? ` · ${r.target_id.slice(0, 8)}` : ''}</td>
@@ -41,7 +41,7 @@ export default function AuditScreen({ slug }: { slug: string }) {
           ))}
           {rows && shown.length === 0 && <tr><td colSpan={5} className="muted">{filter ? '이 쪽에서 맞는 기록이 없습니다(거르기는 지금 쪽에만 적용).' : '기록이 없습니다.'}</td></tr>}
         </tbody>
-      </table>
+      </table></div>
       <div className="pager">
         <button onClick={() => setOffset(Math.max(0, offset - PAGE))} disabled={offset === 0}>이전</button>
         <button onClick={() => setOffset(offset + PAGE)} disabled={!rows || rows.length < PAGE}>다음</button>

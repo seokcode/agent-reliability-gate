@@ -160,9 +160,9 @@ export default function ApiKeysScreen({ embedded = false }: { embedded?: boolean
                       <tr key={k.id}>
                         <td><code>{k.masked}</code></td>
                         <td>{k.subject}</td>
-                        <td>{fmt(k.created_at)}</td>
-                        <td>{k.last_used_at ? fmt(k.last_used_at) : <span className="muted">사용 기록 없음</span>}</td>
-                        <td>{k.expires_at ? fmt(k.expires_at) : <span className="muted">만료 없음</span>}</td>
+                        <td className="nowrap">{fmt(k.created_at)}</td>
+                        <td className="nowrap">{k.last_used_at ? fmt(k.last_used_at) : <span className="muted">사용 기록 없음</span>}</td>
+                        <td className="nowrap">{k.expires_at ? fmt(k.expires_at) : <span className="muted">만료 없음</span>}</td>
                         <td><span className={`pill ${STATUS_TONE[st]}`}>{STATUS_LABEL[st]}</span></td>
                         <td>
                           {st === "active" && (
