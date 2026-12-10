@@ -18,4 +18,7 @@ chart:
 
 gate-report:
 	$(PY) -m arg.cli compare ci/fixtures/base.json ci/fixtures/head.json --out-dir out --name cmp
-	$(PY) -m arg.cli gate out/cmp.json --policy policies/default.yaml --allow-not-ready --out out/gate.json
+	# ci/fixtures/head.json carries a planted regression (correctness -6.9%p). Since 2026-11-18 drops are enforced before approval,
+	# so the gate must answer fail here. The step passes only when it does: it checks the gate, not the fixture.
+	$(PY) -m arg.cli gate out/cmp.json --policy policies/default.yaml --allow-not-ready --out out/gate.json || true
+	$(PY) -c "import json,sys; g=json.load(open('out/gate.json')); ok=g['decision']=='fail' and any(r['rule']=='metric.correctness' for r in g['reasons']); print('gate-report:', g['decision'], 'expected fail on metric.correctness'); sys.exit(0 if ok else 1)"
