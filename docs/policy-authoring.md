@@ -107,6 +107,7 @@ improvement:
 | 승인 대기, 개선 표시 | PR 코멘트, 웹 결정 배지, commit status `pending`(#329, D1) |
 | 관찰 모드 배지, 실제 차단 건수 분리 | 웹 대시보드, telemetry `mode` 라벨, stats `enforced_blocked`(#348) |
 | 사람 검토 원인·대기 시간·뒤집힌 비율 | `arg review report`(#336) |
+| 사람 검토 감사 기록(원인, 큐 진입·응답 시각, 최종 결론) | API 감사 기록 `review.score`, CLI 는 `arg review confirm --project <slug>` 를 줄 때 `review.confirm`(#336) |
 | 정책 버전·평가 템플릿·데이터셋 섞임 경고, 오탐·미탐 분모(관찰 모드 결정 제외) | `arg gate-stats`, API stats(#338) |
 
 ## 6. 재현
