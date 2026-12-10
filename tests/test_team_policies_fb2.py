@@ -354,6 +354,46 @@ def test_pr_comment_lines():
     assert cg._noise({"noise_tolerance": 1.5, "change_kind": "pp", "within_noise": True}) == "±1.50%p (안)"
 
 
+def test_pr_comment_noise_and_judge_prompt_version():
+    from arg import ci_gate as cg
+    # quality rows always carry a 1-case floor; when repeat stddev is unknown the comment says so
+    assert cg._noise({"noise_tolerance": 4.1667, "change_kind": "pp", "within_noise": False, "noise_status": "unknown"}) == "±4.17%p (밖, 편차 미상)"
+    assert cg._noise({"noise_tolerance": 1.5, "change_kind": "pp", "within_noise": True, "noise_status": "known"}) == "±1.50%p (안)"
+    v = cg.version_line({"policy": {"name": "p"}, "comparison": {"versions": {"judge_prompt_digest": "f00dfeedbeef0123"}}})
+    assert "판정 프롬프트 `f00dfeedbeef`" in v
+    assert cg._versions({"dataset": {"digest": "dg"}, "evaluator": {"judge_model": "jm", "judge_prompt_digest": "jp"}}) == \
+        {"dataset_digest": "dg", "judge_model": "jm", "judge_prompt_digest": "jp"}
+
+
+def _comment_for(scenario, team):
+    from arg import ci_gate as cg
+    flat, checks = prs.resolve(POLS / f"{team}.yaml")
+    meta, cases = sc.load(SCN / scenario)
+    b, h = chk.apply(sc.build_doc(meta, cases, "base"), checks), chk.apply(sc.build_doc(meta, cases, "head"), checks)
+    res = cp.compare(b, h)
+    out = pol.decide(res, pol.load(sc._assume_approved(flat, b["run"]["dataset"]["digest"])))
+    out = {**out, "ids": {"decision": "d" * 8}, "comparison": {"delta": res["comparison"]["delta"], "advisory": [], "versions": {}}}
+    return out, cg.markdown(out, "http://arg.test", "proj", "a" * 40, "b" * 40)
+
+
+def test_pr_comment_shows_improvement_badge_when_quality_holds_and_cost_drops():
+    out, md = _comment_for("s3-cheaper-model-quality-hold", "team-cost-sensitive")
+    assert out["improvement"]["applied"] is True
+    assert f"**{out['improvement']['label']}**" in md
+
+
+def test_pr_comment_has_no_improvement_badge_when_cost_is_unknown():
+    """A passing decision whose cost/token change is unknown (unregistered price) gets no badge."""
+    from arg import ci_gate as cg
+    out, _ = _comment_for("s3-cheaper-model-quality-hold", "team-cost-sensitive")
+    delta = [{**r, "change": None, "within_noise": None} if r["name"] in ("cost", "tokens") else r for r in out["comparison"]["delta"]]
+    policy = pol.load(sc._assume_approved(prs.resolve(POLS / "team-cost-sensitive.yaml")[0], "dg"))
+    imp = pol.improvement({"comparison": {"delta": delta}}, policy, {"decision": "pass", "reasons": []})
+    assert imp["applied"] is False and "비용·토큰 감소가 기준에 못 미치거나 값을 모른다" in imp["reasons"]
+    md = cg.markdown({**out, "decision": "pass", "improvement": imp}, "http://arg.test", "proj", "a" * 40, "b" * 40)
+    assert f"**{imp['label']}**" not in md
+
+
 def test_gate_status_awaiting_approval(tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location("gate_status", ROOT / "scripts" / "gate_status.py")
