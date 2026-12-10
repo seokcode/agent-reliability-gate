@@ -8,7 +8,8 @@ export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancell
 
 export interface Project { id: string; slug: string; name: string; my_role?: string }
 export interface DatasetRow { id: string; name: string; version: string; digest: string; n_cases: number; approved: boolean; approved_by: string | null }
-export interface PolicyRow { id: string; name: string; version: string; thresholds_approved: boolean; thresholds_approved_by: string | null }
+export interface PolicyRow {
+  spec?: unknown; id: string; name: string; version: string; thresholds_approved: boolean; thresholds_approved_by: string | null }
 export interface RunRow {
   id: string; ref: string; model: string; prompt_id: string; status: RunStatus; error: string | null; started_at: string | null; finished_at: string | null
   executor?: string; external?: boolean; requested_by?: string; repeats?: number; judge?: string | null; dataset_id?: string | null
@@ -144,6 +145,22 @@ export async function authMe(): Promise<Me | null> {
   return r.ok ? ((await r.json()) as Me) : null
 }
 
+export interface CatalogMetric { metric: string; label: string; help: string; threshold_key: 'max_drop_pp' | 'max_increase_pct'; default: number; min: number; max: number; step: number; unit_label: string }
+export interface CatalogCheck { name: string; metric: string; label: string; help: string; unit: string; direction: string; threshold_key: 'min_value' | 'max_value'; default: number; file: string }
+export interface SpecRule {
+  metric: string; max_drop_pp?: number; max_increase_pct?: number; min_value?: number; max_value?: number
+  severity?: string; optional?: boolean; when_missing?: string; required?: boolean; locked?: boolean
+}
+export interface PolicySpec {
+  version?: number; name?: string; mode?: 'enforce' | 'observe'; on_warn?: 'pass' | 'require_approval'; rules: SpecRule[]
+  declared_metrics?: Record<string, { unit: string; direction: string; check?: string }>
+  allowed_models?: { models: string[]; on_violation?: string }
+  approval?: unknown; resolved?: unknown; [key: string]: unknown
+}
+export interface Starter { id: string; label: string; help: string; mode: 'enforce' | 'observe'; on_warn: 'pass' | 'require_approval'; checks: string[]; rules: SpecRule[] }
+export interface PolicyCatalog { metrics: CatalogMetric[]; checks: CatalogCheck[]; starters: Starter[] }
+export interface PolicyCheckResult { ok: boolean; spec: PolicySpec | null; error: string | null }
+
 const p = (slug: string) => `/projects/${encodeURIComponent(slug)}`
 export const api = {
   projects: () => call<Project[]>('GET', '/projects'),
@@ -151,6 +168,9 @@ export const api = {
   datasets: (s: string) => call<DatasetRow[]>('GET', `${p(s)}/datasets`),
   approveDataset: (s: string, id: string, evidence: string) => call<DatasetRow>('POST', `${p(s)}/datasets/${id}/approve`, { evidence }),
   policies: (s: string) => call<PolicyRow[]>('GET', `${p(s)}/policies`),
+  policyCatalog: (s: string) => call<PolicyCatalog>('GET', `${p(s)}/policy-catalog`),
+  checkPolicy: (s: string, body: { spec?: PolicySpec; yaml?: string }) => call<PolicyCheckResult>('POST', `${p(s)}/policy-check`, body),
+  createPolicy: (s: string, spec: PolicySpec) => call<PolicyRow>('POST', `${p(s)}/policies`, { spec }),
   approveThresholds: (s: string, id: string, evidence: string) => call<PolicyRow>('POST', `${p(s)}/policies/${id}/approve-thresholds`, { evidence }),
   runs: (s: string) => call<RunRow[]>('GET', `${p(s)}/runs`),
   cancelRun: (s: string, id: string) => call<RunRow>('POST', `${p(s)}/runs/${id}/cancel`),

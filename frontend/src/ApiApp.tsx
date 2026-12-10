@@ -9,6 +9,7 @@ import ChangePasswordScreen from './ChangePasswordScreen'
 import ApiKeysScreen from './ApiKeysScreen'
 import UsageScreen from './UsageScreen'
 import AuditScreen from './AuditScreen'
+import PolicyScreen from './PolicyScreen'
 import { NewComparisonForm, NewRunForm } from './RunForms'
 import Brand from './Brand'
 import { Callout, EmptyLine, KpiCard, KpiGrid, PageHeader, Panel, RankBars, Split, StatusTiles, Steps } from './layout'
@@ -285,7 +286,7 @@ function Approvals({ slug, role }: { slug: string; role: string }) {
           )}
         </Panel>
         <Panel title="정책 기준값" id="appr-po" aside={`${okPo}/${poRows.length} 승인`}>
-          {poRows.length === 0 && po.data ? <EmptyLine>등록된 정책이 없습니다. <code>POST /v1/projects/&#123;slug&#125;/policies</code> (예: <code>policies/default.yaml</code>)</EmptyLine> : (
+          {poRows.length === 0 && po.data ? <EmptyLine>등록된 정책이 없습니다. '정책' 화면에서 템플릿을 골라 만드세요.</EmptyLine> : (
             <ul className="item-list">
               {poRows.map((x) => (
                 <li key={x.id} className="item">
@@ -825,10 +826,10 @@ function Sparklines({ series, unit }: { series: PanelData['series']; unit: strin
   )
 }
 
-type Tab = 'dashboard' | 'comparisons' | 'runs' | 'approvals' | 'review' | 'observability' | 'usage' | 'keys' | 'audit'
-const NAV_ITEMS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['approvals', '승인'], ['review', '사람 검토'], ['observability', '관측'], ['usage', '사용량'], ['keys', 'API 키']]
+type Tab = 'dashboard' | 'comparisons' | 'runs' | 'policies' | 'approvals' | 'review' | 'observability' | 'usage' | 'keys' | 'audit'
+const NAV_ITEMS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['policies', '정책'], ['approvals', '승인'], ['review', '사람 검토'], ['observability', '관측'], ['usage', '사용량'], ['keys', 'API 키']]
 const AUDIT_ITEM: [Tab, string] = ['audit', '감사 기록']     // approver 이상만(API 도 approver 이상만 허용)
-const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', approvals: '승인', review: '사람 검토', observability: '관측', usage: '사용량', keys: 'API 키', audit: '감사 기록' }
+const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', policies: '정책', approvals: '승인', review: '사람 검토', observability: '관측', usage: '사용량', keys: 'API 키', audit: '감사 기록' }
 
 export default function ApiApp() {
   // 인증 상태: 토큰(CI용)이 있으면 즉시 'in', 없으면 세션 쿠키를 확인한다.
@@ -904,6 +905,7 @@ export default function ApiApp() {
               {tab === 'dashboard' && <Dashboard slug={slug} />}
               {tab === 'comparisons' && <Comparisons slug={slug} role={role} cmps={cmps} cmpId={cmpId} setCmpId={setCmpId} />}
               {tab === 'runs' && <Runs slug={slug} role={role} onChange={cmps.reload} />}
+              {tab === 'policies' && <PolicyScreen slug={slug} role={role} />}
               {tab === 'approvals' && <Approvals slug={slug} role={role} />}
               {tab === 'review' && <Review slug={slug} />}
               {tab === 'observability' && <Observability />}

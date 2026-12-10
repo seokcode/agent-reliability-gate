@@ -519,3 +519,24 @@ label.item-meta { display: inline-flex; align-items: center; gap: 10px; align-se
 .run-form input[type="number"] { width: 5rem; }
 .run-form [role="status"], .cmp-form [role="alert"] { flex-basis: 100%; margin: 0; }
 .pager { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+
+/* 정책 작성 화면 */
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.choice-grid .choice { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; margin: 0; white-space: normal; }
+.choice .muted { font-size: 0.78rem; font-weight: 400; }
+.upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.policy-list { max-height: 220px; overflow: auto; }
+.policy-fields { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+.plain-summary { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.plain-summary li { background: var(--surface-2); border-radius: var(--radius-sm); padding: 4px 10px; font-size: 0.82rem; }
+.policy-rules td { vertical-align: middle; }
+.policy-rules tr.off strong { color: var(--muted); }
+.policy-rules input[type='number'] { width: 6rem; }
+.rule-help { display: block; font-size: 0.75rem; }
+.nowrap { white-space: nowrap; }
+.check-list { margin: 0 0 8px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.check-list input { margin-right: 6px; }
+.ci-hint pre { overflow: auto; font-size: 0.78rem; }
+.policy-msg { margin: 8px 0 0; }
+.policy-msg.tone-bad { color: var(--bad); }
+.policy-msg.tone-good { color: var(--good); }

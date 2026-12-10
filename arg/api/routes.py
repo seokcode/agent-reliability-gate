@@ -28,13 +28,13 @@ from ..db.scores import validate_score
 from ..db.tenancy import ensure_default_org
 from ..db.dataset_items import compute_items_digest
 from ..executor import RunRequest
-from . import audit
+from . import audit, policy_catalog
 from .auth import _ensure_aware, _hash, generate_token, has_role
 from .deps import Ctx, get_db, get_principal, project_access
 from .results import slim
 from .rolecomp import accessible_projects_clause, effective_accessors
 from .schemas import (AnnotationQueueIn, ApiKeyIn, ApprovalIn, BudgetIn, ComparisonIn, DatasetIn, DatasetItemIn, DecisionIn,
-                      InvitationAcceptIn, InvitationIn, MemberIn, OutcomeIn, OverrideIn, PolicyIn, ProjectIn, PromptIn, PromptLabelIn,
+                      InvitationAcceptIn, InvitationIn, MemberIn, OutcomeIn, OverrideIn, PolicyCheckIn, PolicyIn, ProjectIn, PromptIn, PromptLabelIn,
                       QueueCompleteIn, QueuePopulateIn, ReviewIn, RunIn, RunResultIn, ScoreConfigIn)
 
 router = APIRouter(prefix="/v1")
@@ -350,6 +350,19 @@ def create_policy(body: PolicyIn, ctx: Ctx = Depends(project_access(Role.evaluat
     audit.record(ctx.db, ctx.principal.subject, "policy.create", "policy", p.id, ctx.project.id, {"name": p.name, "version": version})
     ctx.db.commit()
     return policy_out(p)
+
+
+@router.get("/projects/{slug}/policy-catalog", tags=["policies"])
+def get_policy_catalog(ctx: Ctx = Depends(project_access(Role.viewer))):
+    return policy_catalog.catalog()
+
+
+@router.post("/projects/{slug}/policy-check", tags=["policies"])
+def check_policy(body: PolicyCheckIn, ctx: Ctx = Depends(project_access(Role.evaluator))):
+    """저장하지 않고 검증만 한다(정책 작성 화면, YAML 파일 올리기)."""
+    if (body.spec is None) == (body.yaml is None):
+        raise HTTPException(422, "spec 과 yaml 중 하나만 보낸다")
+    return policy_catalog.check_spec(body.spec, body.yaml)
 
 
 @router.post("/projects/{slug}/policies/{policy_id}/approve-thresholds", tags=["policies"])

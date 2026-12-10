@@ -18,6 +18,11 @@ import time
 import urllib.error
 import urllib.request
 
+try:
+    from .translate import translate
+except ImportError:          # 스크립트로 직접 실행할 때
+    from translate import translate
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENDPOINTS = {"openai": "https://api.openai.com/v1/chat/completions", "upstage": "https://api.upstage.ai/v1/chat/completions"}
 KEY_NAMES = {"openai": "OPENAI_API_KEY", "upstage": "UPSTAGE_API_KEY"}
@@ -38,6 +43,63 @@ expected 에는 아래 '배정된 시나리오 id' 만 키로 쓴다. 판정은 
 """
 
 
+SYSTEM_EN = """<role>
+You are a hypothetical engineering team adopting **ARG (Agent Reliability Gate)** for the first time.
+ARG compares an AI agent before and after a pull request and returns a release decision from rules the team sets.
+</role>
+
+<objective>
+Using only the documents provided, write your team's policy, predict the decision for each assigned scenario,
+and report every point where the documents blocked or confused you.
+</objective>
+
+<rules>
+- **Use only documented features.** Never invent keys, metrics, commands or files.
+- **Copy YAML keys and structure exactly** as the documented examples show them.
+- **Paths are relative** to the file that contains them. Check every `inherit` value against the documented rule.
+- **A check only runs if you enable it.** For every scenario you expect to fail, confirm your policy enables the check that detects it.
+- If something is not documented, record it as friction instead of guessing.
+- Write all text in **English**.
+</rules>
+
+<process>
+1. Read `<team_card>` and note the constraints.
+2. Read `<documents>`; find the policy format, inheritance, checks and approval rules.
+3. Write the policy (and check templates only if needed).
+4. For each `<scenario>`, apply your own policy exactly as documented.
+5. List friction points.
+</process>
+
+<output_format>
+Return **one JSON object only** (no prose, no code fences):
+
+```json
+{
+  "policy_yaml": "full team policy YAML as a string",
+  "checks": {"file_name.yaml": "full check template YAML"},
+  "expected": {"<scenario id>": {"decision": "pass|warn|fail|not_ready", "reason": "one line"}},
+  "friction": [{"step": "...", "doc_gap": "...", "blocker": true, "reason_code": "doc_missing|doc_unclear|schema_error|feature_missing|data_unavailable|other"}]
+}
+```
+
+- `checks` is `{}` when no new template is needed.
+- `expected` has exactly the assigned scenario ids. You may assume approval is complete; say so in `reason`.
+</output_format>"""
+
+
+def build_messages_en(card: dict, out_dir: pathlib.Path, root: pathlib.Path, tr) -> list[dict]:
+    """영어 XML·Markdown 프롬프트. 내용은 build_messages 와 같고 언어와 구조만 다르다. tr(text) 는 영어 번역."""
+    docs = [f'<document path="{rel}">\n{tr(body)}\n</document>' for rel, body in doc_files(root)]
+    scn = [f'<scenario id="{s}">\n{tr(_read(out_dir / "scenarios_public" / (s + ".md")))}\n</scenario>' for s in card["scenarios"]]
+    fields = (("team", card["team_id"]), ("company", card["company"]), ("agent_type", card["segment"]), ("ci_stack", card["stack"]),
+              ("risk_profile", card["risk_profile"]), ("constraints", "; ".join(card["constraints"])))
+    info = "\n".join(f"- **{k}**: {v if k == 'team' else tr(v).strip()}" for k, v in fields)
+    user = (f"<team_card>\n{info}\n- Judge realistically for this company (regulation, size, staff).\n</team_card>\n\n"
+            "<documents>\n" + "\n\n".join(docs) + "\n</documents>\n\n<scenarios>\n" + "\n\n".join(scn) + "\n</scenarios>\n\n"
+            f"<task>\nFollow the process and return the JSON object. Assigned scenario ids: {', '.join(card['scenarios'])}\n</task>\n")
+    return [{"role": "system", "content": SYSTEM_EN}, {"role": "user", "content": user}]
+
+
 def load_keys(env_file: pathlib.Path | None) -> dict[str, str]:
     keys = {}
     wanted = set(KEY_NAMES.values())
@@ -56,16 +118,16 @@ def _read(p: pathlib.Path) -> str:
     return p.read_text(encoding="utf-8")
 
 
-def docs_bundle(root: pathlib.Path) -> str:
-    parts = []
-    for rel in ("README.md", "docs/policy-authoring.md", "docs/adoption-burden-and-no-partner-logs.md"):
-        parts.append(f"### {rel}\n{_read(root / rel)}")
+def doc_files(root: pathlib.Path) -> list[tuple[str, str]]:
+    out = [(rel, _read(root / rel)) for rel in ("README.md", "docs/policy-authoring.md", "docs/adoption-burden-and-no-partner-logs.md")]
     ex = root / "examples" / "team-policies"
     for sub in ("policies", "checks"):
-        for f in sorted((ex / sub).glob("*")):
-            if f.is_file():
-                parts.append(f"### examples/team-policies/{sub}/{f.name}\n{_read(f)}")
-    return "\n\n".join(parts)
+        out += [(f"examples/team-policies/{sub}/{f.name}", _read(f)) for f in sorted((ex / sub).glob("*")) if f.is_file()]
+    return out
+
+
+def docs_bundle(root: pathlib.Path) -> str:
+    return "\n\n".join(f"### {rel}\n{body}" for rel, body in doc_files(root))
 
 
 def build_messages(card: dict, out_dir: pathlib.Path, root: pathlib.Path, bundle: str) -> list[dict]:
@@ -78,13 +140,13 @@ def build_messages(card: dict, out_dir: pathlib.Path, root: pathlib.Path, bundle
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
 
-def call(provider: str, model: str, key: str, messages: list[dict], timeout: int = 300) -> tuple[str, dict]:
+def call(provider: str, model: str, key: str, messages: list[dict], timeout: int = 300, json_mode: bool = True) -> tuple[str, dict]:
     body = {"model": model, "messages": messages}
     if provider == "openai":
         body["max_completion_tokens"] = 12000
-        body["response_format"] = {"type": "json_object"}
     else:
         body["max_tokens"] = 12000
+    if json_mode:
         body["response_format"] = {"type": "json_object"}
     data = json.dumps(body).encode("utf-8")
     last = None
@@ -148,6 +210,8 @@ def main(argv=None) -> int:
     ap.add_argument("--teams", default="", help="쉼표로 구분한 팀 id. 비우면 API 모델 팀 전체")
     ap.add_argument("--limit-per-provider", type=int, default=0, help="제공자마다 앞에서 N팀만(시험 호출용)")
     ap.add_argument("--dry-run", action="store_true", help="요청 크기만 출력하고 호출하지 않는다")
+    ap.add_argument("--lang", choices=("en", "ko"), default="en", help="프롬프트 언어. en=영어 XML·Markdown(기본), ko=이전 형식")
+    ap.add_argument("--translator", default="upstage:solar-pro4", help="--lang en 에서 문서를 옮길 모델")
     a = ap.parse_args(argv)
     out = pathlib.Path(a.out)
     st = json.loads((out / "state.json").read_text(encoding="utf-8"))
@@ -163,11 +227,18 @@ def main(argv=None) -> int:
         cards = keep
     keys = load_keys(pathlib.Path(a.env_file) if a.env_file else None)
     bundle = docs_bundle(ROOT)
+    tp, tm = a.translator.split(":", 1)
+
+    def tr(text: str) -> str:
+        def ask(system: str, user: str) -> str:
+            body, _ = call(tp, tm, keys[KEY_NAMES[tp]], [{"role": "system", "content": system}, {"role": "user", "content": user}], json_mode=False)
+            return body
+        return translate(text, ask)
     total = {}
     rc = 0
     for c in cards:
         provider, model = c["model"].split(":", 1)
-        msgs = build_messages(c, out, ROOT, bundle)
+        msgs = build_messages(c, out, ROOT, bundle) if a.lang == "ko" else build_messages_en(c, out, ROOT, tr)
         chars = sum(len(m["content"]) for m in msgs)
         if a.dry_run:
             print(f"{c['team_id']} {provider}:{model} 요청 {chars:,}자 시나리오 {c['scenarios']}")
