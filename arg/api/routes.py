@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from .. import compare as cp
 from .. import human_queue as hq
+from .. import notify
 from .. import versions as ver
 from .. import policy as pol
 from .. import review as rv
@@ -782,10 +783,24 @@ def create_decision(comparison_id: str, body: DecisionIn, request: Request, ctx:
     ctx.db.add(d)
     ctx.db.flush()
     audit.record(ctx.db, ctx.principal.subject, "decision.create", "decision", d.id, ctx.project.id, {"decision": out["decision"], "comparison": str(c.id)})
+    queued = _notify_decision(ctx, d, pr, request.app.state.settings.public_origin)
     ctx.db.commit()
+    if queued:
+        request.app.state.notifier.wake()
     if getattr(request.app.state, "telemetry", None) is not None:
         request.app.state.telemetry.decision(out["decision"], out["mode"])
     return {**decision_out(d), "exit_code": out["exit_code"], "approved": out["approved"]}
+
+
+def _notify_decision(ctx: Ctx, d: ReleaseDecision, policy_row: Policy, origin: str) -> int:
+    """Queue fail / not_ready decisions in the same transaction (#323). Sending happens in the background worker."""
+    if d.decision not in (Decision.fail, Decision.not_ready):
+        return 0
+    event = f"gate.{d.decision.value}"
+    title = notify.EVENTS[event] + (" · 관찰 모드(차단 안 함)" if d.mode == "observe" else "")
+    return notify.notify(ctx.db, event, {"title": title, "severity": "critical" if d.decision == Decision.fail else "warning",
+                                         "project": f"{ctx.project.name} ({ctx.project.slug})", "link": f"{origin}/" if origin else None},
+                         dedup_key=f"{event}:{d.comparison_id}:{policy_row.id}")
 
 
 def _decision_detail(out: dict) -> dict:

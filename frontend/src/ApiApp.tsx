@@ -11,6 +11,7 @@ import UsageScreen from './UsageScreen'
 import AuditScreen from './AuditScreen'
 import PolicyScreen from './PolicyScreen'
 import LlmScreen from './LlmScreen'
+import NotificationsScreen from './NotificationsScreen'
 import { NewComparisonForm, NewRunForm } from './RunForms'
 import Brand from './Brand'
 import { Callout, EmptyLine, KpiCard, KpiGrid, PageHeader, Panel, RankBars, Split, StatusTiles, Steps } from './layout'
@@ -830,11 +831,12 @@ function Sparklines({ series, unit }: { series: PanelData['series']; unit: strin
   )
 }
 
-type Tab = 'dashboard' | 'comparisons' | 'runs' | 'policies' | 'approvals' | 'review' | 'observability' | 'usage' | 'keys' | 'audit' | 'llm'
+type Tab = 'dashboard' | 'comparisons' | 'runs' | 'policies' | 'approvals' | 'review' | 'observability' | 'usage' | 'keys' | 'audit' | 'llm' | 'notifications'
 const NAV_ITEMS: [Tab, string][] = [['dashboard', '대시보드'], ['comparisons', '비교·결정'], ['runs', '실행'], ['policies', '정책'], ['approvals', '승인'], ['review', '사람 검토'], ['observability', '관측'], ['usage', '사용량'], ['keys', 'API 키']]
 const AUDIT_ITEM: [Tab, string] = ['audit', '감사 기록']     // approver 이상만(API 도 approver 이상만 허용)
 const LLM_ITEM: [Tab, string] = ['llm', '모델 설정']        // 플랫폼 관리자만(프로젝트 역할과 무관)
-const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', policies: '정책', approvals: '승인', review: '사람 검토', observability: '관측', usage: '사용량', keys: 'API 키', audit: '감사 기록', llm: '모델 설정' }
+const NOTIFY_ITEM: [Tab, string] = ['notifications', '알림']     // 플랫폼 관리자만(API 도 플랫폼 관리자만 허용)
+const TAB_TITLE: Record<Tab, string> = { dashboard: '대시보드', comparisons: '비교·결정', runs: '실행', policies: '정책', approvals: '승인', review: '사람 검토', observability: '관측', usage: '사용량', keys: 'API 키', audit: '감사 기록', llm: '모델 설정', notifications: '알림' }
 
 export default function ApiApp() {
   // 인증 상태: 토큰(CI용)이 있으면 즉시 'in', 없으면 세션 쿠키를 확인한다.
@@ -857,12 +859,15 @@ export default function ApiApp() {
   const proj = useAsync<Project | null>(() => (slug ? api.project(slug) : Promise.resolve(null)), [slug])
   const cmps = useAsync<ComparisonRow[]>(() => (slug ? api.comparisons(slug) : Promise.resolve([])), [slug])
   const role = proj.data?.my_role ?? 'viewer'
+  const platformAdmin = proj.data?.role_source === 'platform'
 
   useEffect(() => { if (!slug && projects.data?.[0]) setSlug(projects.data[0].slug) }, [projects.data, slug])
   // 감사 탭을 연 채로 권한이 낮은 프로젝트로 바꾸면 빈 화면이 되지 않게 기본 화면으로
   useEffect(() => { if (tab === 'audit' && proj.data && !(role === 'approver' || role === 'admin')) setTab('comparisons') }, [tab, role, proj.data])
   // 관리자 화면을 연 채로 다른 계정으로 다시 로그인한 경우도 같다
   useEffect(() => { if (tab === 'llm' && admin.data === false) setTab('comparisons') }, [tab, admin.data])
+
+  useEffect(() => { if (tab === 'notifications' && proj.data && !platformAdmin) setTab('comparisons') }, [tab, platformAdmin, proj.data])
 
   if (auth === 'checking') return <p role="status" className="muted">세션 확인 중…</p>
   const logout = async () => { setToken(''); try { await authLogout() } catch { /* 쿠키 없더라도 로그아웃 처리 */ } setSlug(''); setAuth('out') }
@@ -889,7 +894,7 @@ export default function ApiApp() {
         )}
         {slug && (
           <nav className="sidebar-nav" aria-label="화면 구역">
-            <SideNav items={[...NAV_ITEMS, ...(role === 'approver' || role === 'admin' ? [AUDIT_ITEM] : []), ...(isAdmin ? [LLM_ITEM] : [])]} value={tab} onChange={setTab} />
+            <SideNav items={[...NAV_ITEMS, ...(role === 'approver' || role === 'admin' ? [AUDIT_ITEM] : []), ...(isAdmin ? [LLM_ITEM] : []), ...(platformAdmin ? [NOTIFY_ITEM] : [])]} value={tab} onChange={setTab} />
           </nav>
         )}
         <div className="sidebar-foot">
@@ -929,6 +934,7 @@ export default function ApiApp() {
               {tab === 'keys' && <ApiKeysScreen />}
               {tab === 'audit' && (role === 'approver' || role === 'admin') && <AuditScreen slug={slug} />}
               {tab === 'llm' && isAdmin && <LlmScreen />}
+              {tab === 'notifications' && platformAdmin && <NotificationsScreen />}
             </section>
           )}
         </main>

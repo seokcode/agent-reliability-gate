@@ -544,3 +544,6 @@ label.item-meta { display: inline-flex; align-items: center; gap: 10px; align-se
 .policy-msg { margin: 8px 0 0; }
 .policy-msg.tone-bad { color: var(--bad); }
 .policy-msg.tone-good { color: var(--good); }
+/* 알림 화면(#323) */
+.notify-events { border: 0; margin: 0 0 14px; padding: 0; }
+.notify-events legend { font-size: 0.9rem; font-weight: 600; margin-bottom: 4px; padding: 0; }

@@ -587,8 +587,43 @@ class LlmModelRole(Stamped, Base):
     updated_by: Mapped[str] = mapped_column(String(200))
 
 
+class NotificationChannel(Stamped, Base):
+    """Webhook notification channel (#323). The webhook URL is a secret: only the `arg/secretbox.py` ciphertext, a masked
+    prefix and a short fingerprint are stored. `events` is the list of subscribed event types."""
+    __tablename__ = "notification_channels"
+    name: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(30))                      # slack | discord | google_chat
+    secret_ciphertext: Mapped[str] = mapped_column(Text)
+    url_masked: Mapped[str] = mapped_column(String(200))
+    url_fingerprint: Mapped[str] = mapped_column(String(16))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
+    events: Mapped[list] = mapped_column(JsonType, default=list)
+    last_delivery_status: Mapped[str | None] = mapped_column(String(20), nullable=True)      # ok | error
+    last_delivery_http: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_delivery_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    last_delivery_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(200))
+
+
+class NotificationDelivery(Stamped, Base):
+    """Outbox row: one event for one channel. Written in the caller's transaction, sent later by the background worker."""
+    __tablename__ = "notification_outbox"
+    __table_args__ = (Index("ix_notification_outbox_due", "status", "next_attempt_at"),
+                      Index("ix_notification_outbox_dedup", "channel_id", "dedup_key"))
+    channel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("notification_channels.id", ondelete="CASCADE"))
+    event: Mapped[str] = mapped_column(String(60))
+    dedup_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    payload: Mapped[dict] = mapped_column(JsonType)
+    status: Mapped[str] = mapped_column(String(10), default="pending", server_default="pending")   # pending | sent | failed | cancelled
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    next_attempt_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 EXPECTED_TABLES = {"organizations", "org_members", "teams", "team_members", "projects", "workspaces", "members", "membership_invitations", "users", "sessions", "accounts", "api_keys",
                    "score_configs", "annotation_queues", "annotation_queue_items", "prompts", "prompt_labels",
                    "datasets", "dataset_items", "policies", "evaluation_runs", "comparisons", "release_decisions", "audit_log",
                    "github_installations", "github_deliveries", "github_failures", "human_answers",
-                   "llm_providers", "llm_model_roles"}
+                   "llm_providers", "llm_model_roles", "notification_channels", "notification_outbox"}
