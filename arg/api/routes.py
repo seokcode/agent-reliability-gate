@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import compare as cp
+from .. import human_queue as hq
 from .. import versions as ver
 from .. import policy as pol
 from .. import review as rv
@@ -868,13 +869,27 @@ def review_queue(run_id: str, top: float | None = None, ctx: Ctx = Depends(proje
     return {"run_id": str(run.id), "top_fraction": top if top is not None else rv.top_fraction(), "items": items}
 
 
+def _review_record(run: EvaluationRun, case_id: str, score: float | None, answered_at: dt.datetime,
+                   queued_fallback: dt.datetime | None = None) -> dict:
+    """검토 감사 기록에 붙이는 값(#336): 원인, 큐 진입·응답 시각, 사람에게 오기 전 점수, 최종 결론. 모르는 값은 None 으로 둔다."""
+    # only one repeat per case carries human_review (the first one that escalated)
+    hr = next((c["human_review"] for c in (run.result_summary or {}).get("cases", [])
+               if c.get("case_id") == case_id and c.get("human_review")), {})
+    queued_at = hr.get("queued_at")
+    if not queued_at and queued_fallback:
+        queued_at = _ensure_aware(queued_fallback).isoformat(timespec="seconds")
+    return {"cause": hr.get("cause"), "queued_at": queued_at, "answered_at": answered_at.isoformat(timespec="seconds"),
+            "model_score": hr.get("model_score"), "final_decision": hq.final_decision(hr.get("model_score"), score)}
+
+
 @router.post("/projects/{slug}/runs/{run_id}/review/{case_id}", tags=["review"])
 def review_case(run_id: str, case_id: str, body: ReviewIn, ctx: Ctx = Depends(project_access(Role.evaluator))):
     run = _get(ctx.db, EvaluationRun, _uuid(run_id, "run_id"), ctx.project, "실행")
     known = {c["case_id"] for c in (run.result_summary or {}).get("cases", [])}
     if case_id not in known:
         raise HTTPException(404, "이 실행에 없는 케이스다")
-    audit.record(ctx.db, ctx.principal.subject, "review.score", "review", f"{run.id}:{case_id}", ctx.project.id, {"score": body.score, "note": body.note})
+    audit.record(ctx.db, ctx.principal.subject, "review.score", "review", f"{run.id}:{case_id}", ctx.project.id,
+                 {"score": body.score, "note": body.note, **_review_record(run, case_id, body.score, _now())})
     ctx.db.commit()
     return {"run_id": str(run.id), "case_id": case_id, "score": body.score, "reviewer": ctx.principal.subject}
 
@@ -1290,6 +1305,7 @@ def complete_item(queue_id: str, item_id: str, body: QueueCompleteIn, ctx: Ctx =
 
     # --- 점수 검증(쓰기 전에, 부작용 없이) ---
     score_num: float | None = None
+    unit_score: float | None = None   # set only when the scale is comparable with the 0..1 rule score (final_decision)
     allowed = set(q.score_config_ids or [])
     if body.config_id is not None:
         if body.config_id not in allowed:
@@ -1305,10 +1321,14 @@ def complete_item(queue_id: str, item_id: str, body: QueueCompleteIn, ctx: Ctx =
             score_num = float(body.score_value)
         except (TypeError, ValueError):
             score_num = None   # 범주형 등 숫자가 아닌 점수는 audit·note 에 남는다
+        if cfg.data_type is ScoreDataType.boolean:
+            unit_score = 1.0 if body.score_value in (True, "true", "1") else 0.0
+        elif cfg.data_type is ScoreDataType.numeric and (cfg.min_value, cfg.max_value) == (0, 1):
+            unit_score = score_num
     elif allowed:
         raise HTTPException(422, "이 큐는 점수 설정을 요구한다(config_id 를 지정하라)")
     else:
-        score_num = _as_unit_score(body.score_value)   # config 없는 큐는 0..1 숫자(기존 review 호환)
+        score_num = unit_score = _as_unit_score(body.score_value)   # config 없는 큐는 0..1 숫자(기존 review 호환)
 
     # --- 원자적 상태 전이: pending 이고 '내가 잡았거나 락이 없거나 만료됨'일 때만 완료 ---
     me, now = ctx.principal.subject, _now()
@@ -1329,9 +1349,11 @@ def complete_item(queue_id: str, item_id: str, body: QueueCompleteIn, ctx: Ctx =
         if cur is not None and cur.status is AnnotationStatus.completed:
             raise HTTPException(409, "이미 완료된 아이템이다")
         raise HTTPException(409, "다른 사람이 검토 중인 아이템이다")
+    run = ctx.db.get(EvaluationRun, it.run_id)
     audit.record(ctx.db, me, "review.score", "review", f"{it.run_id}:{it.case_id}", ctx.project.id,
                  {"queue_id": str(q.id), "item_id": str(it.id), "config_id": body.config_id,
-                  "score_value": body.score_value, "note": body.note})
+                  "score_value": body.score_value, "note": body.note,
+                  **_review_record(run, it.case_id, unit_score, now, it.created_at)})
     ctx.db.commit()
     ctx.db.expire_all()
     return _item_out(ctx.db.get(AnnotationQueueItem, iid))

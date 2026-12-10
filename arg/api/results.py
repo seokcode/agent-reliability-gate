@@ -24,7 +24,10 @@ def slim(doc: dict) -> dict:
         row["metrics"] = [{"name": m.get("name"), "value": m.get("value"), "availability": m.get("availability")}
                           for m in c.get("metrics", [])]
         hr = row.get("human_review")
-        if isinstance(hr, dict):                       # 사람 검토 메모는 응답 본문이 섞일 수 있어 상태·점수만 남긴다
+        if isinstance(hr, dict):                       # 사람 검토 메모는 응답 본문이 섞일 수 있어 상태·점수·코드·시각만 남긴다
             row["human_review"] = {k: hr.get(k) for k in ("status", "reason", "provisional_score", "reviewer")}
+            # #336 review audit fields; omit absent ones so the stored summary never carries nulls the schema rejects
+            row["human_review"].update({k: hr[k] for k in ("cause", "model_score", "queued_at", "answered_at", "final_decision")
+                                        if hr.get(k) is not None})
         cases.append(row)
     return {"schema_version": doc.get("schema_version"), "run": doc.get("run"), "summary": doc.get("summary"), "cases": cases}
