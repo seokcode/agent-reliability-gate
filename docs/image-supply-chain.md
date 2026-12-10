@@ -1,0 +1,50 @@
+# 이미지 게시·취약점 스캔·서명과 digest 배포 (#354)
+
+## 1. 게시
+`publish-images.yml`(수동 실행 또는 `v*.*.*` 태그)이 순서대로 실행한다.
+1. **release-gate**(GitHub-hosted + PostgreSQL 17 서비스): `make release-gate`. pytest 전체, 프런트엔드 시험·빌드, `helm lint`, 고정 fixture의 의도된 회귀를 게이트가 잡는지 확인
+2. **publish**(이미지마다 1개): `linux/amd64` 빌드 → GHCR push → 게시한 digest를 다시 받아 Trivy로 스캔(`HIGH,CRITICAL`, 수정 가능한 것만, 하나라도 있으면 실패) → cosign keyless 서명 → SBOM(SPDX) 생성과 attestation
+3. **deploy**: `vars.ARG_DEPLOY_ENABLED == 'true'`일 때만 돈다. 이 저장소는 꺼져 있다(아래 4절 방식으로 배포)
+
+이미지: `arg-api`, `arg-eval-runner`, `arg-web`, `arg-pg-client`(백업·복구 Job용 pg_dump 클라이언트)
+
+## 2. 2026-12-10 게시 결과(run 48561460868, main `499de01`)
+| 이미지 | digest | Trivy HIGH+CRITICAL |
+|---|---|---|
+| arg-api | `sha256:c704d56f6ebb1d33a9d43dca08e8c931f367a553cb04d95745cc8f9c4d59170e` | 0 |
+| arg-eval-runner | `sha256:fe6580965964e72063caa925df2f9beab6fcbe57965e7dfcdd6936a5a2380e01` | 0 |
+| arg-web | `sha256:d83a4d385eb292e5b08cd2b5152aa4633f06c5c0690df3e66fa696400334286a` | 0 |
+| arg-pg-client | `sha256:24cf270b14b67dac4e6b987beeb61d02f40209b3341a314b84ede969d44d78cf` | 0 |
+
+예외 없음. Trivy 버전은 0.70.0이고 기준은 `--ignore-unfixed`다(수정판이 아직 없는 취약점은 세지 않는다).
+
+### PostgreSQL 이미지 재검사
+| 이미지 | HIGH | CRITICAL | 비고 |
+|---|---|---|---|
+| 지금까지 운영 백업에 쓰던 `postgres:17`(`sha256:58b1ad18…`, Debian 13.7) | 94 | 1 | Debian 패키지 69, `gosu`의 Go 표준 라이브러리 26 |
+| 최신 공식 `postgres:17.11`(`sha256:ff871389…`) | 162 | 1 | 같은 원인 |
+| `arg-pg-client`(위 17.11에 Debian 보안 업데이트 적용, `gosu` 제거, uid 999) | 0 | 0 | `deploy/docker/Dockerfile.pg-client` |
+
+백업·복구 Job은 처음부터 uid 999로 `bash /scripts/*.sh`를 실행해서 entrypoint와 `gosu`를 쓰지 않는다. pg_dump 17.12 클라이언트는 서버 17.11과 메이저 버전이 같다. DB VM의 PostgreSQL 서버는 컨테이너가 아니라 Ubuntu 패키지(17.11)다.
+
+## 3. 서명 검증
+GHCR 패키지는 비공개다. 운영자 로컬 토큰에 `read:packages` 권한이 없으면 `cosign verify`가 DENIED된다. 그래서 검증은 Actions 안에서 한다.
+```sh
+gh workflow run verify-images.yml -f api=<digest> -f eval=<digest> -f web=<digest> [-f pg_client=<digest>] [-f export=true]
+```
+서명자를 `https://github.com/seokcode/agent-reliability-gate/.github/workflows/publish-images.yml@refs/heads/main`(OIDC 발급자 `https://token.actions.githubusercontent.com`)로 제한하고, 서명과 SPDX attestation을 모두 확인한다. `read:packages` 권한이 있는 머신에서는 같은 명령을 직접 실행할 수 있다.
+```sh
+cosign verify ghcr.io/seokcode/arg-api@<digest> \
+  --certificate-identity https://github.com/seokcode/agent-reliability-gate/.github/workflows/publish-images.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+2026-12-10: run 48563312681(앱 이미지 3개), run 48563548424(4개 + export) 모두 성공했다.
+
+## 4. digest로 배포(레지스트리 자격 증명 없는 노드)
+Zadara 노드에는 GHCR 자격 증명을 두지 않는다. 백업 CronJob과 평가 Job에도 pull secret이 없다. 서명 검증을 통과한 이미지만 노드에 넣는다.
+1. `verify-images.yml`을 `export=true`로 실행한다. 검증한 digest만 `docker save`해 1일 보관 artifact로 올린다(`SHA256SUMS` 포함)
+2. 내려받아 체크섬을 확인한다. OCI 아카이브의 index에 `io.containerd.image.name`을 `repo@<digest>`로 붙인다(내용과 digest는 바꾸지 않는다)
+3. 노드에서 `k3s ctr -n k8s.io images import --platform linux/amd64` → `k3s crictl inspecti repo@<digest>`로 확인
+4. `helm upgrade`에서 `image.allowTag=false`와 `image.{api,eval,web}.digest`, `backup.image.{repository,digest}`를 지정한다. kubelet은 "already present on machine"으로 로컬 이미지를 쓴다(pull 없음)
+
+2026-12-10 결과: Helm rev 53. api·web·평가 Job(`ARG_EVAL_IMAGE`)·백업 Job이 모두 위 digest로 동작하고, 백업 성공, `/readyz` database:true, 공개 URL e2e 38/38.
