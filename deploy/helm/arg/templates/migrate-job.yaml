@@ -57,6 +57,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.api.secrets.databaseUrl.name }}
                   key: {{ .Values.api.secrets.databaseUrl.key }}
+            {{- include "arg.dbCaEnv" . | nindent 12 }}
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { cpu: 500m, memory: 256Mi }
@@ -65,7 +66,9 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- include "arg.dbCaMount" . | nindent 12 }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- include "arg.dbCaVolume" . | nindent 8 }}
 {{- end }}

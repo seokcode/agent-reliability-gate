@@ -24,7 +24,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from .models import EXPECTED_TABLES
 from .session import database_url, make_engine, normalize_url
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+def _root() -> pathlib.Path:
+    """Source checkout root, or the working directory when the package is installed non-editable (image WORKDIR /app)."""
+    src = pathlib.Path(__file__).resolve().parents[2]
+    return src if (src / "migrations").is_dir() else pathlib.Path.cwd()
+
+
+ROOT = _root()
 ALEMBIC_INI = ROOT / "alembic.ini"
 MIGRATIONS_DIR = ROOT / "migrations"
 

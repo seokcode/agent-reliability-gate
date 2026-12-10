@@ -133,3 +133,27 @@ app.kubernetes.io/name: arg-litellm
 {{- end -}}
 {{- end -}}
 
+
+{{/* DB server certificate verification (#355). When database.caSecret.name is set, libpq clients get the CA through
+     PGSSLROOTCERT, so the URL can use sslmode=verify-full without a file path. Empty name renders nothing. */}}
+{{- define "arg.dbCaEnv" -}}
+{{- if .Values.database.caSecret.name }}
+- name: PGSSLROOTCERT
+  value: /etc/arg/db-ca/{{ .Values.database.caSecret.key }}
+{{- end }}
+{{- end -}}
+
+{{- define "arg.dbCaMount" -}}
+{{- if .Values.database.caSecret.name }}
+- { name: db-ca, mountPath: /etc/arg/db-ca, readOnly: true }
+{{- end }}
+{{- end -}}
+
+{{- define "arg.dbCaVolume" -}}
+{{- if .Values.database.caSecret.name }}
+- name: db-ca
+  secret:
+    secretName: {{ .Values.database.caSecret.name }}
+    items: [{ key: {{ .Values.database.caSecret.key }}, path: {{ .Values.database.caSecret.key }} }]
+{{- end }}
+{{- end -}}

@@ -716,3 +716,28 @@ def test_secret_keys_env_is_absent_by_default_and_wired_from_a_secret_when_named
     ref = env["ARG_SECRET_KEYS"]["valueFrom"]["secretKeyRef"]
     assert ref == {"name": "arg-secret-keys", "key": "keys"} and "value" not in env["ARG_SECRET_KEYS"]    # 값은 차트에 없다
     assert env["ARG_LLM_ALLOW_PRIVATE_HOSTS"]["value"] == "arg-litellm.arg-data.svc"
+
+
+def _db_pods(ds):
+    for name, spec in pod_specs(ds):
+        for c in spec["containers"]:
+            if any(e["name"] == "ARG_DATABASE_URL" for e in c.get("env", [])):
+                yield name, spec, c
+
+
+def test_db_ca_is_mounted_into_every_db_client_when_set():
+    """#355: with database.caSecret every pod that reads ARG_DATABASE_URL can verify the server certificate."""
+    pods = list(_db_pods(docs("--set", "database.caSecret.name=arg-db-ca")))
+    assert sorted(n for n, _, _ in pods) == ["arg-api", "arg-bootstrap-admin", "arg-db-backup", "arg-db-restore-check", "arg-migrate"]
+    for name, spec, c in pods:
+        env = {e["name"]: e.get("value") for e in c["env"]}
+        assert env.get("PGSSLROOTCERT") == "/etc/arg/db-ca/ca.crt", name
+        assert {"name": "db-ca", "mountPath": "/etc/arg/db-ca", "readOnly": True} in c["volumeMounts"], name
+        vol = next(v for v in spec["volumes"] if v["name"] == "db-ca")
+        assert vol["secret"]["secretName"] == "arg-db-ca", name
+
+
+def test_db_ca_renders_nothing_by_default():
+    for name, spec, c in _db_pods(docs()):
+        assert "PGSSLROOTCERT" not in {e["name"] for e in c["env"]}, name
+        assert all(v["name"] != "db-ca" for v in spec.get("volumes", [])), name

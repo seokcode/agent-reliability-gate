@@ -5,6 +5,11 @@
 # 로컬·클라우드 가리지 않고 `helm install` 만으로 DB·Secret·마이그레이션이 모두 끝난다.
 # 운영에서 외부 DB(RDS, Cloud SQL, DB VM 등)를 쓸 때만 false 로 끄고 arg-db-external Secret 을 직접 넣는다.
 # 단일 노드(K3s/k3d)에서 검증됨. 멀티 노드·HA 운영에서는 외부 관리형 DB 를 권장한다.
+# 외부 DB 서버 인증서 검증(#355). CA 를 담은 Secret 이름을 주면 DB 를 쓰는 파드(api·migrate·bootstrap·backup)에 마운트하고
+# PGSSLROOTCERT 로 알린다. 그 뒤 DB URL Secret 을 sslmode=verify-full 로 바꾼다. 비우면 아무것도 바뀌지 않는다.
+database:
+  caSecret: { name: "", key: ca.crt }
+
 localPostgres:
   enabled: true
   image: { repository: postgres, tag: "17" }

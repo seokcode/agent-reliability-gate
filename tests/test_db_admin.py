@@ -192,3 +192,18 @@ def test_upgrade_output_has_no_password_postgres(pg_url, monkeypatch):
         assert f":{pw}@" not in res.target
         # target 의 netloc 에 password 컴포넌트가 아예 없어야 한다
         assert urlsplit(res.target).password is None
+
+
+def test_root_falls_back_to_cwd_when_installed_into_site_packages(tmp_path, monkeypatch):
+    """Inside the image the package lives in site-packages and migrations/ sits in WORKDIR /app (#352)."""
+    fake = tmp_path / "site-packages" / "arg" / "db" / "admin.py"
+    fake.parent.mkdir(parents=True)
+    fake.write_text("")
+    (tmp_path / "app" / "migrations").mkdir(parents=True)
+    monkeypatch.setattr(admin, "__file__", str(fake))
+    monkeypatch.chdir(tmp_path / "app")
+    assert admin._root() == tmp_path / "app"
+
+
+def test_root_is_source_checkout_in_development():
+    assert (admin._root() / "migrations").is_dir() and admin._root() == ROOT
