@@ -177,6 +177,9 @@ select, button, input, textarea {
   font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong);
   border-radius: var(--radius-md); padding: 6px 10px; min-height: 36px;
 }
+/* 체크박스·라디오는 위 입력칸 크기(최소 높이·여백)를 받지 않는다. */
+input[type='checkbox'], input[type='radio'] { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
+input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allowed; }
 input::placeholder, textarea::placeholder { color: var(--muted); }
 input:focus-visible, textarea:focus-visible, select:focus-visible {
   outline: none; border-color: var(--link); box-shadow: 0 0 0 3px color-mix(in srgb, var(--link) 25%, transparent);
@@ -515,7 +518,7 @@ label.item-meta { display: inline-flex; align-items: center; gap: 10px; align-se
   border: 1px solid var(--border); border-radius: 8px; }
 .run-form h3 { flex-basis: 100%; margin: 0; font-size: 1rem; }
 .run-form label, .cmp-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9em; }
-.run-form label.check { flex-direction: row; align-items: center; }
+.run-form label.check { flex-direction: row; align-items: center; gap: 8px; }
 .run-form input[type="number"] { width: 5rem; }
 .run-form [role="status"], .cmp-form [role="alert"] { flex-basis: 100%; margin: 0; }
 .pager { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
@@ -535,7 +538,8 @@ label.item-meta { display: inline-flex; align-items: center; gap: 10px; align-se
 .rule-help { display: block; font-size: 0.75rem; }
 .nowrap { white-space: nowrap; }
 .check-list { margin: 0 0 8px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
-.check-list input { margin-right: 6px; }
+.check-list label { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; cursor: pointer; line-height: 20px; }
+.check-list input { margin-top: 2px; }
 .ci-hint pre { overflow: auto; font-size: 0.78rem; }
 .policy-msg { margin: 8px 0 0; }
 .policy-msg.tone-bad { color: var(--bad); }

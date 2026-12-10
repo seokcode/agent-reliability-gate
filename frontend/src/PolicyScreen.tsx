@@ -5,6 +5,8 @@ import { EmptyLine, PageHeader, Panel, Split } from './layout'
 import { formProblems, formToSpec, specToForm, starterForm, summarize, toggleCheck, type Level, type Missing, type PolicyForm, type RuleForm } from './policyForm'
 
 const errText = (e: unknown) => (e instanceof ApiError ? `${e.message} (HTTP ${e.status})` : e instanceof Error ? e.message : String(e))
+// 설명 문구의 `명령` 표기는 코드 글꼴로 보여 준다.
+const withCode = (s: string) => s.split('`').map((t, i) => (i % 2 ? <code key={i}>{t}</code> : t))
 const LEVELS: [Level, string][] = [['fail', '차단'], ['require_approval', '승인 대기'], ['warn', '경고']]
 const MISSING: [Missing, string][] = [['fail', '차단'], ['warn', '경고'], ['not_ready', '판정 불가'], ['skip', '건너뜀']]
 
@@ -144,7 +146,7 @@ export default function PolicyScreen({ slug, role }: { slug: string; role: strin
                 {cat.checks.map((c) => (
                   <li key={c.name}><label>
                     <input type="checkbox" checked={form.checks.includes(c.name)} onChange={() => setForm(toggleCheck(form, c.name, cat))} />
-                    <strong>{c.label}</strong> <span className="muted">{c.help}</span>
+                    <span><strong>{c.label}</strong> <span className="muted">{withCode(c.help)}</span></span>
                   </label></li>
                 ))}
               </ul>
