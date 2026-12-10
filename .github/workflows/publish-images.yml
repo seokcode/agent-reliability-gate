@@ -61,6 +61,7 @@ jobs:
           - { image: arg-api, file: deploy/docker/Dockerfile, target: api }
           - { image: arg-eval-runner, file: deploy/docker/Dockerfile, target: eval }
           - { image: arg-web, file: deploy/docker/Dockerfile.web, target: "" }
+          - { image: arg-pg-client, file: deploy/docker/Dockerfile.pg-client, target: "" }
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
