@@ -38,7 +38,8 @@ jobs:
         run: make release-gate
   publish:
     needs: release-gate
-    runs-on: [self-hosted, arg-ci]
+    # GitHub-hosted: the self-hosted runner pod has no Docker daemon, so buildx cannot run there (#354).
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
