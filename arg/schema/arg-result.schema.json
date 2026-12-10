@@ -498,6 +498,13 @@
           },
           "description": "사람 검토 우선순위 신호(#244). 본문 없이 불리언만. 인용이 없으면 생략"
         },
+        "judge_verdicts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["main", "cross"],
+          "description": "메인·교차 판정의 첫 판정(재검토 전, YES=true). 두 판정 점수가 모두 있는 호출에만 있다(#337 갈림 조회)",
+          "properties": {"main": {"type": "boolean"}, "cross": {"type": "boolean"}}
+        },
         "judge_recheck": {
           "type": "object",
           "additionalProperties": false,

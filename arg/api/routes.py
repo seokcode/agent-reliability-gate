@@ -734,6 +734,22 @@ def get_comparison(comparison_id: str, ctx: Ctx = Depends(project_access(Role.vi
     return {"id": str(c.id), "base_run_id": str(c.base_run_id), "head_run_id": str(c.head_run_id), "result": c.result}
 
 
+@router.get("/projects/{slug}/comparisons/{comparison_id}/judges", tags=["comparisons"])
+def comparison_judges(comparison_id: str, ctx: Ctx = Depends(project_access(Role.viewer))):
+    """판정 모델별 결론, 갈린 케이스, 최종 결정(#337). head(PR) 실행 기준이며 n 은 두 판정이 모두 채점한 호출 수다.
+    케이스의 conclusion: pass·fail(재검토로 일치), human_reviewed(사람이 검토함), unresolved(그 밖)."""
+    c = _comparison(ctx, comparison_id)
+    head = ctx.db.get(EvaluationRun, c.head_run_id)
+    out = cp.judge_divergence(head.result_summary or {})
+    reviewed = set(ctx.db.scalars(select(AuditLog.target_id).where(AuditLog.project_id == ctx.project.id, AuditLog.action == "review.score",
+                                                          AuditLog.target_id.startswith(f"{head.id}:"))))
+    for case in out["cases"]:
+        if f"{head.id}:{case['case_id']}" in reviewed:
+            case["conclusion"] = "human_reviewed"
+    d = ctx.db.scalar(select(ReleaseDecision).where(ReleaseDecision.comparison_id == c.id).order_by(ReleaseDecision.created_at.desc()).limit(1))
+    return {"comparison_id": str(c.id), "head_run_id": str(head.id), **out, "decision": decision_out(d) if d else None}
+
+
 # ----------------------------------------------------------------------------- release 결정
 def _effective_policy(ctx: Ctx, policy_row: Policy, comparison: Comparison) -> pol.Policy:
     """정책 spec 의 approval 블록은 무시하고 **DB 의 승인 상태**를 원본으로 쓴다(데이터셋 승인 + threshold 승인)."""

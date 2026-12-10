@@ -383,6 +383,43 @@ def judge_reliability(b, h) -> dict:
     return {**out, "unreliable": bool(notes), "threshold": JUDGE_ERR_WARN, "notes": notes}
 
 
+def judge_divergence(doc: dict) -> dict:
+    """Main vs cross judge verdicts per case for one result document, full or stored slim form (#337).
+    Divergence is based on the first verdicts (before recheck), the same basis as kappa. Results recorded before
+    `judge_verdicts` existed only keep the review routing reason: those cases are listed with unknown verdicts
+    and `complete` is False."""
+    ev = (doc.get("run") or {}).get("evaluator") or {}
+    ag = ev.get("judge_cross_agreement") or {}
+    models = [{"role": role, "model": ev[f], "pass_rate": ag.get(f"{role}_pass_rate")}
+              for role, f in (("main", "judge_model"), ("cross", "judge_cross_model")) if ev.get(f)]
+
+    def word(ok):
+        return None if ok is None else ("pass" if ok else "fail")
+
+    found: dict = {}
+    recorded = 0
+    for c in doc.get("cases") or []:
+        v, rc = c.get("judge_verdicts"), c.get("judge_recheck")
+        if v:
+            recorded += 1
+            if v["main"] == v["cross"]:
+                continue
+        elif not rc and "disagreement" not in ((c.get("human_review") or {}).get("reason") or ""):
+            continue
+        found.setdefault(c["case_id"], []).append({
+            "repeat_index": c.get("repeat_index"),
+            "main": word(v["main"]) if v else None, "cross": word(v["cross"]) if v else None,
+            "recheck": None if not rc else (word(rc.get("final")) if rc.get("resolved") else "unresolved")})
+    cases = []
+    for cid, rows in sorted(found.items()):
+        finals = {r["recheck"] for r in rows}      # a case is settled only if every diverged repeat settled the same way
+        cases.append({"case_id": cid, "conclusion": finals.pop() if finals in ({"pass"}, {"fail"}) else "unresolved", "verdicts": rows})
+    n = ag.get("n", 0)
+    return {"models": models, "n": n, "agreement": ag.get("agreement"), "kappa": ag.get("kappa"), "small_sample": n < 30,
+            "n_diverged": len(cases), "complete": recorded >= n and all(r["main"] is not None for x in cases for r in x["verdicts"]),
+            "cases": cases}
+
+
 def fmt(name, v):
     if isinstance(v, float) and name not in QUALITY and name not in LATENCY and name not in ("tokens", "cost") and name not in LAB:
         return f"{v:.4g}"                     # 평가 템플릿 지표: 단위가 건수·비율이라 숫자 그대로

@@ -26,5 +26,9 @@ def slim(doc: dict) -> dict:
         hr = row.get("human_review")
         if isinstance(hr, dict):                       # 사람 검토 메모는 응답 본문이 섞일 수 있어 상태·점수만 남긴다
             row["human_review"] = {k: hr.get(k) for k in ("status", "reason", "provisional_score", "reviewer")}
+        if c.get("judge_verdicts"):                    # 갈림 조회(#337): 메인·교차 판정의 YES/NO 만
+            row["judge_verdicts"] = c["judge_verdicts"]
+        if c.get("judge_recheck"):                     # 재검토 결과만. 오류 문자열은 저장하지 않는다
+            row["judge_recheck"] = {k: c["judge_recheck"].get(k) for k in ("resolved", "final")}
         cases.append(row)
     return {"schema_version": doc.get("schema_version"), "run": doc.get("run"), "summary": doc.get("summary"), "cases": cases}
