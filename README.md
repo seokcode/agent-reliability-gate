@@ -52,12 +52,12 @@ Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출
 | 평가 실행: 로컬 프로세스 | 시험·개발 보조 | 계획서는 Kubernetes Job만 배포 경로로 둔다. LocalExecutor는 시험용이며 기본 실행기는 `noop` |
 | ARG Web (React + Vite PWA, API 모드) | Preview | vitest 66개(2026-11-16 실측), 실제 API에 연결해 브라우저에서 수동 확인. 설치 가능성은 재측정하지 않음 |
 | Monitoring (`/metrics`, JSON 로그, OTLP trace) | Preview | 라벨과 비밀값·본문 부재 시험. 실제 OTLP collector는 쓰지 않음 |
-| OCI 이미지(api/eval/web) | Preview | 빌드와 비루트 실행 확인. 취약점 스캔·서명·GHCR 게시는 하지 않음 |
+| OCI 이미지(api/eval/web/pg-client) | Validated(단일 노드) | GHCR 게시, Trivy HIGH·CRITICAL 0(수정 가능 기준), cosign keyless 서명·SBOM attestation 검증, Zadara 에 digest 고정 배포(2026-12-10, Helm rev 53). [docs/image-supply-chain.md](docs/image-supply-chain.md) |
 | Helm 차트 `deploy/helm/arg` (Web/API/마이그레이션 hook/Job RBAC/NetworkPolicy/백업 CronJob/번들 PostgreSQL) | Validated(단일 노드) | **로컬 OrbStack K8s + Zadara 단일 노드 K3s 양쪽**에서 `helm install/upgrade` → migrate-job(alembic, 0022) → API/Web Running → `/readyz` database:true → `scripts/e2e.py` 38/38 확인(2026-12-10). Zadara 는 공개 HTTPS URL(Ingress) 경유, 클러스터 밖 DB VM, `sslmode=verify-full`. **단일 노드 한정**(멀티 노드·HA·관리형 K8s 미검증). 한계: [docs/infra-design.md](docs/infra-design.md) |
-| 이미지 게시 워크플로 `publish-images.yml` | **Planned** | 태그·수동 실행에서만 동작, GitHub에서 실행해 본 적 없음 |
+| 이미지 게시 워크플로 `publish-images.yml` | Preview | 수동 실행으로 release-gate → 게시·스캔·서명까지 성공(run 48561460868). 자동 배포 job 은 꺼 둠 |
 | OIDC 로그인, Job 안의 LiteLLM·Langfuse 실제 호출 | **Planned** | 구현·검증 없음 |
 
-자세한 변경 이유는 [docs/log/dev-log.md](docs/log/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), **설치 후 첫 사용은 [docs/getting-started.md](docs/getting-started.md)**, **배포(로컬·클라우드·기존 DB/모니터링 연결)는 [docs/deployment.md](docs/deployment.md)**, provider별 절차는 [provider 가이드](docs/cloud/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [인프라 설계](docs/infra-design.md)가 있습니다. 현재 PostgreSQL image는 서명과 digest를 검증했지만 High CVE 재검사가 필요합니다(#5).
+자세한 변경 이유는 [docs/log/dev-log.md](docs/log/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), **설치 후 첫 사용은 [docs/getting-started.md](docs/getting-started.md)**, **배포(로컬·클라우드·기존 DB/모니터링 연결)는 [docs/deployment.md](docs/deployment.md)**, provider별 절차는 [provider 가이드](docs/cloud/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [인프라 설계](docs/infra-design.md)가 있습니다. PostgreSQL 이미지 CVE 재검사 결과와 백업용 클라이언트 이미지는 [docs/image-supply-chain.md](docs/image-supply-chain.md) 2절에 있습니다.
 
 ARG는 상업적 사용을 허용하는 오픈소스로 공개할 계획입니다. Apache-2.0은 제안안이며 최종 라이선스와 권리 확인은 끝나지 않았습니다. 평가·게이트웨이·관측에 쓰는 선택형 upstream 구성요소의 라이선스는 각 배포물의 고정 버전 기준으로 별도 확인해야 합니다(#6).
 ## 저장소 구성
