@@ -286,6 +286,18 @@ describe('접근성·내비게이션(#31 첫 조각, #123 사이드바)', () => 
     expect(within(navNode).queryByRole('button', { name: '감사 기록' })).toBeNull()
   })
 
+  it.each([['platform', true], ['member', false]])('알림 탭은 플랫폼 관리자에게만 보인다(#323): role_source=%s', async (source, visible) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url, 'http://api.test').pathname
+      if (path === '/v1/projects') return { ok: true, status: 200, json: async () => [{ id: 'p', slug: 'p1', name: 'P' }] }
+      return { ok: true, status: 200, json: async () => (path === '/v1/projects/p1' ? { id: 'p', slug: 'p1', name: 'P', my_role: 'admin', role_source: source } : []) }
+    }))
+    render(<ApiApp />)
+    const navNode = await navEl()
+    await waitFor(() => expect(document.querySelector('.role-chip')?.textContent).toBe('admin'))
+    expect(within(navNode).queryByRole('button', { name: '알림' }) !== null).toBe(visible)
+  })
+
   it('사이드바가 nav 랜드마크 안의 항목 버튼으로 구성되고 현재 화면을 aria-current 로 표시한다', async () => {
     render(<ApiApp />)
     const navNode = await navEl()

@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from .. import notify
 from ..adapters import model_gateway as mg
 from ..adapters import trace_store as ts
 from ..db import session as dbs
@@ -45,10 +46,15 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
     app.state.executor = executor or _executor(settings.executor)
     app.state.model_gateway = model_gateway if model_gateway is not None else mg.HttpModelGateway()
     app.state.trace_store = trace_store if trace_store is not None else ts.from_env()
+    # Notification outbox sender (#323). Off by default so tests drive delivery themselves; from_env turns it on.
+    app.state.notify_net = {}      # tests swap resolver/opener here
+    app.state.notifier = notify.Worker(app.state.session_factory)
+    if settings.notify_worker:
+        app.state.notifier.start()
     # 로그인 brute-force 보호(#126): in-process 슬라이딩 윈도우. 단일 노드 전제, 외부 의존 없음.
     app.state.login_limiter = LoginRateLimiter(settings.login_max_failures, settings.login_window_seconds)
     if settings.cors_origins:
-        app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST"],
+        app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST", "PATCH", "DELETE"],
                            allow_headers=["Authorization", "Content-Type"], allow_credentials=False)
     setup_logging()
     app.state.telemetry = telemetry or Telemetry(tracer_provider=tracer_provider_from_env())
@@ -62,6 +68,8 @@ def create_app(settings: Settings | None = None, session_factory: sessionmaker[S
     app.include_router(github_router)
     from .llm_routes import router as llm_router
     app.include_router(llm_router)
+    from .notification_routes import router as notification_router
+    app.include_router(notification_router)
 
     @app.get("/metrics", tags=["meta"], include_in_schema=False)
     def metrics(request: Request):

@@ -6,7 +6,7 @@ import type { Comparison, Versions } from './types'
 export type Decision = 'pass' | 'warn' | 'fail' | 'not_ready'
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
 
-export interface Project { id: string; slug: string; name: string; my_role?: string }
+export interface Project { id: string; slug: string; name: string; my_role?: string; role_source?: string }
 export interface DatasetRow { id: string; name: string; version: string; digest: string; n_cases: number; approved: boolean; approved_by: string | null }
 export interface PolicyRow {
   spec?: unknown; id: string; name: string; version: string; thresholds_approved: boolean; thresholds_approved_by: string | null }
@@ -75,6 +75,19 @@ export interface UsageGroup {
   cost_usd: number | null; cost_status: 'measured' | 'partial' | 'unknown'; cost_unknown_runs: number
 }
 export interface UsageResponse { group_by: string[]; groups: UsageGroup[]; runs_considered: number; skipped_runs: number; limit: number; note: string }
+
+// 알림 채널(#323). 웹훅 URL 은 서버가 다시 내려주지 않는다(마스킹된 앞부분만).
+export interface NotificationMeta {
+  kinds: { kind: string; label: string; url_prefix: string }[]
+  events: { event: string; label: string }[]
+}
+export interface NotificationChannel {
+  id: string; kind: string; name: string; url_masked: string; url_fingerprint: string; enabled: boolean; events: string[]
+  last_delivery: { status: 'ok' | 'error'; http_status: number | null; error: string | null; at: string | null } | null
+}
+export interface NotificationDelivery {
+  id: string; event: string; status: 'pending' | 'sent' | 'failed' | 'cancelled'; attempts: number; http_status: number | null; error: string | null
+}
 
 export class ApiError extends Error {
   status: number
@@ -212,4 +225,14 @@ export const api = {
   listKeys: () => call<ApiKeyRow[]>('GET', '/keys'),
   createKey: (body: { name: string; expires_in_days?: number }) => call<ApiKeyCreated>('POST', '/keys', body),
   revokeKey: (id: string) => call<ApiKeyRow>('POST', `/keys/${encodeURIComponent(id)}/revoke`),
+  // 알림 채널(#323, 플랫폼 관리자). 본문이 없는 변경 요청도 {} 를 보낸다: 쿠키 인증은 Content-Type: application/json 을 요구한다.
+  notificationMeta: () => call<NotificationMeta>('GET', '/notifications/meta'),
+  notificationChannels: () => call<NotificationChannel[]>('GET', '/notifications/channels'),
+  createNotificationChannel: (body: { kind: string; name: string; url: string; events: string[] }) =>
+    call<NotificationChannel>('POST', '/notifications/channels', body),
+  updateNotificationChannel: (id: string, body: { name?: string; url?: string; events?: string[]; enabled?: boolean }) =>
+    call<NotificationChannel>('PATCH', `/notifications/channels/${encodeURIComponent(id)}`, body),
+  deleteNotificationChannel: (id: string) => call<{ deleted: boolean }>('DELETE', `/notifications/channels/${encodeURIComponent(id)}`, {}),
+  testNotificationChannel: (id: string) => call<NotificationDelivery>('POST', `/notifications/channels/${encodeURIComponent(id)}/test`, {}),
+  notificationDeliveries: (id: string) => call<NotificationDelivery[]>('GET', `/notifications/channels/${encodeURIComponent(id)}/deliveries`),
 }

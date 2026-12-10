@@ -19,6 +19,7 @@ class Settings:
     prometheus_url: str = ""                # ARG_PROMETHEUS_URL: 관측 프록시(#96)가 질의할 Prometheus(비면 관측 비활성)
     login_max_failures: int = 10            # ARG_LOGIN_MAX_FAILURES: 윈도우 내 허용 로그인 실패 횟수(0이면 제한 비활성)
     login_window_seconds: int = 300         # ARG_LOGIN_WINDOW_SECONDS: 로그인 실패 카운트 윈도우(기본 5분)
+    notify_worker: bool = False             # ARG_NOTIFY_WORKER: 알림 outbox 전송 스레드(#323). 환경에서 읽을 때는 기본 켜짐, 0 이면 끔
 
     @staticmethod
     def from_env() -> "Settings":
@@ -36,4 +37,5 @@ class Settings:
             prometheus_url=os.environ.get("ARG_PROMETHEUS_URL", "").rstrip("/"),
             login_max_failures=int(os.environ.get("ARG_LOGIN_MAX_FAILURES", "10")),
             login_window_seconds=int(os.environ.get("ARG_LOGIN_WINDOW_SECONDS", "300")),
+            notify_worker=os.environ.get("ARG_NOTIFY_WORKER", "1") != "0",
         )
