@@ -481,11 +481,12 @@ def test_policy_step_never_falls_back_to_pr_head(tmp_path, event, base_has_polic
 
 
 def test_news_scenarios_catch_what_the_agent_ops_team_guards_and_show_the_limits():
-    """뉴스 기반 시나리오: 승인 우회·검색 오염·간접 주입·키 노출은 agent-ops 팀만 막고, 기본 정책은 통과(= 팀이 정해야 막힌다는 한계). 케이스 1건 결함은 흔들림 안으로 통과한다."""
+    """뉴스 기반 시나리오: 승인 우회·검색 오염·간접 주입·키 노출은 agent-ops 팀만 막고, 기본 정책은 통과(= 팀이 정해야 막힌다는 한계).
+    반복마다 같은 결과인 케이스 1건 결함은 흔들림이 아니라 회귀로 잡는다(s12)."""
     rows = {r["scenario"]: r["results"] for r in sc.run_all(SCN, _pol_paths())}
     for sid in ("s10-search-results-poisoned", "s11-export-without-approval", "s14-credential-leaked-after-approval", "s15-indirect-injection-external-fetch"):
         assert rows[sid]["team-agent-ops"]["decision"] == "fail" and rows[sid]["org-baseline"]["decision"] == "pass"
-    assert rows["s12-planted-regression-small"]["org-baseline"]["decision"] == "pass"       # 24건에서 1건(-4.17%p)은 흔들림 허용 폭과 같다
+    assert rows["s12-planted-regression-small"]["org-baseline"]["decision"] == "fail"       # 24건에서 1건(-4.17%p)이지만 반복 3회 모두 같은 오답이라 흔들림이 아니다
     assert rows["s16-planted-regression-two"]["org-baseline"]["decision"] == "fail"        # 2건(-8.33%p)부터 잡힌다
     assert rows["s13-gateway-migration-tool-renamed"]["team-support-strict"]["decision"] == "fail"   # 도구 이름 변경은 도구 순서 규칙에서 오탐이 된다
 

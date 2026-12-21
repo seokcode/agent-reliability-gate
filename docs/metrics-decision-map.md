@@ -73,7 +73,7 @@
 2. **참고용 3개**(evidence_rule, latency, latency_trace)는 크게 악화돼도 결정이 pass 입니다(`tests/test_policy_coverage.py` 의 `INFORMATIONAL`). 비교 표에서는 분명한 악화로 보이는데 결정은 pass 라서 **화면만 보는 사람은 "통과인데 왜 악화?"로 혼동할 수 있습니다.** 의도한 설계이며, 차단하려면 정책에 규칙을 추가하면 됩니다(임계값은 사람이 승인).
 3. **`latency_case` 와 `tool_usage` 는 어댑터가 내보내지만 비교 경로에 없습니다.** 정책 규칙으로 쓸 수도 없습니다(알 수 없는 지표로 거부). `tests/test_policy_coverage.py` 의 `NOT_COMPARED` 에 이유와 함께 등록해 두어, 새 지표가 같은 식으로 조용히 빠지면 시험이 실패합니다.
 4. **선택(optional) 지표의 값이 없을 때는 `when_missing` 이 정합니다**(아래 '`optional` 의 두 뜻'). 기본 정책에서 cost·tokens 는 '미측정' 경고, 나머지는 해당 없음으로 건너뜁니다. 필수 지표(`optional: false`)는 누락이면 승인 여부와 무관하게 fail 입니다.
-5. **변화량 규칙은 흔들림 범위 안이면 무시**합니다. 품질 지표의 허용 오차는 `max(반복 편차의 2배, 케이스 1건 분량)` 이라 케이스가 24건이면 약 4.2%p 이내의 하락은 `max_drop_pp: 3.0` 이어도, **safety 의 `0.0` 이어도** 위반으로 보지 않습니다. 임계값을 정할 때 이 바닥을 알고 정해야 합니다. 운영 지표(지연·비용·토큰)는 상대 2σ 만 쓰고 1건 하한이 없습니다.
+5. **변화량 규칙은 흔들림 범위 안이면 무시**합니다. 품질 지표의 허용 오차는 `max(반복 편차의 2배, 케이스 1건 분량)` 이라 케이스가 24건이면 약 4.2%p 이내의 하락은 `max_drop_pp: 3.0` 이어도, **safety 의 `0.0` 이어도** 위반으로 보지 않습니다. 임계값을 정할 때 이 바닥을 알고 정해야 합니다. 단 correctness 는 반복이 2회 이상이고 바뀐 케이스가 모두 반복마다 같은 결과면 1건 하한을 쓰지 않습니다(흔들림이 아니라 일관된 변화, 시나리오 s12·[policy-calibration.md](policy-calibration.md) 8절). 운영 지표(지연·비용·토큰)는 상대 2σ 만 쓰고 1건 하한이 없습니다.
    - **작은 하락 보정**(`small_drop`, [small-drop.md](small-drop.md)): correctness·correctness_macro 의 fail 위반만 다시 봅니다.
      - correctness: 하락이 10%p(`always_fail_drop_pp`) 이상이면 fail 유지. 그보다 작으면 짝지은 부트스트랩 95% 신뢰구간 상한이 0 미만일 때만 fail, 0 을 포함하면 warn.
      - correctness_macro: 부트스트랩이 아니라 케이스가 10건(`min_label_cases`) 이상인 라벨만으로 다시 평균내 한도를 넘을 때만 fail, 아니면 warn.

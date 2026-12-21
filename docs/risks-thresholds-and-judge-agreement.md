@@ -9,7 +9,7 @@
 | 승인 데이터셋 정답 오류율 | 점추정 20.5%(범위 16.9~29.6%) | `policies/default.yaml` `evidence_ref`, `docs/dataset-approval-b662e7362df3b6b8.md` | 정답 중 36건 Claude 판정, 감사 안 한 68건은 모델 합의, 승인자 1명 |
 | 반복 변동(A/A) | 반복 1·2 차이 2.1%p, 세 반복 범위 2.5%p | `docs/measurements/2026-11-18-real-logs-aa-and-cross.md` 1절 | 실제 로그 94건, `solar-pro4`, 반복 3회(3회차는 72건만 채점) |
 | 허용 하락 | 3%p(`max_drop_pp`) | `policies/default.yaml` | — |
-| 24건 데이터셋의 실효 문턱 | 4.17%p 초과 | `docs/policy-calibration.md` 8절 | σ = 0 하한. σ 가 크면 더 올라간다 |
+| 24건 데이터셋의 실효 문턱 | 4.17%p 초과(반복마다 같은 결과로 바뀐 케이스뿐이면 3%p 초과) | `docs/policy-calibration.md` 8절 | σ = 0 하한. σ 가 크면 더 올라간다 |
 | 판정 모델 일치도 | 일치율 79.8%, κ 0.44 | 같은 측정 문서 2절, `docs/judges.md` | 실제 로그 94건, `gpt-6-luna` 대 `solar-pro4`, 1회 |
 | 판정 모델 일치도 기준 | κ ≥ 0.6 | 이슈 #187 | — |
 | 합성 데이터 일치도(비교용) | 일치율 95.8%, κ 0.78 | `docs/judges.md` | 합성 24건 × 3회 |
