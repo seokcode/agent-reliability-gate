@@ -258,3 +258,79 @@ def test_cost_exactly_at_limit_is_not_a_violation():
     rule = Rule(metric="cost", threshold_key="max_increase_pct", threshold=50.0, severity="warn")
     assert _violation(rule, {**row, "within_noise": False}) is None
     assert _violation(rule, {**row, "within_noise": False, "change": 50.1}) is not None
+
+
+def _rep_doc(per_case: dict, repeats: int, run_id: str, cost: float = 0.0012) -> dict:
+    """per_case: {case_id: [반복별 정답 여부(1.0/0.0)]}. 요약 지표는 반복별 평균으로 만든다(시나리오 재현과 같은 방식)."""
+    import math
+    cases, reps = [], [[] for _ in range(repeats)]
+    for cid, vals in per_case.items():
+        for i, v in enumerate(vals):
+            cases.append({"case_id": cid, "repeat_index": i + 1, "status": "passed" if v else "failed", "error": None, "trace_ref": None,
+                          "prediction": "a" if v else "b", "output": "x",
+                          "metrics": [{"name": "correctness", "domain": "quality", "value": v, "unit": "ratio",
+                                       "direction": "higher_is_better", "source": "rule", "availability": "measured"}]})
+            reps[i].append(v)
+    means = [sum(r) / len(r) for r in reps]
+    m = sum(means) / len(means)
+    sd = math.sqrt(sum((x - m) ** 2 for x in means) / (len(means) - 1)) if len(means) > 1 else 0.0
+    metric = lambda name, mean, sdv, unit, d: {"name": name, "mean": mean, "stddev": sdv, "n": len(cases), "unit": unit, "direction": d, "source": "rule"}
+    return {"schema_version": "0.1-draft",
+            "run": {"run_id": run_id, "ref": run_id, "created_at": "2026-12-21T00:00:00Z",
+                    "dataset": {"id": "d", "version": "1", "digest": "dg", "n_cases": len(per_case)},
+                    "agent": {"model": "m", "prompt_id": "p"}, "evaluator": {"runner": "r"}, "repeats": repeats},
+            "cases": cases,
+            "summary": {"metrics": [metric("correctness", m, sd, "ratio", "higher_is_better"),
+                                    metric("cost", cost, 0.0, "usd", "lower_is_better"),
+                                    metric("latency", 900.0, 0.0, "ms", "lower_is_better")], "usage": {}}}
+
+
+def _correctness_row(b, h):
+    from arg.compare import compare
+    return next(r for r in compare(b, h)["comparison"]["delta"] if r["name"] == "correctness")
+
+
+def test_one_case_that_fails_in_every_repeat_is_not_noise():
+    """s12: 24건 중 1건이 base 3회 모두 정답, head 3회 모두 오답이면 반복이 흔들림이 아님을 보여 준다. 케이스 1건 하한을 쓰지 않는다."""
+    base = {f"c{i}": [1.0] * 3 for i in range(24)}
+    head = dict(base, c5=[0.0] * 3)
+    row = _correctness_row(_rep_doc(base, 3, "b"), _rep_doc(head, 3, "h"))
+    assert row["change"] == pytest.approx(-100 / 24, abs=1e-6)
+    assert row["within_noise"] is False and row["noise_floor"] == "skipped_stable_flips"
+    from arg.policy import Rule, _violation
+    assert _violation(Rule(metric="correctness", threshold_key="max_drop_pp", threshold=3.0, severity="fail"), row) is not None
+
+
+def test_one_case_that_flips_only_in_some_repeats_stays_within_noise():
+    """반복 사이에서 답이 갈리는 케이스(2회 정답·1회 오답)는 흔들림일 수 있다. 기존처럼 케이스 1건 하한을 쓴다."""
+    base = {f"c{i}": [1.0] * 3 for i in range(24)}
+    head = dict(base, c5=[1.0, 0.0, 0.0])
+    row = _correctness_row(_rep_doc(base, 3, "b"), _rep_doc(head, 3, "h"))
+    assert row["within_noise"] is True and "noise_floor" not in row
+
+
+def test_single_repeat_keeps_the_one_case_floor_at_the_exact_boundary():
+    """반복이 1회면 일관성을 볼 수 없다. 정확히 케이스 1건(-4.1666…%p)은 허용 폭과 같으므로 흔들림 안이다.
+    #496 의 반올림이 변화량 쪽에만 적용되면 경계가 뒤집혔다(-4.166666667 > 4.16666666666…). 양쪽을 같은 자리로 비교한다."""
+    for n in (20, 24, 48):
+        base = {f"c{i}": [1.0] for i in range(n)}
+        head = dict(base, c0=[0.0])
+        row = _correctness_row(_rep_doc(base, 1, "b"), _rep_doc(head, 1, "h"))
+        assert row["within_noise"] is True, n
+
+
+def test_provider_change_is_reported_but_does_not_change_the_decision():
+    """s9: 같은 모델을 다른 제공자로 호출하면 ARG 가 못 보는 데이터 처리 위험을 알린다. 결정은 바꾸지 않는다."""
+    from arg.compare import compare, provider_notes
+    base = {f"c{i}": [1.0] * 3 for i in range(4)}
+    b, h = _rep_doc(base, 3, "b"), _rep_doc(base, 3, "h")
+    b["run"]["agent"]["model"], h["run"]["agent"]["model"] = "model-a@host-a", "model-a@host-b"
+    notes = provider_notes(b, h)
+    assert len(notes) == 1 and "host-a → host-b" in notes[0] and "allowed_models" in notes[0]
+    assert any("제공자가 바뀌었다" in a for a in compare(b, h)["comparison"]["advisory"])
+    h["run"]["agent"]["model"] = "model-a@host-a"
+    assert provider_notes(b, h) == []
+    b["run"]["agent"]["model"], h["run"]["agent"]["model"] = "openrouter/model-a", "together/model-a"
+    assert "openrouter → together" in provider_notes(b, h)[0]
+    b["run"]["agent"]["model"], h["run"]["agent"]["model"] = "model-a", "model-b"      # 제공자 표시가 없으면 모델 변경일 뿐이다
+    assert provider_notes(b, h) == []

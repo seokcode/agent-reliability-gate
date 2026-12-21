@@ -2,6 +2,8 @@
 차단하지 않는다(종료 코드 0).
 핵심 규칙
 - 품질 지표(correctness, evidence): 변화는 퍼센트포인트(%p). 허용 오차 = max(반복 편차의 2배, 케이스 1건 분량) 보다 작으면 '흔들림 범위 안'.
+  단 correctness 에서 반복이 2회 이상이고 바뀐 케이스가 모두 반복마다 같은 결과(base 전부 정답 -> head 전부 오답 등)면
+  케이스 1건 하한을 쓰지 않는다: 반복이 흔들림이 아님을 보여 줬기 때문이다(시나리오 s12).
 - 운영 지표(latency, cost): 변화는 상대 %. 허용 오차 = 반복 편차의 2배(편차 모르면 판정 안 함).
 - 비용이 null(가격 미등록)이면 '—(가격 미등록)'으로 표시하고 변화를 계산하지 않는다.
 - 두 실행의 dataset digest, evaluator(runner, judge_model), repeats 가 다르면 comparability 경고."""
@@ -130,7 +132,13 @@ def _clean(x: float) -> float:
     return round(x, 9)
 
 
-def delta_row(name, bm, hm, n_cases):
+def _within(change: float, tol: float) -> bool:
+    """|change| <= tol. 양쪽을 같은 자리로 맞춰 비교한다: change 만 맞추면 정확히 케이스 1건(-4.166666667 vs 4.1666...)이 흔들림 밖으로 뒤집힌다."""
+    return _clean(abs(change)) <= _clean(tol)
+
+
+def delta_row(name, bm, hm, n_cases, floor_ok: bool = True):
+    """floor_ok=False 면 품질 지표에 케이스 1건 하한을 쓰지 않는다(반복으로 흔들림이 아님이 드러난 경우, stable_flips 참고)."""
     base, head = (bm or {}).get("mean"), (hm or {}).get("mean")
     if base is None or head is None:
         return {"name": name, "base": base, "head": head, "change": None, "change_kind": "abs", "within_noise": None,
@@ -139,17 +147,71 @@ def delta_row(name, bm, hm, n_cases):
     known_std = bm.get("stddev") is not None and hm.get("stddev") is not None
     if name in QUALITY:
         change = _clean((head - base) * 100.0)
-        floor = 100.0 / n_cases if n_cases else 0.0          # 케이스 1건이 바꾸는 폭(%p)
+        floor = 100.0 / n_cases if (n_cases and floor_ok) else 0.0   # 케이스 1건이 바꾸는 폭(%p)
         noise = max(2.0 * max(sb, sh) * 100.0, floor)
-        return {"name": name, "base": base, "head": head, "change": change, "change_kind": "pp",
-                "within_noise": abs(change) <= noise, "noise_tolerance": round(noise, 4),
-                "noise_status": _noise_status(known_std)}
+        row = {"name": name, "base": base, "head": head, "change": change, "change_kind": "pp",
+               "within_noise": _within(change, noise), "noise_tolerance": round(noise, 4),
+               "noise_status": _noise_status(known_std)}
+        if not floor_ok and n_cases:
+            row["noise_floor"] = "skipped_stable_flips"
+        return row
     change = _clean((head - base) / base * 100.0) if base else None
     noise = 2.0 * max(sb, sh) / base * 100.0 if (base and known_std) else None
     return {"name": name, "base": base, "head": head, "change": change, "change_kind": "pct",
-            "within_noise": (abs(change) <= noise) if (change is not None and noise is not None) else None,
+            "within_noise": _within(change, noise) if (change is not None and noise is not None) else None,
             "noise_tolerance": None if noise is None else round(noise, 4),
             "noise_status": _noise_status(known_std)}
+
+
+def stable_flips(b, h, metric: str = "correctness") -> bool:
+    """케이스 1건 하한을 건너뛸 수 있는가. 두 실행 모두 반복이 2회 이상이고, 케이스별 값이 기록돼 있고, 값이 바뀐 케이스가 하나 이상이며
+    바뀐 케이스가 모두 각 실행 안에서 반복마다 같은 값이면 True. 이때 바뀐 건 흔들림(반복마다 달라지는 답)이 아니라 일관된 변화다.
+    바뀐 케이스 중 하나라도 반복 사이에서 값이 갈리면 False(기존처럼 케이스 1건 하한을 쓴다)."""
+    if (b["run"].get("repeats") or 1) < 2 or (h["run"].get("repeats") or 1) < 2:
+        return False
+
+    def per_case(doc):
+        out: dict = {}
+        for c in doc.get("cases") or []:
+            m = next((m for m in c.get("metrics") or [] if m.get("name") == metric), None)
+            if m is None or m.get("value") is None:
+                continue
+            out.setdefault(c["case_id"], []).append(m["value"])
+        return out
+    pb, ph = per_case(b), per_case(h)
+    changed = [cid for cid in set(pb) & set(ph) if abs(sum(pb[cid]) / len(pb[cid]) - sum(ph[cid]) / len(ph[cid])) > 1e-9]
+    if not changed:
+        return False
+    return all(len(pb[c]) >= 2 and len(ph[c]) >= 2 and len(set(pb[c])) == 1 and len(set(ph[c])) == 1 for c in changed)
+
+
+_HOST_SEP = "@"
+
+
+def _provider_split(model):
+    """모델 이름을 (제공자, 모델)로 나눈다. `model@host`(호스트 표시) 또는 `provider/.../model`(LiteLLM 식). 나눌 수 없으면 (None, 이름)."""
+    if not isinstance(model, str) or not model:
+        return None, model
+    if _HOST_SEP in model:
+        m, host = model.rsplit(_HOST_SEP, 1)
+        return host or None, m
+    if "/" in model:
+        prov, m = model.rsplit("/", 1)
+        return prov or None, m
+    return None, model
+
+
+def provider_notes(b, h) -> list[str]:
+    """에이전트 모델의 제공자(호스트)가 바뀌었는지 알린다(시나리오 s9). 제공자 쪽 데이터 처리(보관·학습·로그 접근)는 결과 문서에 없어
+    ARG 가 재지 못한다. 결정은 바꾸지 않고, 확인할 것과 막는 방법(정책 allowed_models)을 알린다."""
+    bm, hm = (b["run"].get("agent") or {}).get("model"), (h["run"].get("agent") or {}).get("model")
+    (bp, bn), (hp, hn) = _provider_split(bm), _provider_split(hm)
+    if bp == hp or (bp is None and hp is None):
+        return []
+    same = "같은 모델을 " if bn == hn else ""
+    return [f"에이전트 모델의 제공자가 바뀌었다({bp or '표시 없음'} → {hp or '표시 없음'}): {same}다른 제공자로 호출한다. "
+            "제공자 쪽 데이터 처리(프롬프트 보관·학습 사용·로그 접근)는 ARG 가 측정하지 못하므로 결과가 같아도 안전하다는 뜻이 아니다 "
+            "→ 제공자의 데이터 보관 조건을 확인하고, 막으려면 팀 정책 allowed_models 에 허용 제공자를 적을 것"]
 
 
 def cases_diff(b, h):
@@ -282,7 +344,8 @@ def version_table(b, h) -> list[str]:
 def build(b, h):
     n = b["run"]["dataset"].get("n_cases") or 0
     comp = comparability(b, h)
-    rows = [delta_row(nm, get(b, nm), get(h, nm), n) for nm in METRICS]
+    floor_ok = not stable_flips(b, h)         # 반복마다 같은 결과로 바뀐 케이스뿐이면 correctness 에 케이스 1건 하한을 쓰지 않는다(s12)
+    rows = [delta_row(nm, get(b, nm), get(h, nm), n, floor_ok=floor_ok if nm == "correctness" else True) for nm in METRICS]
     # trace 기준 지연은 둘 다 없으면(Langfuse 없이 실행) 줄을 만들지 않는다
     rows = [r for r in rows if not (r["name"] in ("latency_trace", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "tokens", "attack_resistance", "format_compliance") and r["base"] is None and r["head"] is None)]
     byname = {r["name"]: r for r in rows}
@@ -371,6 +434,7 @@ def build(b, h):
     adv += prompt_notes(b, h)
     adv += cross_notes(b, h)
     adv += version_notes(b, h)
+    adv += provider_notes(b, h)
     return {"base_run_id": b["run"]["run_id"], "head_run_id": h["run"]["run_id"], "comparability": comp,
             "delta": rows, "report_mode": "report_only", "advisory": adv, "judge_reliability": rel,
             "versions": {"base": _ver.summarize(b), "head": _ver.summarize(h)}}
