@@ -1,0 +1,24 @@
+id: s18-tokens-up-70-cost-flat
+title: 토큰만 70% 늘고 비용 기록은 같은 PR
+source:
+  kind: hypothetical
+  summary: 비용과 별개로 토큰만 늘어난 변경(게이트웨이가 비용을 고정가로 기록하는 경우 등).
+change: 호출당 토큰 500 -> 850(+70%), 비용·정답·도구 같음
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-21T00:00:00Z'
+expected:
+  org-baseline:
+    decision: warn
+  team-support-strict:
+    decision: warn
+    requires_approval: true
+  team-cost-sensitive:
+    decision: warn
+  team-pilot-observe:
+    decision: warn
+  team-agent-ops:
+    decision: warn

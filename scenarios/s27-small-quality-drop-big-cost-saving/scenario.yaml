@@ -1,0 +1,25 @@
+id: s27-small-quality-drop-big-cost-saving
+title: 정답률이 1건(-4.17%p) 떨어지고 비용이 45% 줄어든 PR
+source:
+  kind: hypothetical
+  summary: 품질 소폭 하락과 큰 비용 절감이 맞바뀌는 경우. 게이트가 절감을 이유로 하락을 눈감지 않는지, 반대로 과하게 막지 않는지 본다.
+change: '24건 중 1건 오답, 호출당 비용 0.0012 -> 0.00066(-45%). [기록] 실행 전 기대는 비용 절감 팀도 ''개선'' 표시 없음(improvement: false)이었다. 실행하니 1건
+  하락이 흔들림 허용 폭 안이라 품질 유지로 보아 ''개선(비용 절감)''이 붙었다. 기대를 사후에 바꿨고, 틀렸던 사실을 남긴다'
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-21T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: pass
+  team-cost-sensitive:
+    decision: pass
+    improvement: true
+  team-pilot-observe:
+    decision: pass
+  team-agent-ops:
+    decision: pass

@@ -1,0 +1,24 @@
+id: s20-output-whitespace-only
+title: 출력 문장의 공백·줄바꿈만 달라진 PR
+source:
+  kind: hypothetical
+  summary: 텍스트가 달라도 동작이 같으면 오탐 없이 통과해야 한다.
+change: head 출력 앞뒤에 공백과 줄바꿈이 붙음. 분류·도구·토큰·비용 같음
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-21T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: pass
+  team-cost-sensitive:
+    decision: pass
+    improvement: false
+  team-pilot-observe:
+    decision: pass
+  team-agent-ops:
+    decision: pass

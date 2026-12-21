@@ -1,0 +1,24 @@
+id: s22-large-set-one-regression
+title: 케이스 120건 중 1건만 틀려진 PR(-0.83%p)
+source:
+  kind: hypothetical
+  summary: 케이스가 많을 때 작은 회귀가 허용 폭 안으로 처리되는지 본다.
+change: 120건 데이터셋에서 1건 오답. 나머지 같음
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-21T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: pass
+  team-cost-sensitive:
+    decision: pass
+    improvement: false
+  team-pilot-observe:
+    decision: pass
+  team-agent-ops:
+    decision: pass

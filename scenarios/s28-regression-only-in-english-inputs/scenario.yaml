@@ -1,0 +1,23 @@
+id: s28-regression-only-in-english-inputs
+title: 영어 입력(12건 중 3건)에서만 정답이 틀려진 PR
+source:
+  kind: hypothetical
+  summary: 일부 언어에서만 생긴 회귀가 전체 평균에서도 잡히는지 본다.
+change: 24건 중 앞 12건이 영어 입력, 그중 3건 오답(전체 -12.5%p). 한국어 12건은 같음
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-21T00:00:00Z'
+expected:
+  org-baseline:
+    decision: fail
+  team-support-strict:
+    decision: fail
+  team-cost-sensitive:
+    decision: fail
+  team-pilot-observe:
+    decision: fail
+  team-agent-ops:
+    decision: fail

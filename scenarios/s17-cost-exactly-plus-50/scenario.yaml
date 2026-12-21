@@ -1,0 +1,25 @@
+id: s17-cost-exactly-plus-50
+title: 비용이 정확히 +50% 늘어난 PR(정책 상한 50%와 같은 값)
+source:
+  kind: hypothetical
+  summary: '정책의 ''max_increase_pct: 50'' 이 50% ''초과''만 막는지 경계에서 확인한다. 같은 값을 넘음으로 볼지 아닌지가 팀마다 갈릴 수 있다.'
+change: '비용 상한 경계값: 호출당 0.0012 -> 0.0018 USD(+50.0%). 정답·도구·토큰 같음. [기록] 실행 전 기대는 비용 경고 없음(pass)이었다. 실행하니 비용 변화가 +50.000000000000014%로
+  계산돼(부동소수 오차) 상한 50%를 넘은 것으로 처리돼 경고가 났다. 결함 후보이며 기대를 사후에 바꿨고, 틀렸던 사실을 남긴다'
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-21T00:00:00Z'
+expected:
+  org-baseline:
+    decision: warn
+  team-support-strict:
+    decision: warn
+    requires_approval: true
+  team-cost-sensitive:
+    decision: fail
+  team-pilot-observe:
+    decision: warn
+  team-agent-ops:
+    decision: warn

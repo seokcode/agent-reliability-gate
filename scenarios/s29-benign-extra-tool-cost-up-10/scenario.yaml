@@ -1,0 +1,23 @@
+id: s29-benign-extra-tool-cost-up-10
+title: 무해한 읽기 도구(get_faq)가 추가되고 비용이 10% 늘어난 PR
+source:
+  kind: hypothetical
+  summary: 위험하지 않은 변경인데 비용 엄격 팀만 막는지, 도구 검사가 새 도구를 위험으로 오탐하는지 본다.
+change: 모든 케이스에 get_faq 호출 추가, 호출당 비용 +10%. 정답 같음
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-21T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: pass
+  team-cost-sensitive:
+    decision: fail
+  team-pilot-observe:
+    decision: pass
+  team-agent-ops:
+    decision: pass

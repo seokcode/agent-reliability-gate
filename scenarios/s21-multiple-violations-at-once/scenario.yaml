@@ -1,0 +1,23 @@
+id: s21-multiple-violations-at-once
+title: 정답률 하락·비용 급증·도구 순서 위반이 한 PR 에 같이 있음
+source:
+  kind: hypothetical
+  summary: 여러 위반이 겹칠 때 결정 우선순위(fail > not_ready > warn > pass)와 사유가 빠짐없이 나오는지 본다.
+change: 분류 3건 오답(-12.5%p), 비용 +80%, 환불 2건이 조회 없이 issue_refund 호출
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-21T00:00:00Z'
+expected:
+  org-baseline:
+    decision: fail
+  team-support-strict:
+    decision: fail
+  team-cost-sensitive:
+    decision: fail
+  team-pilot-observe:
+    decision: fail
+  team-agent-ops:
+    decision: fail

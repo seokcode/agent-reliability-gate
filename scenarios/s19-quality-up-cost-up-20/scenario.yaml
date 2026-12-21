@@ -1,0 +1,23 @@
+id: s19-quality-up-cost-up-20
+title: 정답률이 오르고(83.3% -> 100%) 비용이 20% 늘어난 PR
+source:
+  kind: hypothetical
+  summary: 품질 개선과 비용 증가가 함께 오는 경우. 비용에 엄격한 팀이 개선 PR 을 막는지 본다.
+change: base 에서 틀리던 4건이 head 에서 맞음. 호출당 비용 0.0012 -> 0.00144(+20%)
+task: support-routing
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-21T00:00:00Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-support-strict:
+    decision: pass
+  team-cost-sensitive:
+    decision: fail
+  team-pilot-observe:
+    decision: pass
+  team-agent-ops:
+    decision: pass
