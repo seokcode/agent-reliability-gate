@@ -125,6 +125,11 @@ def _noise_status(known_std: bool) -> str:
     return "known" if known_std else "unknown"
 
 
+def _clean(x: float) -> float:
+    """부동소수 오차(예: 정확히 +50% 가 +50.000000000000014%)가 정책 상한과의 같음 비교를 뒤집지 않도록 소수 9자리로 맞춘다 (#496)."""
+    return round(x, 9)
+
+
 def delta_row(name, bm, hm, n_cases):
     base, head = (bm or {}).get("mean"), (hm or {}).get("mean")
     if base is None or head is None:
@@ -133,13 +138,13 @@ def delta_row(name, bm, hm, n_cases):
     sb, sh = (bm.get("stddev") or 0.0), (hm.get("stddev") or 0.0)
     known_std = bm.get("stddev") is not None and hm.get("stddev") is not None
     if name in QUALITY:
-        change = (head - base) * 100.0
+        change = _clean((head - base) * 100.0)
         floor = 100.0 / n_cases if n_cases else 0.0          # 케이스 1건이 바꾸는 폭(%p)
         noise = max(2.0 * max(sb, sh) * 100.0, floor)
         return {"name": name, "base": base, "head": head, "change": change, "change_kind": "pp",
                 "within_noise": abs(change) <= noise, "noise_tolerance": round(noise, 4),
                 "noise_status": _noise_status(known_std)}
-    change = (head - base) / base * 100.0 if base else None
+    change = _clean((head - base) / base * 100.0) if base else None
     noise = 2.0 * max(sb, sh) / base * 100.0 if (base and known_std) else None
     return {"name": name, "base": base, "head": head, "change": change, "change_kind": "pct",
             "within_noise": (abs(change) <= noise) if (change is not None and noise is not None) else None,
