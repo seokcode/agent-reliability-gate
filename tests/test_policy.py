@@ -247,3 +247,14 @@ def test_zero_cost_on_both_sides_is_no_change_not_unknown():
         if row["name"] == "cost":
             row.update({"base": 0.0, "head": 0.0, "change": None, "within_noise": None})
     assert pol.decide(res, pol.load(s))["decision"] == "pass"
+
+
+def test_cost_exactly_at_limit_is_not_a_violation():
+    """#496: 0.0012 -> 0.0018 은 정확히 +50% 다. 부동소수 오차로 상한 50% 를 넘은 것으로 보면 안 된다."""
+    from arg.compare import delta_row
+    row = delta_row("cost", {"mean": 0.0012, "stddev": 0.0}, {"mean": 0.0018, "stddev": 0.0}, 10)
+    assert row["change"] == 50.0
+    from arg.policy import Rule, _violation
+    rule = Rule(metric="cost", threshold_key="max_increase_pct", threshold=50.0, severity="warn")
+    assert _violation(rule, {**row, "within_noise": False}) is None
+    assert _violation(rule, {**row, "within_noise": False, "change": 50.1}) is not None
