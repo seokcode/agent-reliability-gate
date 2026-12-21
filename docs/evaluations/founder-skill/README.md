@@ -116,7 +116,7 @@ founder-skill은 11개 스킬로 구성됩니다. **4개는 실제 Python 도구
 
 ```bash
 git clone https://github.com/Jakeschincariol/founder-skill.git  # fd9385b
-cd docs/evaluations/founder-skill-harness
+cd docs/evaluations/founder-skill
 FOUNDER_SKILL_REPO=<위 클론 경로> python3 run_all.py     # 시나리오 100개 실행, results.json 생성
 python3 gen_report.py                                     # R01~R04 병합, final.json 생성
 ```
