@@ -51,6 +51,9 @@ def check(path) -> tuple[bool, str]:
         msg.append(f"small_drop 켜짐: 신뢰수준 {sd['confidence']}, 최소 케이스 {sd['min_cases']}, 최소 라벨 케이스 {sd['min_label_cases']}, 무조건 fail 하락 {sd['always_fail_drop_pp']:g}%p")
     else:
         msg.append("small_drop 꺼짐(흔들림 범위 밖 하락은 모두 규칙 심각도 그대로)")
+    ss = p.sample_size
+    if ss:
+        msg.append(f"sample_size 켜짐: 나빠진 케이스 {ss['min_worse_cases']}건 미만인 correctness 하락은 근거 부족 -> {ss['on_inconclusive']}")
     return True, "\n".join(msg)
 
 

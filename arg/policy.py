@@ -11,7 +11,7 @@ warn 이라도 정책이 승인을 요구하면(on_warn: require_approval, 또�
 `requires_approval: true` 와 종료 코드 1 을 낸다(approver 가 사유와 함께 override 해야 통과).
 
 사유(reasons)마다 `kind` 를 단다(#330): violation(규칙 위반) | not_comparable(같은 조건으로 잰 두 실행이 아님) | not_measured(증거가 없어 판정 못 함)
-| approval(승인 부재) | input(형식 오류). 결정 값은 늘리지 않았다(API 하위 호환): 비교 불가·미측정은 지금처럼 fail·warn·not_ready 로 결정되고 kind 로 구분해 보인다.
+| approval(승인 부재) | input(형식 오류) | inconclusive(근거 부족: 나빠진 케이스가 너무 적어 하락을 판단할 수 없음, 정책 sample_size). 결정 값은 늘리지 않았다(API 하위 호환): 비교 불가·미측정은 지금처럼 fail·warn·not_ready 로 결정되고 kind 로 구분해 보인다.
 
 평가 템플릿(arg/checks.py, #331)이 선언한 지표는 정책 spec 의 `declared_metrics` 에 이름·단위·방향을 적어야 규칙에 쓸 수 있다
 (팀 정책 파일은 arg/policy_resolve.py 가 checks 목록에서 채운다). 선언 지표에는 절대 규칙(min_value·max_value)만 쓴다(#334: 노이즈로 상쇄하지 않음).
@@ -34,7 +34,7 @@ THRESHOLD_KEYS = ("max_drop_pp", "max_increase_pct", "min_value", "max_value")
 SEVERITIES = ("warn", "fail")
 RULE_SEVERITIES = SEVERITIES + ("require_approval",)      # require_approval = warn 이지만 승인 전에는 통과시키지 않는다(#329)
 ON_WARN = ("pass", "require_approval")
-KINDS = ("violation", "not_comparable", "not_measured", "approval", "input")
+KINDS = ("violation", "not_comparable", "not_measured", "approval", "input", "inconclusive")
 DECLARED_UNITS = ("count", "ratio")
 DIRECTIONS = ("higher_is_better", "lower_is_better")
 # 정책 mode(#328): enforce(기본) = 결정대로 종료 코드로 차단, observe = 실제 결정은 그대로 기록하되 종료 코드는 항상 0(병합을 막지 않는다)
@@ -84,6 +84,8 @@ class Policy:
     observe_integrity: str = "record"                       # #349: 관찰 모드의 무결성 오류 처리(record|block)
     allowed_models: dict = field(default_factory=dict)      # 선택(P5): 허용 모델·제공자 이름 목록(glob)과 밖일 때 동작. ARG 는 제공자의 데이터 처리를 판단하지 않고 팀이 정한 목록과 일치하는지만 본다
     approvers: list = field(default_factory=list)           # 선택(P3): 승인(override)할 수 있는 사용자(principal subject) 목록. 비어 있으면 프로젝트 approver 역할이면 누구나(기존 동작)
+
+    sample_size: dict = field(default_factory=dict)         # 선택: 나빠진 케이스가 너무 적은 correctness 하락을 '근거 부족'으로 낼지와 그 동작. 없으면 꺼짐(기존 동작)
 
     @property
     def thresholds_approved(self) -> bool:
@@ -167,10 +169,50 @@ def load(path_or_dict) -> Policy:
     method, ni = _noise_cfg(data)
     return Policy(1, str(data.get("name", "policy")), bool(data.get("require_comparable", True)), rules, approval, data, dict(budget),
                   method, ni, smalldrop.normalize(data.get("small_drop")), mode, on_warn, declared, improvement, dict(resolved),
-                  _judge_rel_cfg(data.get("judge_reliability")), _human_review_cfg(data.get("human_review")), observe_integrity, _allowed_models_cfg(data.get("allowed_models")), _approvers_cfg(data.get("approvers")))
+                  _judge_rel_cfg(data.get("judge_reliability")), _human_review_cfg(data.get("human_review")), observe_integrity, _allowed_models_cfg(data.get("allowed_models")), _approvers_cfg(data.get("approvers")),
+                  _sample_size_cfg(data.get("sample_size")))
 
 
 ACTIONS = ("none", "warn", "require_approval", "fail")
+SAMPLE_ACTIONS = ("none", "warn", "require_approval", "not_ready", "fail")
+SAMPLE_METRICS = ("correctness",)       # 케이스별 정오(cases_diff)가 있는 지표만 나빠진 케이스를 셀 수 있다
+
+
+def _sample_size_cfg(raw) -> dict:
+    """sample_size: {min_worse_cases, on_inconclusive, evidence_ref?}. correctness 의 max_drop_pp 위반이 나빠진 케이스 min_worse_cases 건 미만에만
+    기대면 '근거 부족'(kind inconclusive)으로 보고 on_inconclusive 동작을 낸다. 없으면 꺼짐(기존 동작: 규칙 심각도 그대로)."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) - {"min_worse_cases", "on_inconclusive", "evidence_ref"}:
+        raise PolicyError("sample_size 는 min_worse_cases, on_inconclusive, evidence_ref 만 가진 매핑이어야 한다")
+    mw = raw.get("min_worse_cases", 2)
+    if isinstance(mw, bool) or not isinstance(mw, int) or not 1 <= mw <= 1000:
+        raise PolicyError("sample_size.min_worse_cases 는 1~1000 정수여야 한다(1 이면 사실상 끔)")
+    act = raw.get("on_inconclusive", "require_approval")
+    if act not in SAMPLE_ACTIONS:
+        raise PolicyError(f"sample_size.on_inconclusive 는 {SAMPLE_ACTIONS} 중 하나여야 한다")
+    return {"min_worse_cases": mw, "on_inconclusive": act, **({"evidence_ref": str(raw["evidence_ref"])} if raw.get("evidence_ref") else {})}
+
+
+def _sample_size_check(rule: "Rule", res: dict, policy: "Policy"):
+    """correctness 하락 위반이 표본으로 판단하기에 근거가 약한지 본다. 반환: 기록용 dict(근거 부족이면 inconclusive=True) 또는 None(해당 없음).
+    나빠진 케이스(케이스별 정답률이 base 보다 낮아진 케이스)가 min_worse_cases 미만이면 근거 부족이다.
+    케이스별 자료가 없으면 판단하지 않고(None) 기존 규칙 심각도를 쓴다."""
+    cfg = policy.sample_size
+    if not cfg or rule.metric not in SAMPLE_METRICS or rule.threshold_key != "max_drop_pp":
+        return None
+    diff = res.get("cases_diff")
+    if not diff:
+        return None
+    worse = [d["case_id"] for d in diff if d.get("direction") == "worse"]
+    n = ((res.get("head") or {}).get("dataset") or {}).get("n_cases") or len(diff)
+    t = rule.threshold
+    import math
+    need = math.ceil(100.0 / t) if t > 0 else None          # 케이스 1건이 허용 하락 이하가 되는 최소 케이스 수
+    rec = {"metric": rule.metric, "worse_cases": len(worse), "worse_case_ids": worse[:10], "min_worse_cases": cfg["min_worse_cases"],
+           "n_cases": n, "one_case_pp": round(100.0 / n, 4) if n else None, "cases_for_one_case_within_threshold": need,
+           "action": cfg["on_inconclusive"], "inconclusive": len(worse) < cfg["min_worse_cases"]}
+    return rec
 REVIEW_CAUSES = ("cross_disagree", "recheck_persisted", "high_risk", "judge_unusable", "ambiguous")
 
 
@@ -346,6 +388,7 @@ def decide(res: dict, policy: Policy) -> dict:
     """비교 결과 dict(compare.compare 출력)와 정책으로 결정을 만든다."""
     reasons: list[dict] = []
     detail: dict = {}      # per-metric record of the paired non-inferiority result (#189)
+    sample_detail: dict = {}   # 정책 sample_size 가 근거 부족으로 본 지표의 기록
 
     def add(rule, severity, message, enforced=True, kind="violation", **extra):
         reasons.append({"rule": rule, "severity": severity, "message": message, "enforced": enforced, "kind": kind, **extra})
@@ -396,6 +439,20 @@ def decide(res: dict, policy: Policy) -> dict:
         paired = _paired_violation(rule, row, res, policy, detail)
         msg = paired[0] if paired else _violation(rule, row)
         msg = msg if paired else _note_unknown_noise(msg, rule, row)
+        ss = _sample_size_check(rule, res, policy) if msg else None
+        if ss and ss["inconclusive"]:
+            sample_detail[rule.metric] = ss
+            act = ss["action"]
+            if act != "none":
+                hint = (f"허용 하락 {rule.threshold:g}%p 이면 케이스 {ss['cases_for_one_case_within_threshold']}건 이상에서 1건이 허용 폭 이하"
+                        if ss["cases_for_one_case_within_threshold"] else "케이스를 늘릴 것")
+                text = (f"{msg} -> 근거 부족: 나빠진 케이스 {ss['worse_cases']}건(기준 {ss['min_worse_cases']}건 이상)뿐이라 이 표본({ss['n_cases']}건, 1건 = "
+                        f"{ss['one_case_pp']:.2f}%p)으로는 하락을 판단할 수 없다. 케이스를 늘려 다시 재거나({hint}) 사람이 케이스를 확인할 것")
+                if act == "require_approval":
+                    add(f"metric.{rule.metric}", "warn", text, kind="inconclusive", requires_approval=True)
+                else:
+                    add(f"metric.{rule.metric}", act, text, kind="inconclusive")
+            continue
         if msg:
             sev = rule.severity
             extra = {"requires_approval": True} if (sev == "warn" and rule.requires_approval) else {}
@@ -416,6 +473,8 @@ def decide(res: dict, policy: Policy) -> dict:
         out["judge_reliability"] = jr
     if detail:
         out["noninferiority"] = detail
+    if sample_detail:
+        out["sample_size"] = sample_detail
     if policy.improvement:
         out["improvement"] = improvement(res, policy, out)
     return out
@@ -593,7 +652,8 @@ def _finish(policy: Policy, reasons: list[dict], approved_dataset: bool = False,
             "requires_approval": requires_approval, "policy": pinfo, "reasons": reasons}
 
 
-KIND_LABEL = {"violation": "", "not_comparable": "(비교 불가) ", "not_measured": "(미측정) ", "approval": "(승인 부재) ", "input": "(형식 오류) "}
+KIND_LABEL = {"violation": "", "not_comparable": "(비교 불가) ", "not_measured": "(미측정) ", "approval": "(승인 부재) ", "input": "(형식 오류) ",
+              "inconclusive": "(근거 부족) "}
 
 
 def reason_label(r: dict) -> str:
@@ -622,6 +682,9 @@ def markdown(result: dict) -> str:
                      + (f" · 평가 템플릿 {', '.join(c['name'] + '@' + c['digest'][:8] for c in pol_['checks'])}" if pol_.get("checks") else "") + "_")
     nm = result["policy"].get("noise_method", "within_noise")
     lines.append(f"\n_흔들림 판정 방식: `{nm}`" + (" (케이스 단위 짝지은 비열등성, 하한 ≥ -δ 이면 통과)" if nm == "paired_noninferiority" else "") + "_")
+    for metric, d in (result.get("sample_size") or {}).items():
+        if d.get("action") == "none":
+            lines.append(f"_`{metric}` 하락은 나빠진 케이스 {d['worse_cases']}건뿐이라 근거 부족으로 보고 정책(sample_size.on_inconclusive: none)대로 결정에 넣지 않았다_")
     for metric, d in (result.get("noninferiority") or {}).items():
         if d.get("fallback_reason"):
             lines.append(f"_`{metric}` 은 `within_noise` 로 되돌아가 판정했다: {d['fallback_reason']}_")

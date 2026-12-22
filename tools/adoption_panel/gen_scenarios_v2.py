@@ -145,9 +145,9 @@ def s27():
     wrong(cs[7])  # -4.17%p
     for c in cs:
         c["head"]["cost_usd"] = 0.00066  # -45%
-    return "s27-small-quality-drop-big-cost-saving", "정답률이 1건(-4.17%p) 떨어지고 비용이 45% 줄어든 PR", "24건 중 1건 오답, 호출당 비용 0.0012 -> 0.00066(-45%). [기록] 실행 전 기대는 결정 pass, 비용 절감 팀도 '개선' 표시 없음(improvement: false)이었다. 처음 실행하니 1건 하락이 흔들림 허용 폭 안이라 품질 유지로 보아 '개선(비용 절감)'이 붙었고, 그때 개선 기대를 사후에 바꿨다. 오답 케이스(sup-08)는 반복 3회 모두 같은 결과라 흔들림이 아니므로, 비교기를 고친 뒤(s12 와 같은 수정) -4.17%p 하락은 org-baseline 의 허용 하락 3%p 를 넘어 모든 팀이 fail 이다. 실행 전 결정 기대(pass)는 같은 하락을 fail 로 본 s12 의 실행 전 기대와 맞지 않았고, 이 시나리오가 확인하려던 '절감을 이유로 하락을 눈감지 않는다'와도 어긋나 틀린 기대였다. 개선 표시 없음은 실행 전 기대대로다", \
+    return "s27-small-quality-drop-big-cost-saving", "정답률이 1건(-4.17%p) 떨어지고 비용이 45% 줄어든 PR", "24건 중 1건 오답, 호출당 비용 0.0012 -> 0.00066(-45%). [기록] 실행 전 기대는 결정 pass, 비용 절감 팀도 '개선' 표시 없음(improvement: false)이었다. 처음 실행하니 1건 하락이 흔들림 허용 폭 안이라 품질 유지로 보아 '개선(비용 절감)'이 붙었고, 그때 개선 기대를 사후에 바꿨다. 2026-12-21: 오답 케이스(sup-08)가 반복 3회 모두 같아 흔들림이 아니므로 s12 와 같은 수정으로 모든 팀 fail 로 바꿨다. 2026-12-22: 나빠진 케이스 1건은 24건 표본에서 근거가 약하다는 판단으로 정책 sample_size 를 추가해, s12 와 같이 '근거 부족, 승인 대기' (warn + 승인 필요)로 낸다. 비용 절감이 하락을 덮지 않고(개선 표시 없음, 실행 전 기대대로) 통과도 하지 않아 사람이 확인한다", \
         "품질 소폭 하락과 큰 비용 절감이 맞바뀌는 경우. 게이트가 절감을 이유로 하락을 눈감지 않는지, 반대로 과하게 막지 않는지 본다.", cs, \
-        exp(O="fail", S="fail", C=("fail", {"improvement": False}), P="fail", A="fail")
+        exp(O=("warn", {"requires_approval": True}), S=("warn", {"requires_approval": True}), C=("warn", {"requires_approval": True, "improvement": False}), P=("warn", {"requires_approval": True}), A=("warn", {"requires_approval": True}))
 
 
 def s28():

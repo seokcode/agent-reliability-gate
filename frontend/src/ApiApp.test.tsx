@@ -10,6 +10,7 @@ describe('결정 사유 표시(#329·#330)', () => {
     expect(r({ kind: 'not_comparable' })).toBe('[fail] (비교 불가) m')
     expect(r({ kind: 'not_measured' })).toBe('[fail] (미측정) m')
     expect(r({ kind: 'violation' })).toBe('[fail] m')
+    expect(r({ severity: 'warn', kind: 'inconclusive' })).toBe('[warn] (근거 부족) m')
     expect(r({ severity: 'warn', kind: 'violation', downgraded_from: 'fail' })).toBe('[warn] (fail 에서 낮춤) m')
     expect(r({})).toBe('[fail] m')
   })

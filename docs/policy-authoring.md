@@ -82,7 +82,7 @@ improvement:
 - **절대 규칙**(`min_value`, `max_value`): 평가 템플릿 지표는 절대 규칙만 쓴다. 노이즈·평균·small_drop 으로 상쇄하지 않는다(#334). 케이스 하나라도 위반하면 위반이다.
 - **`required: true`**: 양쪽 모두 측정되지 않아도, 일부 케이스만 미측정이어도 통과가 아니다. 상대 규칙(`max_drop_pp`, `max_increase_pct`)에서 변화량을 계산할 수 없어도(base 값이 없음) `fail`(`not_measured`)이다. 증거가 없어 난 `fail` 은 override 로 풀 수 없다.
 - **승인 상속**: 팀이 규칙을 바꾸고 `approval` 을 적지 않으면 데이터셋 승인만 물려받고 `thresholds_approved` 는 false 가 된다. 팀이 바꾼 기준은 팀이 승인한다.
-- **사유 종류(`kind`)**: `violation`(위반), `not_comparable`(비교 불가), `not_measured`(미측정), `approval`(승인 부재), `input`(형식 오류). 결정 값(pass/warn/fail/not_ready)은 늘리지 않았다(API 하위 호환). PR 코멘트와 화면에서 `kind` 로 구분해 보인다. 응답 필드(`kind`, `downgraded_from`, `approval_wait_seconds`)는 추가만 하므로 모르는 클라이언트는 무시하면 된다. 예전에 저장된 결정에는 `kind` 가 없을 수 있다.
+- **사유 종류(`kind`)**: `violation`(위반), `not_comparable`(비교 불가), `not_measured`(미측정), `approval`(승인 부재), `input`(형식 오류), `inconclusive`(근거 부족: 아래 `sample_size`). 결정 값(pass/warn/fail/not_ready)은 늘리지 않았다(API 하위 호환). PR 코멘트와 화면에서 `kind` 로 구분해 보인다. 응답 필드(`kind`, `downgraded_from`, `approval_wait_seconds`)는 추가만 하므로 모르는 클라이언트는 무시하면 된다. 예전에 저장된 결정에는 `kind` 가 없을 수 있다.
 - **낮춘 경고와 원래 경고**: `small_drop` 이 `fail` 에서 `warn` 으로 낮춘 사유에는 `downgraded_from: fail` 이 붙고 PR 코멘트·화면에 "(fail 에서 낮춤)" 으로 보인다. 처음부터 `warn` 인 규칙에는 없다.
 - **승인 기록**: 승인(override)하면 사유(`override_reason`)와 결정부터 승인까지 걸린 시간(`approval_wait_seconds`, 감사 기록에는 `wait_seconds`)이 남는다.
 - **`judge_reliability`**: 결과의 `run.evaluator.judge_cross_agreement`(메인·교차 판정의 재검토 전 일치율, Cohen κ, n)를 읽는다. 동작 값: `none | warn | require_approval | fail`.
@@ -189,7 +189,21 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 ### 7.7 작은 회귀와 흔들림 허용 폭
 
 - 케이스 수가 적으면 한 건의 변화가 흔들림 허용 폭(케이스 1건 분량)과 같아 통과할 수 있다. 반복이 1회이거나 그 케이스가 반복 사이에서 답이 갈리면 24건에서 1건(-4.17%p)은 허용 폭 4.1667%p 와 같아 통과하고, 2건(-8.33%p)부터 `fail` 이다(s16).
-- 반복이 2회 이상이고 바뀐 케이스가 반복마다 같은 결과면 흔들림이 아니므로 1건 하한을 쓰지 않는다. 24건 중 1건이 3회 모두 틀려지면(-4.17%p) `max_drop_pp: 3` 을 넘어 `fail` 이다(s12, s27). 비용 절감이 커도 하락을 덮지 않는다(s27).
+- 반복이 2회 이상이고 바뀐 케이스가 반복마다 같은 결과면 흔들림이 아니므로 1건 하한을 쓰지 않는다. 24건 중 1건이 3회 모두 틀려지면(-4.17%p) `max_drop_pp: 3` 을 넘는다(s12, s27).
+- 다만 나빠진 케이스가 1건뿐이면 그 모델이 그 입력을 확실히 틀린다는 것만 알 뿐, 전체 정답률이 4%p 떨어진다는 근거로는 약하다. 정책 `sample_size` 로 이런 하락을 `fail` 대신 **근거 부족**(사유 kind `inconclusive`, 화면·PR 코멘트에 "(근거 부족)")으로 낼 수 있다:
+
+  ```yaml
+  sample_size:
+    min_worse_cases: 2              # correctness 하락이 나빠진 케이스 이 수 미만에만 기대면 근거 부족(1 이면 사실상 끔)
+    on_inconclusive: require_approval   # none | warn | require_approval | not_ready | fail
+  ```
+
+  - 대상은 `correctness` 의 `max_drop_pp` 위반뿐이다(케이스별 정오가 있어야 나빠진 케이스를 센다). 케이스별 자료가 없으면 기존 심각도를 쓴다. 흔들림 범위 안의 하락은 원래 위반이 아니라 이 규칙과 상관없다.
+  - `on_inconclusive`: `require_approval`(결정 warn + 승인 필요, 사람이 케이스를 보고 override), `not_ready`(케이스를 늘릴 때까지 차단, override 불가), `fail`(기존과 같음), `warn`(표시만), `none`(결정에 넣지 않고 결과의 `sample_size` 기록에만 남김).
+  - 사유 문장에 케이스 수, 1건의 폭, 1건이 허용 하락 이하가 되는 케이스 수(3%p 면 34건)를 적는다. 근거 부족이 되면 `small_drop` 보정은 하지 않는다.
+  - 설정이 없으면 꺼짐(기존 동작). 팀 정책이 덮어쓸 수 있다. 단 루트의 `correctness` 하락 규칙이 `locked` 면 팀이 근거 부족 범위를 넓히거나(`min_worse_cases` 를 키움) 동작을 약하게 할 수 없다.
+  - 예제 조직 기본 정책(`examples/team-policies/policies/org-baseline.yaml`)은 `min_worse_cases: 2`, `on_inconclusive: require_approval` 이고 네 팀 정책이 그대로 물려받는다. 그래서 s12·s27 은 모든 팀에서 "근거 부족, 승인 대기"이고, 2건(s16)부터는 그대로 `fail` 이다.
+- 비용 절감이 커도 하락을 덮지 않는다(s27: 개선 표시 없음).
 - 같은 모델을 다른 제공자로 바꾼 PR 은 결과가 같아도 비교 권고에 제공자 변경을 알린다. 제공자 쪽 데이터 처리는 ARG 가 재지 못하므로, 막으려면 `allowed_models` 에 허용 제공자를 적는다(s9).
 
 ### 7.8 단가, 지표 예제, 실행 환경
