@@ -48,3 +48,14 @@ Zadara 노드에는 GHCR 자격 증명을 두지 않는다. 백업 CronJob과 �
 4. `helm upgrade`에서 `image.allowTag=false`와 `image.{api,eval,web}.digest`, `backup.image.{repository,digest}`를 지정한다. kubelet은 "already present on machine"으로 로컬 이미지를 쓴다(pull 없음)
 
 2026-12-10 결과: Helm rev 53. api·web·평가 Job(`ARG_EVAL_IMAGE`)·백업 Job이 모두 위 digest로 동작하고, 백업 성공, `/readyz` database:true, 공개 URL e2e 38/38.
+
+## 5. 2026-12-22 배포(run 51049026437, main `56cd77d`, Helm rev 54)
+| 이미지 | digest |
+|---|---|
+| arg-api | `sha256:72119244d8dc355780411c08c7624c6bb57a32e4b3beadbd80798e12b4c767b9` |
+| arg-eval-runner | `sha256:73e39552d64f0301a577cfaff8a572b7c5eb857cad8cd4a200ecd15421bc688f` |
+| arg-web | `sha256:9e7686a59b3adec2d62f62d201de97693a52d38ba460cc70e0c69e08e6f71872` |
+
+- 3개 모두 Trivy 통과, 서명·SBOM 검증 성공(run 51050953970). 4절 절차로 반입했고 매니페스트 변경은 이미지 digest 뿐이다.
+- `arg-pg-client` 는 Trivy 가 CVE-2026-150246(HIGH, `login.defs`, 수정판 `1:4.17.5-0+deb13u1`)으로 막아 게시 run 이 실패로 끝났다. 운영 백업은 2절의 12-10 digest 를 그대로 쓴다. 그 이미지의 `login.defs` 도 `1:4.17.4-2+deb13u1` 이라 같은 취약점 대상이다.
+- 확인: 배포 직전 DB 백업 성공, 스키마 0022·drift 없음, `/readyz` DB·게이트웨이 정상, 웹 200, 비로그인 API 401. 공개 URL e2e 는 돌리지 않았다.
