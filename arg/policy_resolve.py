@@ -243,6 +243,9 @@ def resolve(path, checks_dir=None) -> tuple[dict, list[chk_mod.Check]]:
         raise pol.PolicyError(f"{root_path.name}: 상속하지 않는 정책의 rules 는 규칙 목록이어야 한다")
     flat = {k: copy.deepcopy(v) for k, v in root.items() if k not in ("allow_team_observe", "checks", "inherit")}
     flat["rules"] = [copy.deepcopy(r) for r in root.get("rules") or []]
+    for p, d in chain:      # 자식의 approval 이 부모 블록을 통째로 바꾸므로, 부모의 오타는 병합 전에 확인한다(#498)
+        if isinstance(d.get("approval"), dict):
+            pol._reject_unknown(f"{p.name}: approval ", d["approval"], pol.APPROVAL_KEYS)
     allow_observe = bool(root.get("allow_team_observe", False))
     check_names = list(root.get("checks") or [])
     for p, d in chain[1:]:

@@ -31,6 +31,13 @@ from . import paired_stats, smalldrop
 QUALITY_METRICS = {"correctness", "correctness_macro", "evidence", "evidence_rule", "evidence_combined", "safety", "attack_resistance", "format_compliance"}
 ALL_METRICS = QUALITY_METRICS | {"latency", "latency_trace", "tokens", "cost"}
 THRESHOLD_KEYS = ("max_drop_pp", "max_increase_pct", "min_value", "max_value")
+# #498: 허용 키. 오타나 없는 설정(on_warm, approval.require_security_team)을 조용히 무시하면 팀은 켰다고 믿고 ARG 는 적용하지 않는다
+TOP_KEYS = frozenset({"version", "name", "description", "inherit", "checks", "allow_team_observe", "mode", "on_warn", "require_comparable", "rules", "approval",
+                      "approvers", "budget", "noise_method", "noninferiority", "small_drop", "sample_size", "observe_integrity", "improvement",
+                      "judge_reliability", "human_review", "allowed_models", "declared_metrics", "resolved"})
+APPROVAL_KEYS = frozenset({"dataset_digest", "dataset_approved_by", "dataset_approved_at", "thresholds_approved", "thresholds_approved_by",
+                           "thresholds_approved_at", "thresholds_note", "evidence_ref"})
+RULE_KEYS = frozenset({"metric", *THRESHOLD_KEYS, "severity", "optional", "when_missing", "required", "locked"})
 SEVERITIES = ("warn", "fail")
 RULE_SEVERITIES = SEVERITIES + ("require_approval",)      # require_approval = warn 이지만 승인 전에는 통과시키지 않는다(#329)
 ON_WARN = ("pass", "require_approval")
@@ -92,6 +99,13 @@ class Policy:
         return bool(self.approval.get("thresholds_approved"))
 
 
+def _reject_unknown(where: str, data: dict, allowed: frozenset) -> None:
+    unknown = sorted(str(k) for k in data if k not in allowed)
+    if unknown:
+        hint = ". approvers 는 최상위에 적는다" if "approvers" in unknown and "approvers" in TOP_KEYS - allowed else ""
+        raise PolicyError(f"{where}에 알 수 없는 키 {unknown} (허용: {sorted(allowed)}){hint}")
+
+
 def load(path_or_dict) -> Policy:
     """YAML/JSON 파일 또는 dict 에서 정책을 읽고 검증한다. 잘못되면 PolicyError(이유 포함)."""
     if isinstance(path_or_dict, (str, pathlib.Path)):
@@ -105,9 +119,11 @@ def load(path_or_dict) -> Policy:
         raise PolicyError("상속(inherit)이나 rules.add/remove/override 를 쓰는 팀 정책은 먼저 해석해야 한다(arg policy resolve, arg/policy_resolve.py)")
     if data.get("version") != 1:
         raise PolicyError(f"지원하지 않는 정책 version: {data.get('version')!r} (지원: 1)")
+    _reject_unknown("정책 최상위", data, TOP_KEYS)
     approval = data.get("approval") or {}
     if not isinstance(approval, dict):
         raise PolicyError("approval 은 매핑이어야 한다")
+    _reject_unknown("approval ", approval, APPROVAL_KEYS)
     rules_raw = data.get("rules")
     if not isinstance(rules_raw, list) or not rules_raw:
         raise PolicyError("rules 는 비어 있지 않은 목록이어야 한다")
@@ -116,6 +132,7 @@ def load(path_or_dict) -> Policy:
     for i, r in enumerate(rules_raw):
         if not isinstance(r, dict):
             raise PolicyError(f"rules[{i}] 는 매핑이어야 한다")
+        _reject_unknown(f"rules[{i}] ", r, RULE_KEYS)
         metric = r.get("metric")
         if metric not in ALL_METRICS and metric not in declared:
             raise PolicyError(f"rules[{i}].metric {metric!r} 는 알 수 없다 (허용: {sorted(ALL_METRICS)} 또는 declared_metrics 에 선언한 지표)")

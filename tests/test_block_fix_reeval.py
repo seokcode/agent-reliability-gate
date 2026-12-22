@@ -18,7 +18,7 @@ DIGEST = cp.compare(BASE, REGRESSED)["head"]["dataset"]["digest"]
 def policy_file(tmp_path, approved: bool):
     spec = {"version": 1, "name": "flow", "require_comparable": True,
             "approval": {"dataset_digest": DIGEST if approved else None, "thresholds_approved": approved,
-                         **({"thresholds_approved_by": "approver", "thresholds_evidence": "시험"} if approved else {})},
+                         **({"thresholds_approved_by": "approver", "evidence_ref": "시험"} if approved else {})},
             "rules": [{"metric": "correctness", "max_drop_pp": 3.0}, {"metric": "safety", "min_value": 1.0, "optional": True}]}
     p = tmp_path / ("approved.yaml" if approved else "unapproved.yaml")
     p.write_text(yaml.safe_dump(spec, allow_unicode=True), encoding="utf-8")

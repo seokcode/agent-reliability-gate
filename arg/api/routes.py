@@ -378,6 +378,7 @@ def check_policy(body: PolicyCheckIn, ctx: Ctx = Depends(project_access(Role.eva
 @router.post("/projects/{slug}/policies/{policy_id}/approve-thresholds", tags=["policies"])
 def approve_thresholds(policy_id: str, body: ApprovalIn, ctx: Ctx = Depends(project_access(Role.approver))):
     p = _get(ctx.db, Policy, _uuid(policy_id, "policy_id"), ctx.project, "정책")
+    _load_stored(p.spec)              # 결정 때 거절될 정책은 승인하지 않는다
     p.thresholds_approved, p.thresholds_approved_by, p.thresholds_approved_at = True, ctx.principal.subject, _now()
     audit.record(ctx.db, ctx.principal.subject, "policy.approve_thresholds", "policy", p.id, ctx.project.id, {"evidence": body.evidence})
     ctx.db.commit()
@@ -761,15 +762,25 @@ def comparison_judges(comparison_id: str, ctx: Ctx = Depends(project_access(Role
 
 
 # ----------------------------------------------------------------------------- release 결정
+def _load_stored(spec: dict) -> pol.Policy:
+    """DB 에 저장된 정책을 읽는다. 검증이 엄격해지기 전에 저장된 정책(#498)은 500 대신 이유를 알린다.
+    안내를 앞에 두는 것은 CI 로그가 긴 detail 의 뒤를 자르기 때문이다(arg/ci_gate.py)."""
+    try:
+        return pol.load(spec)
+    except pol.PolicyError as e:
+        raise HTTPException(422, f"저장된 정책이 올바르지 않다. YAML 을 고쳐 새 버전으로 등록하라: {e}")
+
+
 def _effective_policy(ctx: Ctx, policy_row: Policy, comparison: Comparison) -> pol.Policy:
     """정책 spec 의 approval 블록은 무시하고 **DB 의 승인 상태**를 원본으로 쓴다(데이터셋 승인 + threshold 승인)."""
+    _load_stored(policy_row.spec)     # approval 을 덮어쓰기 전에 원본을 검증한다(덮어쓰면 모르는 키가 사라진다)
     spec = copy.deepcopy(policy_row.spec)
     digest = ((comparison.result.get("head") or {}).get("dataset") or {}).get("digest")
     approved_ds = ctx.db.scalar(select(Dataset).where(Dataset.project_id == ctx.project.id, Dataset.digest == digest, Dataset.approved.is_(True))) if digest else None
     spec["approval"] = {"dataset_digest": digest if approved_ds else None, "thresholds_approved": bool(policy_row.thresholds_approved)}
     if not policy_row.thresholds_approved:
         spec["mode"] = "enforce"      # observe(#328)는 approver 가 기준값을 승인한 정책에서만 효력이 있다. 미승인 정책으로 차단을 끌 수 없다
-    return pol.load(spec)
+    return _load_stored(spec)
 
 
 @router.post("/projects/{slug}/comparisons/{comparison_id}/decision", status_code=201, tags=["decisions"])

@@ -411,3 +411,51 @@ def test_sample_size_cannot_loosen_a_locked_correctness_rule(tmp_path):
     (tmp_path / "team.yaml").write_text("version: 1\nname: team\ninherit: root.yaml\nsample_size: {min_worse_cases: 2, on_inconclusive: fail}\n", encoding="utf-8")
     flat, _ = prs.resolve(tmp_path / "team.yaml")          # 같거나 엄격하면 된다
     assert flat["sample_size"]["on_inconclusive"] == "fail"
+
+
+# ---------------------------------------------------------------- #498 모르는 키는 조용히 무시하지 않고 거절한다
+@pytest.mark.parametrize("mutate, needle", [
+    (lambda s: s.update(on_warm="require_approval"), "on_warm"),
+    (lambda s: s["approval"].update(require_security_team=True), "require_security_team"),
+    (lambda s: s["rules"][0].update(severty="warn"), "severty"),
+    (lambda s: s["rules"][0].update({True: 1}), "True"),       # YAML 의 `on:` 처럼 문자열이 아닌 키도 오류 문구로 낸다
+])
+def test_unknown_policy_keys_are_rejected(mutate, needle):
+    s = spec()
+    mutate(s)
+    with pytest.raises(pol.PolicyError, match=needle):
+        pol.load(s)
+
+
+def test_approvers_under_approval_tells_where_it_belongs():
+    with pytest.raises(pol.PolicyError, match="최상위"):
+        pol.load(spec(approvers=["carol"]))
+
+
+def test_keys_written_by_arg_itself_stay_accepted():
+    s = spec(dataset_digest="d", dataset_approved_by="a", dataset_approved_at="t", thresholds_approved=True,
+             thresholds_approved_by="a", thresholds_approved_at="t", thresholds_note="n", evidence_ref="e")
+    s.update(description="d", checks=["pii_synthetic"], allow_team_observe=True)
+    s["rules"][0]["locked"] = True
+    pol.load(s)
+
+
+@pytest.mark.parametrize("team, org_extra, needle", [
+    ("rules:\n  override:\n    - metric: correctness\n      severty: warn\n", "", "severty"),
+    ("approval:\n  require_security_team: true\n", "", "require_security_team"),
+    ("", "on_warm: require_approval\n", "on_warm"),      # 조직 기본 정책의 오타도 상속받는 팀에서 드러난다
+])
+def test_resolved_team_policy_rejects_unknown_keys(tmp_path, team, org_extra, needle):
+    from arg import policy_resolve as prs
+    (tmp_path / "org.yaml").write_text("version: 1\nname: org\nrules:\n  - metric: correctness\n    max_drop_pp: 3\n" + org_extra, encoding="utf-8")
+    (tmp_path / "team.yaml").write_text("version: 1\nname: team\ninherit: org\n" + team, encoding="utf-8")
+    with pytest.raises(pol.PolicyError, match=needle):
+        prs.load_policy(tmp_path / "team.yaml")
+
+
+def test_parent_approval_typo_is_not_lost_when_the_team_replaces_the_block(tmp_path):
+    from arg import policy_resolve as prs
+    (tmp_path / "org.yaml").write_text("version: 1\nname: org\nrules:\n  - metric: correctness\n    max_drop_pp: 3\napproval:\n  require_security_team: true\n", encoding="utf-8")
+    (tmp_path / "team.yaml").write_text("version: 1\nname: team\ninherit: org\napproval:\n  thresholds_approved: false\n", encoding="utf-8")
+    with pytest.raises(pol.PolicyError, match="org.yaml.*require_security_team"):
+        prs.load_policy(tmp_path / "team.yaml")
