@@ -47,7 +47,7 @@ const DECISION_HINT: Record<Decision, string> = {
 }
 // 결정 사유: {rule, message, enforced, severity, kind, downgraded_from}. enforced=false 는 승인 전이라 아직 차단에 쓰이지 않는 규칙이다.
 // kind(#330) 표시는 PR 코멘트(arg/policy.py KIND_LABEL)와 같다. 위반(violation)과 kind 가 없는 예전 결정은 붙이지 않는다.
-const KIND_LABEL: Record<string, string> = { not_comparable: '(비교 불가) ', not_measured: '(미측정) ', approval: '(승인 부재) ', input: '(형식 오류) ' }
+const KIND_LABEL: Record<string, string> = { not_comparable: '(비교 불가) ', not_measured: '(미측정) ', approval: '(승인 부재) ', input: '(형식 오류) ', inconclusive: '(근거 부족) ' }
 export function reasonText(r: unknown): string {
   if (typeof r === 'string') return r
   const o = r as { message?: string; severity?: string; enforced?: boolean; kind?: string; downgraded_from?: string }

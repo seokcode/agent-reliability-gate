@@ -334,3 +334,80 @@ def test_provider_change_is_reported_but_does_not_change_the_decision():
     assert "openrouter → together" in provider_notes(b, h)[0]
     b["run"]["agent"]["model"], h["run"]["agent"]["model"] = "model-a", "model-b"      # 제공자 표시가 없으면 모델 변경일 뿐이다
     assert provider_notes(b, h) == []
+
+
+def _ss_policy(**ss):
+    raw = {"version": 1, "name": "p", "approval": {"dataset_digest": "dg", "thresholds_approved": True},
+           "rules": [{"metric": "correctness", "max_drop_pp": 3.0}]}
+    if ss is not None:
+        raw["sample_size"] = ss
+    return raw
+
+
+def _drop(worse: int, n: int = 24):
+    from arg.compare import compare
+    base = {f"c{i}": [1.0] * 3 for i in range(n)}
+    head = dict(base, **{f"c{i}": [0.0] * 3 for i in range(worse)})
+    return compare(_rep_doc(base, 3, "b"), _rep_doc(head, 3, "h"))
+
+
+def test_sample_size_one_worse_case_is_inconclusive_and_waits_for_approval():
+    """s12·s27: 24건 중 1건(-4.17%p)이 반복마다 같은 오답이면 흔들림은 아니지만, 나빠진 케이스 1건은 근거가 약하다. 근거 부족 -> 승인 대기."""
+    out = pol.decide(_drop(1), pol.load(_ss_policy(min_worse_cases=2, on_inconclusive="require_approval")))
+    assert out["decision"] == "warn" and out["requires_approval"] is True and out["exit_code"] == 1
+    r = next(r for r in out["reasons"] if r["rule"] == "metric.correctness")
+    assert r["kind"] == "inconclusive" and "근거 부족" in r["message"] and "34건" in r["message"]
+    assert out["sample_size"]["correctness"]["worse_cases"] == 1 and out["sample_size"]["correctness"]["n_cases"] == 24
+    assert "(근거 부족)" in pol.markdown(out)
+
+
+def test_sample_size_two_worse_cases_keep_the_rule_severity():
+    """나빠진 케이스가 기준(2건) 이상이면 기존대로 규칙 심각도(fail). s16."""
+    out = pol.decide(_drop(2), pol.load(_ss_policy(min_worse_cases=2)))
+    assert out["decision"] == "fail" and "sample_size" not in out
+
+
+@pytest.mark.parametrize("action,decision,approval", [("fail", "fail", False), ("not_ready", "not_ready", False), ("warn", "warn", False),
+                                                      ("none", "pass", False)])
+def test_sample_size_action_is_the_teams_choice(action, decision, approval):
+    out = pol.decide(_drop(1), pol.load(_ss_policy(min_worse_cases=2, on_inconclusive=action)))
+    assert out["decision"] == decision and out["requires_approval"] is approval
+    assert out["sample_size"]["correctness"]["action"] == action
+    if action == "none":
+        assert not out["reasons"] and "근거 부족" in pol.markdown(out)
+
+
+def test_sample_size_absent_keeps_the_old_behavior():
+    raw = _ss_policy()
+    raw.pop("sample_size")
+    assert pol.decide(_drop(1), pol.load(raw))["decision"] == "fail"
+
+
+def test_sample_size_min_worse_cases_is_customizable():
+    out = pol.decide(_drop(2), pol.load(_ss_policy(min_worse_cases=3)))
+    assert out["decision"] == "warn" and out["sample_size"]["correctness"]["worse_cases"] == 2
+
+
+def test_sample_size_without_case_data_falls_back_to_the_rule():
+    res = _drop(1)
+    res["cases_diff"] = []
+    assert pol.decide(res, pol.load(_ss_policy(min_worse_cases=2)))["decision"] == "fail"
+
+
+@pytest.mark.parametrize("bad", [{"min_worse_cases": 0}, {"min_worse_cases": True}, {"on_inconclusive": "pass"}, {"other": 1}])
+def test_sample_size_invalid_values_rejected(bad):
+    with pytest.raises(pol.PolicyError):
+        pol.load(_ss_policy(**bad))
+
+
+def test_sample_size_cannot_loosen_a_locked_correctness_rule(tmp_path):
+    from arg import policy_resolve as prs
+    (tmp_path / "root.yaml").write_text(
+        "version: 1\nname: root\nsample_size: {min_worse_cases: 2, on_inconclusive: fail}\n"
+        "approval: {dataset_digest: null, thresholds_approved: false}\nrules:\n  - {metric: correctness, max_drop_pp: 3.0, locked: true}\n", encoding="utf-8")
+    (tmp_path / "team.yaml").write_text("version: 1\nname: team\ninherit: root.yaml\nsample_size: {min_worse_cases: 2, on_inconclusive: warn}\n", encoding="utf-8")
+    with pytest.raises(pol.PolicyError, match="locked"):
+        prs.resolve(tmp_path / "team.yaml")
+    (tmp_path / "team.yaml").write_text("version: 1\nname: team\ninherit: root.yaml\nsample_size: {min_worse_cases: 2, on_inconclusive: fail}\n", encoding="utf-8")
+    flat, _ = prs.resolve(tmp_path / "team.yaml")          # 같거나 엄격하면 된다
+    assert flat["sample_size"]["on_inconclusive"] == "fail"

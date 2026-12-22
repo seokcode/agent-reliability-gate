@@ -21,6 +21,7 @@ arg scenario run scenarios --policy examples/team-policies/policies/org-baseline
 - **정답 라벨**: `cases.jsonl` 의 `expected_label`. 바꾸면 데이터셋 지문이 바뀌어 다시 승인해야 한다.
 - **채점 방식**: 정답 일치(`correctness`)는 그대로 두고, 팀 기준은 평가 템플릿(`checks/*.yaml`)으로 더한다. 정규식·정확 일치 목록·도구 호출 순서를 YAML 로 선언한다.
 - **허용 하락 폭과 동작**: 팀 정책의 `rules.override`(예: `correctness` `max_drop_pp: 2.0`), `on_warn`, `severity`.
+- **표본 크기(근거 부족)**: `sample_size`. 조직 기본은 나빠진 케이스 2건 미만인 정답률 하락을 '근거 부족, 승인 대기'로 낸다. 팀은 `min_worse_cases` 와 `on_inconclusive`(none | warn | require_approval | not_ready | fail)를 덮어쓸 수 있다(s12, s27).
 - 작성법 전체: [docs/policy-authoring.md](../../docs/policy-authoring.md).
 
 ## 시나리오(실행 전에 기대 판정을 적었다)

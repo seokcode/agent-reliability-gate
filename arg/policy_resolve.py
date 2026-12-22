@@ -34,11 +34,25 @@ from . import policy as pol
 MAX_DEPTH = 5
 # 자식이 덮어쓸 수 있는 최상위 키(얕은 덮어쓰기). rules·approval·checks·mode 는 따로 처리한다
 SCALAR_KEYS = ("require_comparable", "on_warn", "improvement", "small_drop", "noise_method", "noninferiority", "budget", "description",
-               "judge_reliability", "human_review", "observe_integrity", "allowed_models", "approvers")
+               "judge_reliability", "human_review", "observe_integrity", "allowed_models", "approvers", "sample_size")
 TEAM_KEYS = {"version", "name", "inherit", "rules", "approval", "checks", "mode", "allow_team_observe", *SCALAR_KEYS}
 # 규칙을 완화하는 방향: 허용 하락·증가·최대값은 커지면 완화, 최소값은 작아지면 완화
 _LOOSER = {"max_drop_pp": 1, "max_increase_pct": 1, "max_value": 1, "min_value": -1}
 _SEV_RANK = {"fail": 2, "require_approval": 1, "warn": 0}
+
+
+_SAMPLE_RANK = {"fail": 4, "not_ready": 3, "require_approval": 2, "warn": 1, "none": 0}
+
+
+def _sample_size_loosens(root_cfg, child_cfg) -> bool:
+    """팀의 sample_size 가 조직 기본보다 하락 규칙을 약하게 하는가(근거 부족으로 보는 범위가 넓거나, 그때의 동작이 약하거나)."""
+    if not child_cfg:
+        return False
+    if not root_cfg:
+        return True
+    rm, cm = root_cfg.get("min_worse_cases", 2), child_cfg.get("min_worse_cases", 2)
+    ra, ca = root_cfg.get("on_inconclusive", "require_approval"), child_cfg.get("on_inconclusive", "require_approval")
+    return cm > rm or _SAMPLE_RANK.get(ca, 0) < _SAMPLE_RANK.get(ra, 0)
 
 
 def _read(path: pathlib.Path) -> dict:
@@ -248,11 +262,14 @@ def resolve(path, checks_dir=None) -> tuple[dict, list[chk_mod.Check]]:
         for k in SCALAR_KEYS:
             if k in d:
                 flat[k] = copy.deepcopy(d[k])
-                changed = changed or k in ("on_warn", "small_drop", "noise_method", "noninferiority", "budget", "require_comparable")
+                changed = changed or k in ("on_warn", "small_drop", "noise_method", "noninferiority", "budget", "require_comparable", "sample_size")
         if "mode" in d:
             if d["mode"] == "observe" and not allow_observe:
                 raise pol.PolicyError(f"{where}: 루트 정책이 allow_team_observe: true 를 주지 않아 팀 정책이 observe 를 켤 수 없다(#349)")
             flat["mode"] = d["mode"]
+        if "sample_size" in d and d is not root and _sample_size_loosens(root.get("sample_size"), d.get("sample_size")) \
+                and any(r.get("locked") and r.get("metric") == "correctness" and "max_drop_pp" in r for r in flat["rules"]):
+            raise pol.PolicyError(f"{where}: correctness 하락 규칙이 locked 라 sample_size 로 근거 부족 처리를 넓히거나 약하게 할 수 없다")
         if flat.get("require_comparable") is False and root.get("require_comparable", True) and any(r.get("locked") for r in root.get("rules") or []):
             raise pol.PolicyError(f"{where}: 고정 규칙이 있는 루트 정책의 require_comparable 은 끌 수 없다")
         for c in d.get("checks") or []:

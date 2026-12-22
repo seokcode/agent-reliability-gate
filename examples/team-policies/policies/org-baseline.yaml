@@ -7,6 +7,12 @@ require_comparable: true
 mode: enforce
 on_warn: pass
 checks: [pii_synthetic]
+# 표본 크기 규칙: correctness 하락이 나빠진 케이스 2건 미만(=1건)에만 기대면 fail 대신 '근거 부족'으로 보고 승인 대기(warn + 승인 필요)로 낸다.
+# 24건에서는 1건 = 4.17%p 라 허용 하락 3%p 로는 한 건만 틀려도 막히는데, 한 건은 표본으로서 근거가 약하다(s12, s27).
+# 팀이 바꿀 수 있다: min_worse_cases(근거로 볼 최소 나빠진 케이스 수), on_inconclusive(none | warn | require_approval | not_ready | fail).
+sample_size:
+  min_worse_cases: 2
+  on_inconclusive: require_approval
 approval:
   dataset_digest: null           # 예제는 승인 전이다. 시나리오 재현(arg scenario run)은 승인을 가정한다고 표시하고 돌린다
   thresholds_approved: false
