@@ -25,7 +25,7 @@ kubectl -n arg-ci delete secret arg-ci-runner-reg        # 등록 뒤에는 필�
 - 모든 `runs-on` 을 `[self-hosted, arg-ci]` 로 바꿨다.
 - `tests.yml`: `services: postgres` 를 빼고 사이드카를 쓴다.
 - `arg-pr-check.yml`: Trivy 를 `sudo dpkg -i` 대신 `dpkg-deb -x` 로 풀어 쓴다(러너에 sudo 권한 상승이 없다).
-- `publish-images.yml`: 꺼 둔다. 빌드에 Docker(buildx)가 필요한데 러너 파드에는 없다. 이미지는 `deploy/registryless/push-images.sh` 로 노드에 직접 넣는다.
+- `publish-images.yml`: push 마다 돌지 않고 수동 실행(또는 태그)에서만 돈다. 러너 파드에 Docker 가 없어 GitHub 호스티드 러너를 쓴다. 절차는 [image-supply-chain.md](image-supply-chain.md).
 
 ## 보안 전제
 - 비공개 저장소이고, fork PR 은 `arg-pr-eval` 이 건너뛴다. 공개 저장소로 바꾸면 fork PR 코드가 이 러너에서 돌 수 있으므로 **공개 전에 러너를 떼거나 fork PR 승인 필수 설정을 켠다.**
@@ -34,3 +34,4 @@ kubectl -n arg-ci delete secret arg-ci-runner-reg        # 등록 뒤에는 필�
 ## 한계
 - 러너 1개라 PR 이 몰리면 줄을 선다(PR 1개당 시험·PR 점검·PR 평가 합쳐 약 10분).
 - 노드가 2 vCPU · 3.8GB 라 시험 중에는 운영 API 응답이 느려질 수 있다.
+- **운영 파드 재시작 사고(#501):** 2026-12-22 와 12-23 의 backend 시험(PostgreSQL 포함 pytest) 도중 k3s 저장소의 `Slow SQL` 이 62건·107건 쌓이고 API·웹·게이트웨이·DNS 파드가 재시작했다. 러너의 시험용 PostgreSQL 이 k3s 와 같은 디스크에 커밋마다 fsync 를 하고 있었다. 버리는 DB 이므로 2026-12-24 에 `fsync`·`synchronous_commit`·`full_page_writes` 를 껐다. 이 설정은 시험용 DB 에만 쓴다.

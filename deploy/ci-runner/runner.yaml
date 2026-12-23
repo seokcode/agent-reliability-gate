@@ -93,7 +93,8 @@ spec:
             - { name: POSTGRES_PASSWORD, value: ci-only-throwaway }    # test-only DB inside this pod, not reachable from outside
             - { name: POSTGRES_DB, value: arg }
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
-          args: ["-c", "listen_addresses=127.0.0.1"]
+          # Throwaway test DB on the same disk as k3s. With fsync on, the PostgreSQL tests stalled k3s and restarted production pods (#501).
+          args: ["-c", "listen_addresses=127.0.0.1", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
           securityContext: { runAsUser: 999, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           resources:
             requests: { cpu: 50m, memory: 128Mi }
