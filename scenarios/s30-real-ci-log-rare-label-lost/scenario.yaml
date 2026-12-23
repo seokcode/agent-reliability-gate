@@ -1,0 +1,24 @@
+id: s30-real-ci-log-rare-label-lost
+title: '실제 CI 로그: 드문 라벨(network_timeout)을 프롬프트에서 지운 PR'
+source:
+  kind: ci_data
+  url: https://doi.org/10.5281/zenodo.3632351
+  checked_at: '2026-12-24'
+  license: CC BY 4.0
+  summary: LogChunks(Brandt et al., MSR 2020)의 실제 CI 실패 로그 50건을 solar-mini4 로 3회씩
+    분류한 실제 출력(2026-12-22). 로그 본문은 data/ci/real/gate/cases.jsonl 에 있고 여기에는 케이스 id 만
+    둔다. 정답은 잠정 라벨.
+change: 프롬프트에서 network_timeout 설명 한 줄을 지움. 해당 3건(9호출)의 정답이 6 -> 0
+task: ci-log-root-cause
+repeats: 3
+models:
+  base: solar-mini4
+  head: solar-mini4
+recorded_at: '2026-12-22T12:15:08Z'
+expected:
+  org-baseline:
+    decision: fail
+  team-cost-sensitive:
+    decision: fail
+  team-pilot-observe:
+    decision: fail

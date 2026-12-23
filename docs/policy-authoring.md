@@ -189,6 +189,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 ### 7.7 작은 회귀와 흔들림 허용 폭
 
 - 케이스 수가 적으면 한 건의 변화가 흔들림 허용 폭(케이스 1건 분량)과 같아 통과할 수 있다. 반복이 1회이거나 그 케이스가 반복 사이에서 답이 갈리면 24건에서 1건(-4.17%p)은 허용 폭 4.1667%p 와 같아 통과하고, 2건(-8.33%p)부터 `fail` 이다(s16).
+- **`correctness` 만 두면 드문 라벨의 회귀를 놓친다.** 라벨 하나(50건 중 3건)를 전부 틀리게 만든 PR 을 6회씩 실행해 보니 `correctness` 규칙만으로는 36쌍 중 35쌍이 PASS 였고, `correctness_macro`(라벨별 평균) 경고 규칙을 더하니 36쌍 모두 표시됐다([실측](measurements/2026-12-22-real-log-gate.md)). 분류 과제면 두 규칙을 함께 둔다.
 - 반복이 2회 이상이고 바뀐 케이스가 반복마다 같은 결과면 흔들림이 아니므로 1건 하한을 쓰지 않는다. 24건 중 1건이 3회 모두 틀려지면(-4.17%p) `max_drop_pp: 3` 을 넘는다(s12, s27).
 - 다만 나빠진 케이스가 1건뿐이면 그 모델이 그 입력을 확실히 틀린다는 것만 알 뿐, 전체 정답률이 4%p 떨어진다는 근거로는 약하다. 정책 `sample_size` 로 이런 하락을 `fail` 대신 **근거 부족**(사유 kind `inconclusive`, 화면·PR 코멘트에 "(근거 부족)")으로 낼 수 있다:
 
@@ -227,7 +228,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - **`inherit` 의 `../`**: 경로는 상속을 쓰는 정책 파일이 있는 폴더 기준이고 `../` 하나가 폴더 한 단계 위다. 예: `teams/a/policy.yaml` 이 `org/org-baseline.yaml` 을 상속하면 `inherit: ../../org/org-baseline.yaml`. 이름(`inherit: org-baseline`)은 정책과 같은 폴더에서 `org-baseline.yaml` 을 찾는다. 절대 경로는 거절한다.
 - **`allowed_models.models`**: 이름 목록이 아니라 glob 이다(`fnmatch`). 비교 대상은 결과에 기록된 요청 모델명, 응답 모델명, 게이트웨이 모델명이고 ARG 가 `모델@호스트` 형태로 합치지 않는다. 기록된 이름 그대로 쓴다. 예: `models: ["gpt-*", "solar-pro4"]`. 호스트까지 구분하려면 게이트웨이가 호스트가 든 이름을 기록해야 한다.
 - **모르는 키는 오류다**: 최상위, `approval` 블록, 규칙 항목에 ARG 가 모르는 키(오타, 없는 설정)가 있으면 정책을 거절한다. 설명은 `#` 주석으로 적는다. 승인 근거는 `approval.evidence_ref`, `approvers` 는 최상위다. 이전 버전에서 통과하던 정책도 거절될 수 있다.
-- **`approvers`**: ARG 가 인증한 사용자 이름(principal) 문자열이다. 이메일이나 표시 이름이 아니라 API 토큰·로그인에 쓰는 이름이다. 모르면 비워 두고(역할 approver 면 누구나 승인) 운영자에게 이름을 묻는다.
+- **`approvers`**: ARG 가 인증한 사용자 이름(principal) 문자열이다. 이메일이나 표시 이름이 아니라 API 토큰·로그인에 쓰는 이름이다. 모르면 `approvers` 줄을 적지 않고(역할 approver 면 누구나 승인) 운영자에게 이름을 묻는다. 빈 목록(`approvers: []`)은 오류다.
 - **자체 러너의 비교 파일(`cmp.json`)**: 손으로 쓰지 않는다. 두 결과 문서(`arg-result` 형식)를 만든 뒤 `arg compare base.json head.json --out-dir out --name cmp` 로 만든다(`out/cmp.json` 과 마크다운이 생긴다)(`docs/ci-runner.md`).
 - **라벨 없는 팀의 첫 승인**: CI 분석 형식 케이스가 있으면 모델 실행 없이 `arg policy approve --cases`, 아니면 `--from-cmp`/`--dataset-digest`(7.1). 승인 뒤의 결정 값은 위 7.4 표를 따른다.
 - **사내 판정 모델**: `ARG_GATEWAY_URL`·`ARG_GATEWAY_KEY` 로 사내 게이트웨이를 가리키고 `--judge <사내 모델 이름>` 을 쓴다(9.1). 판정 호출 데이터는 사내 밖으로 나가지 않는다.

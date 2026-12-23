@@ -176,7 +176,15 @@ def test_make_agent_fn_sums_usage_from_nested_complete(sink):
     assert r["text"] == "ab" and r["prompt_tokens"] == 20 and r["completion_tokens"] == 6 and r["cost_header"] == pytest.approx(0.002)
     assert r["response_model"] == "solar-pro4-260806" and r["entry_calls"] == 2
     plain = sdk_entry.make_agent_fn(lambda log: "other")({"id": "c", "evidence": "x"}, 1)
-    assert plain["text"] == "other" and plain["cost_header"] is None and plain["prompt_tokens"] == 0 and plain["entry_calls"] == 0
+    assert plain["text"] == "other" and plain["cost_header"] is None and plain["entry_calls"] == 0
+    assert plain["prompt_tokens"] is None and plain["completion_tokens"] is None          # 기록이 없으면 0 이 아니라 모름
+
+
+def test_token_guard_stops_when_entry_tokens_are_unknown():
+    from arg.budget import BudgetExceeded, BudgetGuard
+    BudgetGuard(max_cost_usd=1.0).add(None, None, 0.1)          # 토큰 상한이 없으면 막지 않는다
+    with pytest.raises(BudgetExceeded):
+        BudgetGuard(max_tokens=100).add(None, None, None)
 
 
 def test_load_entry_validates_spec(tmp_path, monkeypatch):
@@ -206,6 +214,15 @@ def test_arg_run_entry_end_to_end_without_any_model_call(tmp_path, monkeypatch, 
     doc = json.loads(out.read_text(encoding="utf-8"))
     corr = [m for m in doc["summary"]["metrics"] if m["name"] == "correctness"][0]
     assert corr["mean"] == 1.0 and len(doc["cases"]) == 2
+    # 토큰을 모르면 0 이 아니라 모름으로 남고, 토큰 상한이 있는 정책은 통과시키지 않는다
+    tok = [m for m in doc["summary"]["metrics"] if m["name"] == "tokens"][0]
+    assert tok["mean"] is None and doc["summary"]["usage"]["total_tokens"] is None
+    assert doc["cases"][0]["usage"]["tokens"] == {"prompt": None, "completion": None}
+    assert [m["availability"] for m in doc["cases"][0]["metrics"] if m["name"] == "tokens"] == ["missing"]
+    from arg import compare as cp, policy as pol
+    policy = pol.load({"version": 1, "name": "t", "budget": {"max_run_tokens": 1000}, "rules": [{"metric": "correctness", "max_drop_pp": 3.0}]})
+    d = pol.decide(cp.compare(doc, doc), policy)
+    assert any(r["rule"] == "budget.run_tokens" and r["severity"] == "not_ready" for r in d["reasons"])
     assert cli.main(["run", "--ref", "x", "--cases", str(cases), "--no-trace"]) == 2          # entry 도 model/prompt 도 없으면 오류
 
 

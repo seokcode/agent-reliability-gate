@@ -41,12 +41,13 @@ def make_agent_fn(spec_or_fn):
         finally:
             capture_stop()
         text = text if isinstance(text, str) else ("" if text is None else str(text))
-        pt = [r.get("prompt_tokens") for r in rec_list if r.get("prompt_tokens") is not None]
-        ct = [r.get("completion_tokens") for r in rec_list if r.get("completion_tokens") is not None]
+        def total(key):       # 기록이 없거나 하나라도 모르면 합계도 모름(None). 0 으로 두면 토큰 상한을 잘못 통과한다
+            v = [r.get(key) for r in rec_list]
+            return sum(v) if v and None not in v else None
         costs = [r["cost"] for r in rec_list if r.get("cost") is not None]
         known_cost = bool(rec_list) and len(costs) == len(rec_list)
         models = [r.get("model_response") or r.get("model_requested") for r in rec_list if r.get("model_response") or r.get("model_requested")]
-        return {"text": text, "prompt_tokens": sum(pt), "completion_tokens": sum(ct),
+        return {"text": text, "prompt_tokens": total("prompt_tokens"), "completion_tokens": total("completion_tokens"),
                 "cost_header": (sum(costs) if known_cost and not any(r.get("cost_estimated") for r in rec_list) else None),
                 "cost_estimate": (sum(costs) if known_cost and any(r.get("cost_estimated") for r in rec_list) else None),
                 "finish_reason": None, "latency_ms": (time.time() - t0) * 1000.0, "litellm_call_id": None,

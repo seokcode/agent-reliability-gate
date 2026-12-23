@@ -184,6 +184,9 @@ def cmd_run(a):
                          prompt_ref=a.prompt_ref, prompt_source=a.prompt_source,
                          prompt_text=(_agent_text if (_agent_res is not None or _agent_fn is not None) else None), agent_fn=_agent_fn,
                          review=_review_cfg(a.review_config))
+    except runner.CasesError as e:
+        print(f"arg run: 케이스 파일을 읽지 못했다(에이전트 호출 0회): {e}", file=sys.stderr)
+        return 2
     except BudgetExceeded as e:
         print(f"예산 상한으로 실행을 멈췄다(결과 파일은 쓰지 않음): {e}", file=sys.stderr)
         return 1

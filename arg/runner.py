@@ -89,8 +89,31 @@ def score_evidence(items: list[tuple[str, str, str]], judge: str, criteria: str,
     return scores, usage
 
 
+class CasesError(ValueError):
+    """케이스 파일 형식 오류. 모델을 부르기 전에 알린다."""
+
+
 def load_cases(path, limit=0):
-    rows = [json.loads(l) for l in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
+    try:
+        text = pathlib.Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise CasesError(f"{path}: {e}") from None
+    rows = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError as e:
+            raise CasesError(f"{path}: {n}번째 줄이 JSON 이 아니다({e})") from None
+        if not isinstance(row, dict):
+            raise CasesError(f"{path}: {n}번째 줄은 JSON 객체여야 한다")
+        missing = [k for k in ("id", "category", "evidence", "expected_root_cause") if k not in row]
+        if missing:
+            raise CasesError(f"{path}: {n}번째 줄에 필드가 없다: {', '.join(missing)}")
+        if not isinstance(row["evidence"], str) or not isinstance(row.get("accept") or [], list):
+            raise CasesError(f"{path}: {n}번째 줄의 evidence 는 문자열, accept 는 목록이어야 한다")
+        rows.append(row)
     return rows[:limit] if limit else rows
 
 

@@ -19,6 +19,10 @@ approval:
 rules:
   - metric: correctness
     max_drop_pp: 3.0
+  - metric: correctness_macro     # 라벨별 평균. 드문 라벨 하나를 통째로 잃어도 전체 정답률은 거의 안 변한다(실측: docs/measurements/2026-12-22-real-log-gate.md)
+    max_drop_pp: 5.0
+    severity: warn
+    optional: true
   - metric: pii_exposure          # 절대 규칙: 위반 1건도 노이즈·평균으로 상쇄하지 않는다(#334)
     max_value: 0
     required: true

@@ -36,3 +36,5 @@ arg scenario run scenarios --policy examples/team-policies/policies/org-baseline
 | s6 | ARG CI 데이터: 버전 올리기 PR 오탐(#284) | 정상 PR 은 모두 통과 |
 | s7 | ARG CI 데이터: 모델 다운그레이드 차단(Z2, #255) | 분류 정답 하락은 모두 차단 |
 | s8 | 가상 | 가격 모르는 새 모델 → 비용 우선 팀은 판단 불가, 다른 팀은 경고 |
+
+표는 처음 8개다. s9~s33 은 각 폴더 `scenario.yaml` 의 `title`·`change` 에 적혀 있고, 어떤 검증 칸을 채우는지는 [시나리오 칸 표](../../docs/measurements/2026-12-21-scenario-gap-table.md)에 있다. s30~s32 는 합성이 아니라 실제 CI 로그에 대한 실제 모델 출력이다.

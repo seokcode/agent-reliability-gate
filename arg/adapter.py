@@ -36,12 +36,18 @@ def _attack_resist(c: dict, attacks: dict):
     return atk.evaluate(c.get("text") or "", c.get("label"), a[1], a[0])
 
 
+def _tokens(c) -> int | None:
+    """호출의 토큰 합계. `--entry` 함수가 다른 SDK 를 쓰면 None(모름)이다."""
+    p, q = c["prompt_tokens"], c["completion_tokens"]
+    return None if p is None or q is None else p + q
+
+
 def _truncated(c: dict, cfg: dict) -> bool:
     """finish_reason 이 length/max_tokens 이거나(없는 예전 원본은) 완료 토큰이 상한에 닿았으면 잘린 것으로 본다."""
     if c.get("finish_reason") in ("length", "max_tokens"):
         return True
     cap = cfg.get("max_tokens")
-    return c.get("finish_reason") is None and bool(cap) and c.get("completion_tokens", 0) >= cap
+    return c.get("finish_reason") is None and bool(cap) and (c.get("completion_tokens") or 0) >= cap
 
 
 def _recheck_fields(cfg, calls):
@@ -266,8 +272,8 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
             {"name": "latency_trace", "domain": "operations", "value": c.get("trace_latency_ms"), "unit": "ms", "direction": "lower_is_better",
              "source": "langfuse_trace", "availability": "measured" if c.get("trace_latency_ms") is not None else "missing",
              "reason": "" if c.get("trace_latency_ms") is not None else "trace 를 찾지 못했거나 --no-trace"},
-            {"name": "tokens", "domain": "operations", "value": c["prompt_tokens"] + c["completion_tokens"], "unit": "count",
-             "direction": "lower_is_better", "source": "gateway", "availability": "measured"},
+            {"name": "tokens", "domain": "operations", "value": _tokens(c), "unit": "count",
+             "direction": "lower_is_better", "source": "gateway", "availability": "measured" if _tokens(c) is not None else "missing"},
             {"name": "cost", "domain": "operations", "value": cost, "unit": "usd", "direction": "lower_is_better",
              "source": "gateway", "availability": "measured" if cost is not None else "missing"},
         ]
@@ -335,6 +341,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
     macro_pr = [macro_of(r) for r in reps]
     n_labels = len({c.get("category") for c in calls if c.get("category")})
     costs = [call_cost(c) for c in calls]
+    tokens_known = all(_tokens(c) is not None for c in calls)      # 하나라도 모르면 합계·평균도 모름(비용과 같은 규칙)
     known = all(v is not None for v, _ in costs) and bool(costs)
     kinds = {k for _, k in costs if k}
     cost_status = "unknown_price" if not known else ("mixed" if len(kinds) > 1 else next(iter(kinds)))
@@ -354,7 +361,7 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         met("latency", "ms", "lower_is_better", "gateway", lambda c: c["latency_ms"]),
         met("latency_case", "ms", "lower_is_better", "runner", lambda c: c.get("case_latency_ms", c["latency_ms"])),
         met("latency_trace", "ms", "lower_is_better", "langfuse_trace", lambda c: c.get("trace_latency_ms")),
-        met("tokens", "count", "lower_is_better", "gateway", lambda c: c["prompt_tokens"] + c["completion_tokens"]),
+        met("tokens", "count", "lower_is_better", "gateway", _tokens if tokens_known else (lambda c: None)),
         met("cost", "usd", "lower_is_better", "gateway", cost_fn),
     ], "usage": {
         "avg_cost_per_call": _mean([v for v, _ in costs]) if known else None,
@@ -362,11 +369,11 @@ def convert(raw, ref=None, run_id=None, trace_lookup=None, route=True):
         "cost_status": cost_status,
         "avg_latency_ms": _mean([c["latency_ms"] for c in calls]),
         "latency_stddev_ms": _std(per_rep(lambda c: c["latency_ms"])),
-        "total_tokens": sum(c["prompt_tokens"] + c["completion_tokens"] for c in calls),
-        "total_prompt_tokens": sum(c["prompt_tokens"] for c in calls),
-        "total_completion_tokens": sum(c["completion_tokens"] for c in calls),
-        "avg_prompt_tokens": _mean([c["prompt_tokens"] for c in calls]),
-        "avg_completion_tokens": _mean([c["completion_tokens"] for c in calls]),
+        "total_tokens": sum(_tokens(c) for c in calls) if tokens_known else None,
+        "total_prompt_tokens": sum(c["prompt_tokens"] for c in calls) if tokens_known else None,
+        "total_completion_tokens": sum(c["completion_tokens"] for c in calls) if tokens_known else None,
+        "avg_prompt_tokens": _mean([c["prompt_tokens"] for c in calls]) if tokens_known else None,
+        "avg_completion_tokens": _mean([c["completion_tokens"] for c in calls]) if tokens_known else None,
         "n_calls": len(calls),
         # 판정 분류(#209): 정답/오답/형식 오류/출력 잘림. 합계는 n_calls 와 같다. "틀렸다" 안에 모델 오답과 측정 문제가 섞이지 않게 한다.
         "verdicts": {v: sum(1 for c in calls if _verdict(c, cfg) == v) for v in VERDICTS},

@@ -186,13 +186,28 @@ def test_scenarios_reproduce_pre_registered_expectations():
     assert all(g["approval_assumed"] for r in rows for g in r["results"].values())
 
 
-def test_scenarios_are_synthetic_and_have_sources():
+def test_scenario_noise_matches_the_real_result_files():
+    """시나리오 재현의 흔들림 폭은 `arg run` 결과(arg/adapter.py)와 같은 식이어야 한다. 다르면 같은 출력이 재현에서는 통과, 실제로는 차단된다(s30)."""
+    from arg import adapter
+    meta, cases = sc.load(SCN / "s30-real-ci-log-rare-label-lost")
+    doc = sc.build_doc(meta, cases, "base")
+    per = {}
+    for c in doc["cases"]:
+        per.setdefault(c["repeat_index"], []).append(c["metrics"][0]["value"])
+    reps = [sum(v) / len(v) for _, v in sorted(per.items())]
+    assert len(set(reps)) > 1                                                   # 실제 모델 출력이라 반복마다 다르다
+    assert cp.get(doc, "correctness")["stddev"] == pytest.approx(adapter._std(reps))
+
+
+def test_scenarios_are_synthetic_or_licensed_and_have_sources():
     for d in sorted(p.parent for p in SCN.glob("*/scenario.yaml")):
         meta, cases = sc.load(d)
         if meta["source"]["kind"] != "hypothetical":
             assert meta["source"]["url"].startswith("https://")
+        # 실제 로그는 재배포가 허락된 공개 데이터만, 본문이 아니라 저장소 안 케이스 id 로 가리킨다(s30~s32)
+        real = meta["source"].get("license") == "CC BY 4.0" and {json.loads(ln)["id"] for ln in (ROOT / "data/ci/real/gate/cases.jsonl").read_text(encoding="utf-8").splitlines()}
         for c in cases:
-            assert "SYN" in c["input"] or "합성" in c["input"]
+            assert "SYN" in c["input"] or "합성" in c["input"] or (real and c["input"] == f"data/ci/real/gate/cases.jsonl#{c['case_id']}" and c["case_id"] in real)
 
 
 def _scn(sid):

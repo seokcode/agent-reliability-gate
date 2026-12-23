@@ -90,7 +90,7 @@ class Policy:
     human_review: dict = field(default_factory=dict)        # 선택(#336): 사람 검토 대기 케이스가 있을 때의 동작(팀이 정함)
     observe_integrity: str = "record"                       # #349: 관찰 모드의 무결성 오류 처리(record|block)
     allowed_models: dict = field(default_factory=dict)      # 선택(P5): 허용 모델·제공자 이름 목록(glob)과 밖일 때 동작. ARG 는 제공자의 데이터 처리를 판단하지 않고 팀이 정한 목록과 일치하는지만 본다
-    approvers: list = field(default_factory=list)           # 선택(P3): 승인(override)할 수 있는 사용자(principal subject) 목록. 비어 있으면 프로젝트 approver 역할이면 누구나(기존 동작)
+    approvers: list = field(default_factory=list)           # 선택(P3): 승인(override)할 수 있는 사용자(principal subject) 목록. 정책에 적지 않으면(빈 목록은 거절) 프로젝트 approver 역할이면 누구나(기존 동작)
 
     sample_size: dict = field(default_factory=dict)         # 선택: 나빠진 케이스가 너무 적은 correctness 하락을 '근거 부족'으로 낼지와 그 동작. 없으면 꺼짐(기존 동작)
 

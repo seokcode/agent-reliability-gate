@@ -1,0 +1,19 @@
+id: s33-invoice-amount-extraction-truncated
+title: '다른 과제(청구서 금액 추출): 천 단위 쉼표 뒤를 잘라 버리는 PR'
+source:
+  kind: hypothetical
+  summary: 분류가 아닌 추출 과제에서도 같은 규칙으로 회귀를 잡는지 본다.
+change: 출력 후처리가 바뀌어 30건 중 3건의 금액이 쉼표 앞자리만 남음(-10.0%p)
+task: invoice-amount-extraction
+repeats: 3
+models:
+  base: model-a
+  head: model-a
+recorded_at: '2026-12-24T00:00:00Z'
+expected:
+  org-baseline:
+    decision: fail
+  team-cost-sensitive:
+    decision: fail
+  team-pilot-observe:
+    decision: fail

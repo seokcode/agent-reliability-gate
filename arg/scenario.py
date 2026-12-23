@@ -17,7 +17,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import math
 import pathlib
 
 import yaml
@@ -26,6 +25,7 @@ from . import checks as chk_mod
 from . import compare as cp
 from . import policy as pol
 from . import policy_resolve as pr
+from .adapter import _mean, _std      # 실제 결과 파일과 같은 평균·흔들림 식을 쓴다
 
 DECISIONS = ("pass", "warn", "fail", "not_ready")
 
@@ -66,19 +66,6 @@ def _records(c: dict, side: str, repeats: int) -> list[dict]:
     if isinstance(r, list) and len(r) == repeats and all(isinstance(x, dict) for x in r):
         return r
     raise ScenarioError(f"케이스 {c.get('case_id')}: {side} 는 기록 하나 또는 반복 수({repeats})만큼의 목록이어야 한다")
-
-
-def _mean(xs):
-    xs = [x for x in xs if x is not None]
-    return sum(xs) / len(xs) if xs else None
-
-
-def _std(xs):
-    xs = [x for x in xs if x is not None]
-    if len(xs) < 2:
-        return 0.0 if xs else None
-    m = sum(xs) / len(xs)
-    return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
 
 
 def dataset_digest(meta: dict, cases: list[dict]) -> str:

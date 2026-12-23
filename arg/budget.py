@@ -35,10 +35,13 @@ class BudgetGuard:
             if self.max_cost is not None and self.cost >= self.max_cost:
                 raise BudgetExceeded(f"비용 상한 ${self.max_cost:g} 에 도달했다(사용 ${self.cost:.6f}, 호출 {self.calls}회)")
 
-    def add(self, prompt_tokens: int, completion_tokens: int, cost: float | None) -> None:
+    def add(self, prompt_tokens: int | None, completion_tokens: int | None, cost: float | None) -> None:
         with self._lock:
             self.calls += 1
-            self.tokens += int(prompt_tokens) + int(completion_tokens)
+            if prompt_tokens is not None and completion_tokens is not None:
+                self.tokens += int(prompt_tokens) + int(completion_tokens)
+            elif self.max_tokens is not None:
+                raise BudgetExceeded("토큰 상한이 있는데 이 호출의 토큰 수를 알 수 없다(--entry 함수가 arg.sdk.complete 를 쓰지 않음?)")
             if self.max_cost is not None:
                 if cost is None:
                     raise BudgetExceeded("비용 상한이 있는데 이 호출의 비용을 알 수 없다(가격 미등록?)")

@@ -1,0 +1,24 @@
+id: s32-real-ci-log-no-change
+title: '실제 CI 로그: 바꾼 것이 없는 PR(실제 모델의 흔들림만 있음)'
+source:
+  kind: ci_data
+  url: https://doi.org/10.5281/zenodo.3632351
+  checked_at: '2026-12-24'
+  license: CC BY 4.0
+  summary: LogChunks(Brandt et al., MSR 2020)의 실제 CI 실패 로그 50건을 solar-mini4 로 3회씩
+    분류한 실제 출력(2026-12-22). 로그 본문은 data/ci/real/gate/cases.jsonl 에 있고 여기에는 케이스 id 만
+    둔다. 정답은 잠정 라벨.
+change: 프롬프트 변경 없음. 같은 설정으로 다시 실행한 실제 출력이라 호출 2건의 정오가 뒤바뀌었다
+task: ci-log-root-cause
+repeats: 3
+models:
+  base: solar-mini4
+  head: solar-mini4
+recorded_at: '2026-12-22T12:15:08Z'
+expected:
+  org-baseline:
+    decision: pass
+  team-cost-sensitive:
+    decision: pass
+  team-pilot-observe:
+    decision: pass
