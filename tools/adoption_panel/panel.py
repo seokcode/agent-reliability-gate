@@ -40,6 +40,10 @@ class PanelError(ValueError):
 
 def _alloc(items: list[dict], n: int) -> list[str]:
     """share 비율대로 n 칸을 나눈다(최대 나머지 방식). 합이 정확히 n."""
+    for i in items:
+        v = i.get("share")
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v < float("inf"):
+            raise PanelError(f"share 는 0 이상 숫자여야 한다: {i.get('name')}={v!r}")
     total = sum(float(i["share"]) for i in items)
     if total <= 0:
         raise PanelError("share 합이 0 보다 커야 한다")
@@ -84,7 +88,15 @@ def _assign_scenarios(n: int, ids: list[str], rng, k: int = PER_TEAM_SCENARIOS) 
 
 
 def init(teams_path, n: int, seed: int, out_dir, scn_root=None) -> dict:
-    prof = json.loads(pathlib.Path(teams_path).read_text(encoding="utf-8"))
+    # 이전 답이 남은 폴더에 카드를 새로 나누면 다른 시드의 답이 새 카드의 답으로 집계된다
+    if any((pathlib.Path(out_dir) / "teams").glob("*/*")) or (pathlib.Path(out_dir) / "run.json").exists():
+        raise PanelError(f"{out_dir} 에 이전 팀 답이나 결과가 있다. 다른 --out 을 쓰거나 이전 폴더를 옮긴 뒤 다시 한다")
+    try:
+        prof = json.loads(pathlib.Path(teams_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise PanelError(f"{teams_path} 를 읽지 못했다: {e}") from None
+    if not isinstance(prof, dict):
+        raise PanelError(f"{teams_path} 는 JSON 객체여야 한다")
     for k in ("segments", "stacks", "risk_profiles", "constraints"):
         if not prof.get(k):
             raise PanelError(f"teams.json 에 {k} 가 없다")
@@ -253,10 +265,16 @@ def _check_team(tdir: pathlib.Path, team_id: str, ids: list[str]) -> list[str]:
         except ValueError:
             errs.append(f"{name} JSON 아님")
             continue
+        if not isinstance(d, dict):
+            errs.append(f"{name} 은 JSON 객체여야 한다")
+            continue
         if d.get("author") != team_id:
             errs.append(f"{name} author 가 {team_id} 가 아니다(진행자가 대신 쓴 답은 받지 않는다)")
         if name == "expected.json":
             exp = d.get("expected") or {}
+            if not isinstance(exp, dict):
+                errs.append("expected.json 의 expected 는 객체여야 한다")
+                continue
             miss = [i for i in ids if i not in exp]
             bad = [i for i, v in exp.items() if not isinstance(v, dict) or v.get("decision") not in DECISIONS]
             if miss:
@@ -264,8 +282,9 @@ def _check_team(tdir: pathlib.Path, team_id: str, ids: list[str]) -> list[str]:
             if bad:
                 errs.append(f"expected.json 판정 값이 틀린 시나리오 {bad}")
         else:
-            for it in d.get("items") or []:
-                if set(FRICTION_FIELDS) - set(it) or it.get("reason_code") not in REASON_CODES:
+            items = d.get("items") or []
+            for it in items if isinstance(items, list) else [None]:
+                if not isinstance(it, dict) or set(FRICTION_FIELDS) - set(it) or it.get("reason_code") not in REASON_CODES:
                     errs.append("friction.json 항목 형식이 틀렸다")
                     break
     return errs

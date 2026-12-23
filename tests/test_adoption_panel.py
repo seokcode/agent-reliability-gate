@@ -98,3 +98,39 @@ def test_team_prompts_never_expose_expected(tmp_path):
     for f in list((tmp_path / "prompts").glob("*.md")) + list((tmp_path / "scenarios_public").glob("*.md")):
         txt = f.read_text(encoding="utf-8")
         assert "expected:" not in txt and "team-support-strict" not in txt and "decision:" not in txt
+
+
+# founder-skill 평가(#495)에서 찾은 결함이 우리 패널 도구에도 있었다: P27, P09, P13, P22, L09
+def test_reinit_refuses_when_old_answers_exist(tmp_path):
+    panel.init(TEAMS, 2, 1, tmp_path)
+    panel.init(TEAMS, 2, 2, tmp_path)                                         # 답이 없으면 다시 나눠도 된다
+    _write_team(tmp_path, "team-01", BASE / "org-baseline.yaml", {})
+    before = (tmp_path / "state.json").read_text(encoding="utf-8")
+    with pytest.raises(panel.PanelError, match="이전"):
+        panel.init(TEAMS, 2, 3, tmp_path)
+    assert (tmp_path / "state.json").read_text(encoding="utf-8") == before      # 상태도 답도 그대로 둔다
+    assert (tmp_path / "teams" / "team-01" / "expected.json").exists()
+
+
+@pytest.mark.parametrize("share", [-0.5, "많이", None, float("nan")])
+def test_alloc_rejects_bad_share(share):
+    with pytest.raises(panel.PanelError):
+        panel._alloc([{"name": "a", "share": 1.0}, {"name": "b", "share": share}], 4)
+
+
+@pytest.mark.parametrize("text", ["{", "[]", "null"])
+def test_broken_teams_file_is_reported_not_a_traceback(tmp_path, capsys, text):
+    f = tmp_path / "teams.json"
+    f.write_text(text, encoding="utf-8")
+    assert panel.main(["init", "--teams", str(f), "--n", "2", "--out", str(tmp_path / "p")]) == 2
+    assert "panel:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["expected.json", "friction.json"])
+@pytest.mark.parametrize("text", ["null", "3", "[1]", '{"author": "team-01", "expected": [1], "items": 3}', '{"author": "team-01", "expected": 5, "items": ["x"]}'])
+def test_check_reports_answers_that_are_not_the_right_shape(tmp_path, name, text):
+    st = panel.init(TEAMS, 1, 1, tmp_path)
+    _write_team(tmp_path, "team-01", BASE / "org-baseline.yaml", {i: {"decision": "pass", "reason": "x"} for i in st["cards"][0]["scenarios"]})
+    assert panel.check(tmp_path, SCN) == {}
+    (tmp_path / "teams" / "team-01" / name).write_text(text, encoding="utf-8")
+    assert "team-01" in panel.check(tmp_path, SCN)
