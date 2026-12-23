@@ -91,6 +91,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VITE_ARG_API_URL=${{ inputs.web_api_url }}
+          # apt 보안 업데이트 단계가 캐시되면 새 수정판이 안 들어간다.
+          no-cache: ${{ matrix.image == 'arg-pg-client' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       # 취약점 스캔 게이트(#5, #7): 게시한 digest 를 다시 당겨 스캔하고 HIGH/CRITICAL 이 있으면 실패시킨다.
