@@ -38,3 +38,4 @@ kubectl -n arg-ci delete secret arg-ci-runner-reg        # 등록 뒤에는 필�
   - 원인은 메모리다. FastAPI 의 전역 캐시가 시험마다 만든 앱을 붙잡아 pytest 가 계속 커졌고(로컬 813MB, PostgreSQL 시험 제외), swap 이 없는 노드가 파일 캐시를 버리고 디스크에서 되읽느라 k3s 저장소가 멈췄다. 측정값은 메모리 압박 full 5분 평균 21.7%, IO 압박 full 43%.
   - 처음에는 시험용 PostgreSQL 의 fsync 를 의심해 껐지만 다음 실행에서 555건으로 재발했다. 틀린 진단이었다. 버리는 DB 라 설정은 그대로 둔다.
   - 고침: `tests/api/conftest.py` 가 시험마다 캐시를 비운다(로컬 최고 340MB). `tests/api/test_app_memory.py` 가 재발을 잡는다.
+  - 확인(run 51473300287): 같은 시험 전체를 도는 동안 `Slow SQL` 2건, 파드 재시작 0건, 시험 후반 pytest 최고 480MB, 노드 여유 메모리 약 1GB. 한 번의 실행이다. 재발하면 시험 프로세스 메모리부터 본다.
