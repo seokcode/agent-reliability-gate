@@ -279,7 +279,7 @@ def test_otlp_headers_without_endpoint_fail_instead_of_being_silently_ignored():
 def test_local_postgres_with_netpol_allows_only_app_pods_to_reach_the_db():
     """localPostgres.enabled + networkPolicy.enabled 일 때 default-deny 가 로컬 DB 파드에도 적용되어 API 가 DB 에 접속하지 못했다
     (k3d 에서 arg-api 가 Ready 가 되지 않음). 로컬 DB 파드로 향하는 5432 ingress 를 API·마이그레이션·백업 파드에만 허용해야 한다."""
-    out = render("--set", "image.allowTag=true", "--set", "networkPolicy.enabled=true", "--set", "networkPolicy.dbNamespace=arg-app",
+    out = render("--set", "image.allowTag=true", "--set", "networkPolicy.enabled=true", "--set", "web.proxyApi=false",
                  "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "backup.enabled=true", values=LOCAL)
     assert out.returncode == 0, out.stderr
     ds = [d for d in yaml.safe_load_all(out.stdout) if d]
@@ -288,7 +288,7 @@ def test_local_postgres_with_netpol_allows_only_app_pods_to_reach_the_db():
     rule = np["spec"]["ingress"][0]
     assert rule["ports"] == [{"port": 5432, "protocol": "TCP"}]
     sources = {r["podSelector"]["matchLabels"]["app.kubernetes.io/name"] for r in rule["from"]}
-    assert sources == {"arg-api", "arg-migrate", "arg-db-backup"}                      # 웹·평가 Job 은 DB 에 접속할 수 없다
+    assert sources == {"arg-api", "arg-migrate", "arg-bootstrap-admin", "arg-db-backup"}                      # 웹·평가 Job 은 DB 에 접속할 수 없다
     assert not any("namespaceSelector" in r for r in rule["from"])                      # 다른 네임스페이스에서는 열지 않는다
 
 
@@ -305,7 +305,7 @@ def test_prometheus_renders_only_when_enabled_and_is_internal_only():
     assert "arg-prometheus" not in off.stdout
     on = render("--set", "image.allowTag=true", "--set", "observability.prometheus.enabled=true",
                 "--set", "networkPolicy.enabled=true", "--set", "networkPolicy.kubeApiCidr=10.0.0.1/32",
-                "--set", "api.executor=noop", values=LOCAL)
+                "--set", "api.executor=noop", "--set", "web.proxyApi=false", values=LOCAL)
     ds = [d for d in yaml.safe_load_all(on.stdout) if d]
     prom = [d for d in ds if d["metadata"].get("name", "").startswith("arg-prometheus")]
     kinds = {d["kind"] for d in prom}
@@ -345,7 +345,7 @@ def test_model_key_secret_name_is_configurable_and_reaches_the_api_environment()
 # ---- #72: 게이트웨이·외부 DB egress, 백업 파드 egress ---------------------------------------------------------
 
 def policies(*extra, values=LOCAL, backup=True):
-    out = render("--set", "image.allowTag=true", "--set", "networkPolicy.enabled=true", "--set", "networkPolicy.dbNamespace=arg-app",
+    out = render("--set", "image.allowTag=true", "--set", "networkPolicy.enabled=true", "--set", "web.proxyApi=false",
                  "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", f"backup.enabled={'true' if backup else 'false'}", *extra, values=values)
     assert out.returncode == 0, out.stderr
     return {d["metadata"]["name"] + ("@eval" if d["metadata"].get("namespace") == "arg-eval" else ""): d
@@ -426,10 +426,10 @@ def test_cloud_provider_values_never_bundle_postgres_and_share_one_db_secret(clo
     assert refs == {"arg-db-external"}
 
 
-def test_only_local_provider_enables_bundled_postgres():
+def test_only_local_and_single_server_quickstart_enable_bundled_postgres():
     enabled = {p.parent.name for p in PROVIDERS.glob("*/values.yaml")
                if (yaml.safe_load(p.read_text(encoding="utf-8")).get("localPostgres") or {}).get("enabled")}
-    assert enabled == {"local"}
+    assert enabled == {"local", "k3s"}      # k3s = 서버 1대 빠른 설치(체험·검증용, docs/cloud/quickstart.md)
 
 
 # ---- NetworkPolicy + 클러스터 밖 DB (2026-11-12 리뷰 지적) --------------------------------------------------
@@ -741,3 +741,45 @@ def test_db_ca_renders_nothing_by_default():
     for name, spec, c in _db_pods(docs()):
         assert "PGSSLROOTCERT" not in {e["name"] for e in c["env"]}, name
         assert all(v["name"] != "db-ca" for v in spec.get("volumes", [])), name
+
+
+# ---- 공개 전 첫 설치 점검: 번들 DB + NetworkPolicy(둘 다 차트 기본값)로 새 K3s 에 설치하면 API 가 DB 에 닿지 못했다 -------------
+
+QUICKSTART = CHART.parents[1] / "providers" / "k3s" / "values.yaml"
+
+
+def quickstart(*extra):
+    out = render("--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", "--set", "ingress.host=arg.example.com", *extra, values=QUICKSTART)
+    assert out.returncode == 0, out.stderr
+    return [d for d in yaml.safe_load_all(out.stdout) if d]
+
+
+def _by(ds, kind, name):
+    return next(d for d in ds if d["kind"] == kind and d["metadata"]["name"] == name)
+
+
+@pytest.mark.parametrize("client", ["arg-api", "arg-migrate", "arg-bootstrap-admin"])
+def test_quickstart_db_egress_points_at_the_release_namespace(client):
+    np = _by(quickstart(), "NetworkPolicy", client)
+    assert "arg-app" in egress_targets(np)      # render() 의 릴리스 네임스페이스. 번들 DB 는 항상 여기에 있다
+    assert "arg-data" not in egress_targets(np)
+
+
+def test_quickstart_migrate_policy_lives_in_the_same_hook_phase_as_the_job():
+    ds = quickstart()
+    policy, job = (_by(ds, k, "arg-migrate")["metadata"]["annotations"] for k in ("NetworkPolicy", "Job"))
+    assert policy["helm.sh/hook"] == job["helm.sh/hook"]
+    assert int(policy["helm.sh/hook-weight"]) < int(job["helm.sh/hook-weight"])
+
+
+def test_web_api_proxy_is_opt_in_and_refuses_network_policy():
+    assert not any(d["metadata"]["name"] == "arg-web-api-proxy" for d in quickstart())
+    out = render(values=LOCAL)
+    assert out.returncode == 0, out.stderr
+    ds = [d for d in yaml.safe_load_all(out.stdout) if d]
+    conf = _by(ds, "ConfigMap", "arg-web-api-proxy")["data"]["api.conf"]
+    assert "proxy_pass http://arg-api:8000;" in conf
+    pod = _by(ds, "Deployment", "arg-web")["spec"]["template"]["spec"]
+    assert {"name": "api-proxy", "mountPath": "/etc/nginx/arg-locations", "readOnly": True} in pod["containers"][0]["volumeMounts"]
+    bad = render("--set", "networkPolicy.enabled=true", "--set", "networkPolicy.kubeApiCidr=10.9.9.9/32", values=LOCAL)
+    assert bad.returncode != 0 and "web.proxyApi" in bad.stderr

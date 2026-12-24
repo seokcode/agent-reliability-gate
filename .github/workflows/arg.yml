@@ -20,7 +20,7 @@ permissions:
   statuses: write          # commit status(arg/gate) 게시(#26). fork PR 은 읽기 전용 토큰이라 게시를 건너뛴다
 jobs:
   report:
-    runs-on: [self-hosted, arg-ci]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       # #349: 정책은 PR head 가 아니라 base 커밋에서 읽는다. PR 이 policies/default.yaml 을 고쳐(mode: observe, approval 등) 차단을 끌 수 없다
@@ -89,7 +89,7 @@ jobs:
   release-gate:
     # 차단 게이트: 수동 실행에서만 돈다. not_ready(승인 없음) 또는 fail 이면 이 job 이 실패한다.
     if: github.event_name == 'workflow_dispatch'
-    runs-on: [self-hosted, arg-ci]
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:

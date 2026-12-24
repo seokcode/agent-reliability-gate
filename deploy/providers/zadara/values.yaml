@@ -55,7 +55,7 @@ observability:
 # L7 진입점: K3s 내장 Traefik Ingress (ALB/API Gateway 불필요).
 # 웹(/)·API(/v1,/docs)가 단일 host 로 same-origin 서빙되어 CORS 가 필요 없다.
 # host 는 설치 시 주입한다(실 DNS 없으면 <EIP>.nip.io). web 이미지의 VITE_ARG_API_URL 은
-# 이 host 와 같아야 한다(빈 값=데모 모드라 API 호출 안 함).
+# 기본값(/, 같은 주소) 그대로 두거나 이 host 와 같아야 한다.
 #   --set ingress.enabled=true --set ingress.className=traefik --set ingress.host=<EIP>.nip.io
 # 보안: HTTPS 만 서비스한다. SG 80 은 Let's Encrypt HTTP-01 검증·301 전용으로 공개, 443 공개(검증단 접속). 6443/22 는 bastion 만.
 ingress:

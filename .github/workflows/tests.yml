@@ -1,5 +1,5 @@
 # PR 마다 시험을 실제로 돌린다(#9). 이전에는 PR 에서 pytest 를 돌리는 워크플로가 없어, 차트 시험 7개가 main 에서 깨진 채 병합됐다.
-# 환경: self-hosted 러너(Zadara k3s, deploy/ci-runner, 라벨 arg-ci). PostgreSQL 17 은 러너 파드의 사이드카(127.0.0.1:5432)다(파드에는 Docker 가 없어 services: 를 쓰지 않는다).
+# 환경: GitHub 호스티드 러너. 공개 저장소의 PR 은 누구나 열 수 있으므로 PR 워크플로는 자체 러너에서 돌리지 않는다(tests/test_public_repo.py 가 지킨다).
 # PostgreSQL 시험이 건너뛰어지면(UNVERIFIED) 실패로 처리한다: ARG_REQUIRE_DB_TESTS=1.
 name: tests
 on:
@@ -8,15 +8,21 @@ on:
     branches: [main]
 permissions:
   contents: read
-# 러너가 1개라 작업이 줄을 선다. 같은 PR 에 푸시를 거듭하면 이전 시험(약 12분)이 쌓여 뒤 작업이 "Waiting to be started" 로 오래 묶인다.
 # 새 푸시가 오면 같은 PR 의 이전 시험을 취소한다. main 푸시는 취소하지 않는다.
 concurrency:
   group: tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   backend:
-    runs-on: [self-hosted, arg-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: arg, POSTGRES_PASSWORD: ci-only-throwaway, POSTGRES_DB: arg }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U arg" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       ARG_REQUIRE_DB_TESTS: "1"
       ARG_TEST_DATABASE_URL: postgresql+psycopg://arg:ci-only-throwaway@127.0.0.1:5432/arg
@@ -26,7 +32,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4   # v4
       - name: 의존성 설치(requirements.lock)
         run: |
           pip install -r requirements.lock
@@ -34,7 +40,7 @@ jobs:
       - name: pytest (SQLite + PostgreSQL 17 + Helm 차트 렌더링)
         run: python -m pytest -q -p no:cacheprovider
   frontend:
-    runs-on: [self-hosted, arg-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

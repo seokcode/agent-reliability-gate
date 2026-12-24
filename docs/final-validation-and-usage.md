@@ -15,10 +15,10 @@ ARG(Agent Reliability Gate)는 **AI 에이전트를 바꿀 때(프롬프트·모
 
 | 항목 | 값 |
 |---|---|
-| 운영 | Zadara k3s 1노드, `https://121.78.39.187.nip.io`, helm 리비전 41(이미지 `70fb4ca`), PostgreSQL 17(별도 VM) |
+| 운영 | Zadara k3s 1노드, 공개 HTTPS 주소, helm 리비전 41(이미지 `70fb4ca`), PostgreSQL 17(별도 VM) |
 | 모델 호출 | Upstage 직접(`https://api.upstage.ai`). 에이전트 `solar-mini4`·`solar-pro4`·`syn-pro`, 판정 `solar-pro4`, 교차 판정 `solar-mini4` |
 | 데이터 | 합성 CI 실패 로그 24건(사람 검토 완료)과 PR 게이트용 추가 24건, 공격 입력, **LogSage 실제 GitHub Actions 실패 로그 94건**, 검사 도구 경계 16건, PR 점검 diff 36건 |
-| CI | GitHub Actions, 2026-11-16 부터 Zadara self-hosted 러너(`docs/ci-runner.md`) |
+| CI | GitHub Actions(검증 당시 Zadara self-hosted 러너, 2026-12-24 부터 GitHub 호스티드 러너. `docs/ci-runner.md`) |
 | 비용 | `arg/prices.yaml`(Upstage 공시가) × 토큰으로 계산한 **추정값**. 청구액이 아니다 |
 
 ### 1.2 결과 한눈에
@@ -102,7 +102,7 @@ arg gate out/cmp.json --policy policies/default.yaml
 
 ### 2.4 서버·웹으로 운영하기
 
-운영 주소 `https://121.78.39.187.nip.io`. 웹과 API 는 같은 흐름이다(자세히는 `docs/getting-started.md`).
+설치: 서버 1대는 `docs/cloud/quickstart.md`, 노트북은 `docs/local.md`. 웹과 API 는 같은 흐름이다(자세히는 `docs/getting-started.md`).
 
 1. **프로젝트·키**: admin 이 프로젝트를 만들고 역할(viewer < evaluator < approver < admin)을 준다. CI 용 키는 evaluator 로 발급한다.
 2. **데이터셋 등록과 승인**: 데이터셋을 올리면 내용 지문이 잡힌다. approver 가 그 지문을 승인해야 게이트가 `not_ready` 를 벗어난다. 내용을 바꾸면 다시 승인한다.
@@ -122,7 +122,7 @@ arg gate out/cmp.json --policy policies/default.yaml
 | `tests.yml` | pytest(SQLite + PostgreSQL 17 + 차트 렌더링), 프론트 시험 | — |
 
 - 필요한 설정: secret `ARG_GATEWAY_KEY`, `ARG_PR_GATE_TOKEN`, variable `ARG_API_URL`, `ARG_PR_GATE_PROJECT`, `ARG_PR_GATE_DATASET_ID`, `ARG_PR_GATE_POLICY_ID`.
-- 러너: Zadara self-hosted(라벨 `arg-ci`). GitHub 호스티드 러너는 쓰지 않는다. 등록·보안 전제: `docs/ci-runner.md`.
+- 러너: GitHub 호스티드(`ubuntu-latest`). PR 워크플로는 자체 러너에서 돌리지 않는다: `docs/ci-runner.md`.
 - PR 이 fail 로 막혔을 때 절차(원인 수정 → 재평가, 또는 예외 승인): `docs/operations.md`.
 
 ### 2.6 운영 작업 (Zadara)
@@ -133,7 +133,6 @@ arg gate out/cmp.json --policy policies/default.yaml
 | 배포 | `deploy/registryless/push-images.sh` 로 이미지 넣기 → `helm upgrade … --set image.*.tag=<커밋>` |
 | 배포 전 | **DB 백업 먼저**(`pg_dump -Fc`). 마이그레이션은 helm pre-upgrade 훅으로 자동 적용 |
 | 확인 | `/readyz` 200, 웹 200, 실행 1건 제출해 `succeeded` 확인 |
-| CI 러너 | `kubectl -n arg-ci get pods`, 재등록 절차는 `docs/ci-runner.md` |
 
 ### 2.7 자주 막히는 곳
 

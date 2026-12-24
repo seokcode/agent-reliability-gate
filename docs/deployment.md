@@ -34,7 +34,7 @@ api.insecureCookies: true            # HTTP 로컬 전용(운영 금지)
 
 같은 차트를 클라우드 k8s 에 올립니다.
 
-**빠른 시작(번들 DB):** `helm install` 한 번이면 번들 PostgreSQL 이 클러스터 안에 뜹니다. 단일 노드(K3s 등)에서는 동작하지만, 노드·디스크 장애에 데이터가 같이 사라지므로 체험·검증용입니다.
+**빠른 시작(번들 DB):** 서버 1대에 올리는 전체 명령은 [cloud/quickstart.md](cloud/quickstart.md) 에 있습니다. 번들 PostgreSQL 이 클러스터 안에 뜹니다. 단일 노드(K3s 등)에서는 동작하지만, 노드·디스크 장애에 데이터가 같이 사라지므로 체험·검증용입니다.
 
 **운영(외부 DB):** 멀티 노드·HA 운영에서는 외부 관리형 DB 를 권장합니다. 관리형 PostgreSQL(AWS RDS, GCP Cloud SQL 등)을 최소 사양으로 만들고 Secret 에 연결 문자열을 넣습니다(절차: [external-db.md](external-db.md)). 관리형이 없는 IaaS(예: Zadara zCompute)는 같은 VPC 의 DB 전용 VM 을 씁니다([cloud/zadara.md](cloud/zadara.md) 6절).
 
@@ -104,7 +104,7 @@ networkPolicy:
   allowAcmeHttp01: true                           # HTTP-01 + NetworkPolicy 일 때 검증 파드 허용
 ```
 
-- **웹 이미지는 접속 주소로 빌드한다**: `VITE_ARG_API_URL=https://<host>` 가 번들에 박힌다(http 로 두면 https 페이지가 http API 를 불러 브라우저가 막는다).
+- **웹 이미지는 어느 주소에서나 그대로 쓴다**: 기본값(`VITE_ARG_API_URL=/`)은 웹과 같은 주소의 API 를 부른다. API 를 다른 주소에 둘 때만 그 주소로 이미지를 따로 빌드한다.
 - `trustedProxies` 는 **그 대역 안의 모든 파드가 `X-Forwarded-For` 를 위조할 수 있다**는 뜻이다. 가능하면 Ingress 컨트롤러 IP 만 준다. hostNetwork Ingress 나 앞단 클라우드 LB 가 있으면 믿을 대상은 노드 IP·LB IP 다.
 - 웹 이미지(nginx)는 CSP·X-Frame-Options·nosniff 등 보안 헤더를 기본으로 보낸다. CSP `connect-src` 에는 `VITE_ARG_API_URL` 의 origin 이 빌드 때 자동으로 들어간다. HSTS·HTTP→HTTPS 리다이렉트는 TLS 를 끝내는 Ingress 에서 건다(Traefik 예: [providers/zadara/tls/](../deploy/providers/zadara/tls/)).
 - Ingress 컨트롤러가 실제 클라이언트 IP 를 받는지 확인한다. 클라우드 LB·`externalTrafficPolicy=Cluster` 는 출발지를 바꿀 수 있다(K3s 예: [traefik-client-ip.yaml](../deploy/providers/zadara/traefik-client-ip.yaml)).

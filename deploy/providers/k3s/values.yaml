@@ -1,0 +1,26 @@
+# 리눅스 서버 1대(K3s)에 번들 DB 로 올리는 빠른 설치 값. 절차: docs/cloud/quickstart.md
+# 네임스페이스 arg 를 전제로 한다(아래 미들웨어 이름의 앞부분). 서버마다 다른 값은 설치할 때 --set 으로 준다:
+#   ingress.host, api.publicOrigin, networkPolicy.kubeApiCidr, localPostgres.password
+# DB 가 같은 서버의 디스크에 있다. 서버를 잃으면 데이터도 잃는다. 운영은 외부 DB 를 쓴다(docs/external-db.md).
+localPostgres:
+  enabled: true
+image:
+  allowTag: true   # 게시된 릴리스 태그를 쓴다. 운영은 digest 로 고정한다(docs/image-supply-chain.md)
+  api:  { tag: v0.1.0 }
+  web:  { tag: v0.1.0 }
+  eval: { tag: v0.1.0 }
+api:
+  trustedProxies: "10.42.0.0/16"   # K3s 기본 파드 대역(내장 Traefik). traefik-client-ip.yaml 과 함께 실제 접속 IP 를 쓴다
+networkPolicy:
+  enabled: true
+  ingressNamespace: kube-system    # K3s 내장 Traefik
+  allowAcmeHttp01: true            # Let's Encrypt HTTP-01 검증 파드 허용
+ingress:
+  enabled: true
+  className: traefik
+  tlsSecretName: arg-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.middlewares: arg-redirect-https@kubernetescrd,arg-security-headers@kubernetescrd
+backup:
+  enabled: false

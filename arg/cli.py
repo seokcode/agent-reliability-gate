@@ -1478,7 +1478,8 @@ def main(argv=None):
     sp_.add_argument("--hidden-frac", type=float, default=0.3); sp_.add_argument("--seed", type=int, default=0)
     sp_.set_defaults(fn=cmd_split)
 
-    k = sub.add_parser("compare"); k.add_argument("base"); k.add_argument("head")
+    k = sub.add_parser("compare", allow_abbrev=False)   # --out 이 --out-dir 로 줄임 해석되면 파일 이름의 폴더가 생긴다
+    k.add_argument("base"); k.add_argument("head")
     k.add_argument("--out-dir"); k.add_argument("--name"); k.set_defaults(fn=cmd_compare)
 
     p = sub.add_parser("report"); p.add_argument("cmp"); p.add_argument("--format", choices=["github", "summary"], default="github")

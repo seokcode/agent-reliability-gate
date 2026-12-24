@@ -1,7 +1,7 @@
 """App 인증: JWT(RS256, 유효 10분 미만) -> 설치 토큰(유효 1시간).
 
 비공개 키는 환경 변수로만 받는다(`ARG_GITHUB_APP_PRIVATE_KEY` 값 또는 `ARG_GITHUB_APP_PRIVATE_KEY_FILE` 경로). 서명은 `cryptography` 로 한다
-(선택 의존성: `pip install arg-gate[github-app]`). 설치 토큰은 메모리에만 두고 만료 직전에 새로 받는다.
+(선택 의존성: `pip install -e ".[github-app]"`). 설치 토큰은 메모리에만 두고 만료 직전에 새로 받는다.
 """
 from __future__ import annotations
 

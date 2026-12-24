@@ -425,3 +425,20 @@
 - 시험 39개(`tests/test_llm_providers.py`, `tests/api/test_llm_routes.py`). 의존성 `cryptography==50.0.2` 추가(`requirements.lock`, `pyproject.toml`).
 - 한계: LiteLLM 과 동기화하지 않음(DB 모드 인프라 선행), 화면 없음(설계안 확인 대기), 실제 제공사 호출 확인 없음. `docs/llm-providers.md`.
 
+
+## 2026-12-24 공개 준비: 처음 온 사용자의 설치 경로와 CI 러너
+
+새로 받은 저장소에서 문서대로 따라 하고, 화면은 실제 브라우저로 열어 확인했다. 자동 점검(`e2e.py`)은 API 만 부르므로 아래 화면·설치 결함을 잡지 못했다.
+
+| 발견 | 원인 | 고침 |
+|---|---|---|
+| `try_it.py` 로 띄운 화면에 로그인할 수 없다 | 로그인 화면이 토큰을 받지 않게 바뀌었는데(#113) 안내는 토큰을 붙여 넣으라고 했다. 웹과 API 의 포트가 달라 로그인 쿠키도 막혔다 | 관리자 계정을 만들어 주고, 웹이 `/v1`·`/auth` 를 API 로 넘긴다(로컬 전용) |
+| 로컬 Helm 설치의 화면이 실제 콘솔이 아니라 정적 데모다 | 웹 이미지를 API 주소 없이 빌드하면 데모 모드가 됐다 | 기본값을 `/`(같은 주소)로 바꿨다. 이미지 하나를 어느 주소에서나 쓴다 |
+| 차트 기본값(번들 DB + NetworkPolicy)으로 설치하면 API 가 DB 에 닿지 못한다 | DB egress 가 네임스페이스 `arg-data` 로 고정, 마이그레이션 정책이 Job 보다 먼저 지워짐, 관리자 생성 Job 의 DB 접속 미허용 | 릴리스 네임스페이스를 쓰고, 정책을 Job 과 같은 단계에 두고, 허용 목록에 넣었다 |
+| PR 평가 템플릿이 게이트 단계에서 실패한다 | `arg compare --out` 이 `--out-dir` 로 줄임 해석되어 폴더를 만들었다 | 템플릿을 고치고 `compare` 의 줄임 해석을 껐다 |
+
+- 시험: `tests/test_public_repo.py`, `tests/test_helm_chart.py`, `frontend/src/apiMode.test.ts`.
+- 서버 1대 설치 문서 `docs/cloud/quickstart.md` 와 값 `deploy/providers/k3s/` 를 더했다.
+- PR·시험 워크플로를 GitHub 호스티드 러너로 옮기고 운영 노드의 러너를 없앴다(`docs/ci-runner.md`). 외부 액션은 커밋으로 고정했다.
+- 전체 기록(커밋 516개, 이슈·PR·댓글, Actions 로그 281건·산출물 107건)을 gitleaks 로 검사했다. 실제 비밀값은 없었다(시험용 가짜 키, 이미지 태그만 잡힘).
+- 러너 사고(#501) 요약: 시험용 앱이 FastAPI 전역 캐시에 남아 pytest 메모리가 커졌고, swap 이 없는 운영 노드가 멈춰 운영 파드가 재시작했다. `tests/api/conftest.py` 가 시험마다 캐시를 비운다.

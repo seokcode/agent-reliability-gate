@@ -21,6 +21,7 @@ docker build -f deploy/docker/Dockerfile --target api -t arg-api:dev .
 docker build -f deploy/docker/Dockerfile --target eval -t arg-eval:dev .
 docker build -f deploy/docker/Dockerfile.web -t arg-web:dev .
 k3d image import arg-api:dev arg-eval:dev arg-web:dev -c arg-local   # kind 는 `kind load docker-image`
+# OrbStack·Docker Desktop 의 Kubernetes 는 로컬 이미지를 그대로 쓰므로 이 줄이 필요 없다
 ```
 
 ## 3. 토큰·Secret
@@ -45,10 +46,22 @@ helm install arg deploy/helm/arg -f deploy/providers/local/values.yaml
 ```sh
 kubectl rollout status deploy/arg-api
 kubectl port-forward svc/arg-api 18000:8000 &
+pip install pyyaml      # e2e.py·demo_seed.py 가 쓴다
 # /healthz → ok, /readyz → database:true
 set -a; . scripts/secrets/tokens.env; set +a
 python scripts/e2e.py --api http://127.0.0.1:18000    # 38/38 통과 기대(2026-12-10, OrbStack K8s + 번들 PostgreSQL)
-# 웹: kubectl port-forward svc/arg-web 8080:8080 → http://127.0.0.1:8080
+```
+
+### 화면 열기
+```sh
+kubectl port-forward svc/arg-web 8080:8080
+kubectl get secret arg-admin-bootstrap -o jsonpath='{.data.password}' | base64 -d; echo    # 임시 비밀번호
+```
+http://127.0.0.1:8080 에서 아이디 `admin` 과 위 비밀번호로 로그인하고 새 비밀번호로 바꾼다. 로컬 값은 `web.proxyApi=true` 라 웹이 `/v1`·`/auth` 를 API 로 넘긴다. 그래서 주소 하나로 로그인이 된다(2026-12-24 브라우저로 확인).
+
+예시 데이터 한 바퀴(비교 → 결정 → 검토 큐, 모델 호출 없음):
+```sh
+python scripts/demo_seed.py --api http://127.0.0.1:8080 --email admin --password '<새 비밀번호>'
 ```
 
 설치 후 **처음 뭘 해야 하는지**(토큰 발급·로그인·데이터 시드)는 [getting-started.md](getting-started.md)를 보세요.

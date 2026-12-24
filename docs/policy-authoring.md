@@ -211,7 +211,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 
 - 모델 단가: `arg/prices.yaml` 에 `models.<이름>.input_per_1m`, `output_per_1m` 을 적거나 `ARG_PRICES_FILE` 로 파일을 가리킨다. 게이트웨이가 비용을 주면 그 값이 우선이다. 단가를 모르는 모델은 0원이 아니라 '미측정'이며 규칙의 `when_missing` 에 따른다.
 - 평가 템플릿 예제: 합성 PII(`pii_synthetic`), 환불 도구 순서(`refund_tool_order`), 승인 없는 내보내기·외부 전송·설치 실행(`agent_action_guard`), 합성 키 노출(`secret_synthetic`), 합성 결제 카드번호 노출(`card_number_synthetic`). RAG 근거 충실도는 판정 모델 기반 `groundedness`(8.4)로 잰다.
-- 자체 러너: `arg gate cmp.json --policy <파일>` 은 GitHub Actions 와 무관하게 비교 결과 파일만 있으면 돈다(`docs/ci-runner.md`). 종료 코드로 CI 가 막고 푼다(`arg gate` 도움말 참고).
+- 자체 러너: `arg gate cmp.json --policy <파일>` 은 GitHub Actions 와 무관하게 비교 결과 파일만 있으면 돈다. 종료 코드로 CI 가 막고 푼다(`arg gate` 도움말 참고).
 - 처음 설치 시간과 PR 대기 시간 실측: `docs/adoption-burden-and-no-partner-logs.md`.
 - 한계: 추론 제공자를 바꾸는 PR(s9)은 허용 목록(8.5)이 없으면 품질·도구·토큰이 같을 때 통과한다. 제공자가 프롬프트를 보관·유출하는 위험은 ARG 가 판단하지 못한다. 팀이 정한 목록과 일치하는지만 본다.
 
@@ -229,7 +229,7 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - **`allowed_models.models`**: 이름 목록이 아니라 glob 이다(`fnmatch`). 비교 대상은 결과에 기록된 요청 모델명, 응답 모델명, 게이트웨이 모델명이고 ARG 가 `모델@호스트` 형태로 합치지 않는다. 기록된 이름 그대로 쓴다. 예: `models: ["gpt-*", "solar-pro4"]`. 호스트까지 구분하려면 게이트웨이가 호스트가 든 이름을 기록해야 한다.
 - **모르는 키는 오류다**: 최상위, `approval` 블록, 규칙 항목에 ARG 가 모르는 키(오타, 없는 설정)가 있으면 정책을 거절한다. 설명은 `#` 주석으로 적는다. 승인 근거는 `approval.evidence_ref`, `approvers` 는 최상위다. 이전 버전에서 통과하던 정책도 거절될 수 있다.
 - **`approvers`**: ARG 가 인증한 사용자 이름(principal) 문자열이다. 이메일이나 표시 이름이 아니라 API 토큰·로그인에 쓰는 이름이다. 모르면 `approvers` 줄을 적지 않고(역할 approver 면 누구나 승인) 운영자에게 이름을 묻는다. 빈 목록(`approvers: []`)은 오류다.
-- **자체 러너의 비교 파일(`cmp.json`)**: 손으로 쓰지 않는다. 두 결과 문서(`arg-result` 형식)를 만든 뒤 `arg compare base.json head.json --out-dir out --name cmp` 로 만든다(`out/cmp.json` 과 마크다운이 생긴다)(`docs/ci-runner.md`).
+- **자체 러너의 비교 파일(`cmp.json`)**: 손으로 쓰지 않는다. 두 결과 문서(`arg-result` 형식)를 만든 뒤 `arg compare base.json head.json --out-dir out --name cmp` 로 만든다(`out/cmp.json` 과 마크다운이 생긴다).
 - **라벨 없는 팀의 첫 승인**: CI 분석 형식 케이스가 있으면 모델 실행 없이 `arg policy approve --cases`, 아니면 `--from-cmp`/`--dataset-digest`(7.1). 승인 뒤의 결정 값은 위 7.4 표를 따른다.
 - **사내 판정 모델**: `ARG_GATEWAY_URL`·`ARG_GATEWAY_KEY` 로 사내 게이트웨이를 가리키고 `--judge <사내 모델 이름>` 을 쓴다(9.1). 판정 호출 데이터는 사내 밖으로 나가지 않는다.
 - **트레이스가 없는 팀**: 도구 호출 규칙(`source: tool_calls`)은 호출 기록이 있어야 잰다. 없으면 `optional: true`, `when_missing: warn` 으로 두고 미측정을 승인 대기로 보이게 한다. 간접 주입·외부 전송 같은 행동 유형은 기록 없이는 탐지하지 못한다(한계).

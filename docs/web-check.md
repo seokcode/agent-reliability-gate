@@ -35,7 +35,7 @@ arg web-check http://127.0.0.1:8080/ --allow-private      # 로컬 시험
 우리 `arg-web:dev` 이미지를 로컬에서 띄워 점검했다. 판정 WARN: CSP 없음, 프레임 삽입 방어 없음, HTTP 응답(로컬이라 정상), Permissions-Policy·COOP/CORP/COEP 없음(info), `Server: nginx/1.29.8` 버전 노출(info). **설정 파일 규칙이 지적한 CSP·프레임 방어 부재와 실제 응답이 일치**했고, nosniff·Referrer-Policy 는 응답에 있었다. 배포 환경(인그레스 뒤)의 실측은 아래 '배포 URL 실측'에 있다.
 
 ## 배포 URL 실측 (2026-11-16, #173)
-대상은 우리 Zadara 배포 `https://121.78.39.187.nip.io`(저장소 변수 `ARG_API_URL` 와 같은 값, 읽기 전용 점검). 실행: `python -m arg.cli web-check https://121.78.39.187.nip.io --out out/web.json --md out/web.md`, 0.26초, 요청 2회, 종료 코드 0.
+대상은 우리 Zadara 배포(저장소 변수 `ARG_API_URL` 와 같은 값, 읽기 전용 점검). 실행: `python -m arg.cli web-check https://<배포 주소> --out out/web.json --md out/web.md`, 0.26초, 요청 2회, 종료 코드 0.
 
 **판정 PASS** (상태 200, HTTPS, 리디렉션 없음). 지적은 info 1건: `Cross-Origin-Embedder-Policy` 없음. 응답 헤더 실측(`curl -I`, Set-Cookie 없음):
 

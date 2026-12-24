@@ -39,7 +39,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install ARG
-        run: pip install .        # 이 저장소가 arg 패키지일 때. 다른 저장소에서는 `pip install arg-gate` 또는 git URL
+        run: pip install "arg-gate @ git+https://github.com/seokcode/agent-reliability-gate.git"   # PyPI 에는 올리지 않았다. 버전을 고정하려면 끝에 @<커밋> 을 붙인다
       - name: Run PR check
         id: check
         continue-on-error: true   # 실패해도 코멘트를 먼저 게시한 뒤 마지막 단계에서 잡을 실패시킨다

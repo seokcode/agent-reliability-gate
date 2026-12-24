@@ -135,7 +135,9 @@ metadata:
   labels:
     {{- include "arg.labels" . | nindent 4 }}
   annotations:
-    "helm.sh/hook": pre-install,pre-upgrade
+    # Job(migrate-job.yaml)과 같은 단계여야 한다. 번들 DB 는 post-install 이라 pre-install 정책은 Job 이 돌기 전에 지워진다.
+    "helm.sh/hook": {{ if .Values.localPostgres.enabled }}post-install,pre-upgrade{{ else }}pre-install,pre-upgrade{{ end }}
+    "helm.sh/hook-weight": "-1"
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
 spec:
   podSelector:
@@ -228,6 +230,9 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: arg-migrate
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: arg-bootstrap-admin
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: arg-db-backup

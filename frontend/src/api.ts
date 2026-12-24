@@ -114,7 +114,10 @@ const TOKEN_KEY = 'arg:token'
 export const getToken = (): string => { try { return sessionStorage.getItem(TOKEN_KEY) ?? '' } catch { return '' } }
 export const setToken = (t: string) => { try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY) } catch { /* 저장소가 막혀도 동작해야 한다 */ } }
 
-export const API_URL: string = (import.meta.env.VITE_ARG_API_URL ?? '').replace(/\/$/, '')
+// "/" 는 웹과 같은 출처의 API(Ingress 뒤). 주소가 박히지 않아 이미지 하나를 어느 호스트에서나 쓴다. 비우면 정적 데모 모드다.
+const RAW_API_URL: string = import.meta.env.VITE_ARG_API_URL ?? ''
+export const API_MODE = RAW_API_URL !== ''
+export const API_URL: string = RAW_API_URL.replace(/\/$/, '')
 
 async function call<T>(method: string, path: string, body?: unknown, token = getToken(), base = API_URL): Promise<T> {
   const r = await fetch(`${base}/v1${path}`, {

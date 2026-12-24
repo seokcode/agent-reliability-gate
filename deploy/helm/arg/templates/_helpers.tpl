@@ -21,6 +21,9 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
      - kubeApiCidr: executor=k8s 면 API 가 Job 을 만들러 kube-apiserver 로 나가야 한다. 비면 egress 규칙이 통째로 누락돼 Job 생성이 조용히 막힌다. */}}
 {{- define "arg.validateNetworkPolicy" -}}
 {{- if .Values.networkPolicy.enabled -}}
+{{- if .Values.web.proxyApi -}}
+{{- fail "web.proxyApi 는 로컬 전용이라 networkPolicy.enabled=true 와 함께 쓸 수 없다(웹 파드의 egress 가 막혀 있다). Ingress 가 /v1·/auth 를 API 로 보내게 한다." -}}
+{{- end -}}
 {{- if and (not .Values.localPostgres.enabled) (not .Values.networkPolicy.externalDb.cidr) (not .Values.networkPolicy.dbPodLabels) -}}
 {{- fail "외부 DB 를 쓰는데(localPostgres.enabled=false) networkPolicy.externalDb.cidr 도 networkPolicy.dbPodLabels 도 비었다. 클러스터 밖 DB 면 --set networkPolicy.externalDb.cidr=<DB IP 또는 서브넷 CIDR>, 클러스터 안 인프라 DB 면 그 파드 라벨을 넣어라. 비우면 API·migrate·백업이 DB 로 나가지 못한다." -}}
 {{- end -}}
@@ -75,7 +78,7 @@ imagePullSecrets:
 
 
 {{/* DB 로 나가는 egress 규칙(API·migrate·백업·부트스트랩 공통).
-     externalDb.cidr 가 있으면 클러스터 밖 DB(그 CIDR:port)만, 없으면 클러스터 안 DB 파드(dbNamespace + dbPodLabels)의 5432 만 연다.
+     externalDb.cidr 가 있으면 클러스터 밖 DB(그 CIDR:port)만, 없으면 클러스터 안 DB 파드(번들 DB 는 릴리스 네임스페이스, 아니면 dbNamespace)의 5432 만 연다.
      외부 DB 를 쓰면서 클러스터 안 DB 규칙까지 남기지 않도록 둘 중 하나만 렌더한다. */}}
 {{- define "arg.dbEgress" -}}
 {{- if .Values.networkPolicy.externalDb.cidr -}}
@@ -87,11 +90,11 @@ imagePullSecrets:
     - port: {{ .Values.networkPolicy.externalDb.port }}
       protocol: TCP
 {{- else -}}
-# 클러스터 안 ARG PostgreSQL(dbNamespace 의 dbPodLabels 파드, 5432 만)
+# 클러스터 안 ARG PostgreSQL(dbPodLabels 파드, 5432 만). 번들 DB 는 항상 릴리스 네임스페이스에 있다
 - to:
     - namespaceSelector:
         matchLabels:
-          kubernetes.io/metadata.name: {{ .Values.networkPolicy.dbNamespace }}
+          kubernetes.io/metadata.name: {{ ternary .Release.Namespace .Values.networkPolicy.dbNamespace .Values.localPostgres.enabled }}
       podSelector:
         matchLabels:
           {{- toYaml .Values.networkPolicy.dbPodLabels | nindent 10 }}

@@ -1,11 +1,12 @@
-# ARG Web(PWA) 이미지. API 주소는 빌드 시점에 고정한다(브라우저가 직접 호출하는 ARG API 의 공개 주소).
+# ARG Web(PWA) 이미지. 기본값 "/" 는 웹과 같은 주소의 API 를 부른다(Ingress 가 /v1·/auth 를 API 로 보낸다). 어느 호스트에서나 같은 이미지를 쓴다.
+# 웹과 API 의 주소가 다르면(포트 포워딩 등) API 공개 주소를 빌드 때 고정한다:
 #   docker build -f deploy/docker/Dockerfile.web --build-arg VITE_ARG_API_URL=http://127.0.0.1:8000 -t arg-web:dev .
 FROM node:24-slim AS build
 WORKDIR /w
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
-ARG VITE_ARG_API_URL=
+ARG VITE_ARG_API_URL=/
 ENV VITE_ARG_API_URL=${VITE_ARG_API_URL}
 RUN npm run build
 # CSP connect-src 에 API origin 을 넣는다(같은 출처면 'self' 와 중복이라 무해, 비우면 'self' 만).
@@ -13,7 +14,7 @@ RUN npm run build
 COPY deploy/docker/nginx.conf /w/nginx.conf
 RUN set -eu; \
     o=$(printf '%s' "$VITE_ARG_API_URL" | sed -nE 's#^(https?://[A-Za-z0-9.-]+(:[0-9]+)?)(/.*)?$#\1#p'); \
-    if [ -n "$VITE_ARG_API_URL" ] && [ -z "$o" ]; then echo "VITE_ARG_API_URL 이 http(s)://host[:port] 형식이 아니다" >&2; exit 1; fi; \
+    if [ -n "$VITE_ARG_API_URL" ] && [ "$VITE_ARG_API_URL" != / ] && [ -z "$o" ]; then echo "VITE_ARG_API_URL 이 / 또는 http(s)://host[:port] 형식이 아니다" >&2; exit 1; fi; \
     sed -i "s#__ARG_API_ORIGIN__#${o:+ $o}#" /w/nginx.conf; \
     ! grep -q __ARG_API_ORIGIN__ /w/nginx.conf
 

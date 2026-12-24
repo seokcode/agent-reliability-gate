@@ -42,9 +42,30 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.web.proxyApi }}
+            - name: api-proxy
+              mountPath: /etc/nginx/arg-locations
+              readOnly: true
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if .Values.web.proxyApi }}
+        - name: api-proxy
+          configMap: { name: arg-web-api-proxy }
+        {{- end }}
+{{- if .Values.web.proxyApi }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arg-web-api-proxy
+  labels:
+    {{- include "arg.labels" . | nindent 4 }}
+data:
+  api.conf: |
+    {{- .Files.Get "files/web-api-proxy.conf" | nindent 4 }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

@@ -1,10 +1,10 @@
 """ARG 를 내 컴퓨터에서 한 번에 띄워 보고 자동 점검을 돌리는 도우미. 필요한 것: Docker 와 Python 3(추가 설치 없음).
 
-  python scripts/try_it.py          # 빌드 → 실행 → 자동 점검(20단계) → 브라우저 주소 안내 (처음에는 5~10분 걸린다)
+  python scripts/try_it.py          # 빌드 → 실행 → 자동 점검(38단계) → 브라우저 주소 안내 (처음에는 5~10분 걸린다)
   python scripts/try_it.py --down   # 만든 컨테이너·네트워크·임시 파일을 모두 지운다
 
 쿠버네티스 배포가 아니라 "한 대의 PC 에서 ARG 가 동작하는지 보는" 체험용이다(배포 기준은 Kubernetes 이며 Docker Compose 는 쓰지 않는다).
-비밀값: DB 비밀번호와 로그인 토큰은 이 실행에서 새로 만든 임시 값이며 .try_it/ 폴더(git 제외)에만 저장한다. 외부로 보내지 않는다.
+비밀값: DB 비밀번호·API 토큰·관리자 비밀번호는 이 실행에서 새로 만든 임시 값이다. 토큰은 .try_it/ 폴더(git 제외)에 두고, 관리자 비밀번호는 끝에 화면에 한 번 보여 준다. 외부로 보내지 않는다.
 """
 from __future__ import annotations
 
@@ -85,10 +85,11 @@ def main() -> int:
     (STATE / "tokens.json").write_text(json.dumps(table), encoding="utf-8")
     (STATE / "tokens.env").write_text("\n".join(env_lines) + "\n", encoding="utf-8")
     tokens = dict(line.split("=", 1) for line in env_lines)
+    admin_pw = secrets.token_urlsafe(12)   # 웹 로그인용(로그인 화면은 아이디·비밀번호만 받는다, #113)
 
     say("2/6 이미지를 만듭니다(처음 한 번은 몇 분 걸립니다)")
     sh("docker", "build", "-q", "-f", "deploy/docker/Dockerfile", "--target", "api", "-t", "arg-api:tryit", str(ROOT))
-    sh("docker", "build", "-q", "-f", "deploy/docker/Dockerfile.web", "--build-arg", f"VITE_ARG_API_URL=http://127.0.0.1:{API_PORT}", "-t", "arg-web:tryit", str(ROOT))
+    sh("docker", "build", "-q", "-f", "deploy/docker/Dockerfile.web", "-t", "arg-web:tryit", str(ROOT))
 
     say("3/6 데이터베이스(PostgreSQL 17)를 띄우고 테이블을 만듭니다")
     sh("docker", "network", "create", NET, quiet=True)
@@ -100,17 +101,20 @@ def main() -> int:
     time.sleep(3)
     url = f"postgresql+psycopg://arg:{pw}@{DB}:5432/arg"
     sh("docker", "run", "--rm", "--network", NET, "-e", f"ARG_DATABASE_URL={url}", "arg-api:tryit", "alembic", "upgrade", "head", quiet=True)
+    sh("docker", "run", "--rm", "--network", NET, "-e", f"ARG_DATABASE_URL={url}", "-e", f"ARG_ADMIN_PASSWORD={admin_pw}", "arg-api:tryit",
+       "python", "-m", "arg.cli", "user", "create-admin", "--email", "admin", "--password-env", "ARG_ADMIN_PASSWORD", quiet=True)
 
     say("4/6 ARG API 와 웹 화면을 띄웁니다")
     tokens_path = (STATE / "tokens.json").resolve().as_posix()
-    sh("docker", "run", "-d", "--name", API, "--network", NET, "-p", f"127.0.0.1:{API_PORT}:8000",
-       "-e", f"ARG_DATABASE_URL={url}", "-e", "ARG_API_TOKENS_FILE=/run/secrets/tokens.json", "-e", f"ARG_CORS_ORIGINS=http://127.0.0.1:{WEB_PORT}",
+    sh("docker", "run", "-d", "--name", API, "--network", NET, "--network-alias", "arg-api", "-p", f"127.0.0.1:{API_PORT}:8000",
+       "-e", f"ARG_DATABASE_URL={url}", "-e", "ARG_API_TOKENS_FILE=/run/secrets/tokens.json", "-e", "ARG_INSECURE_COOKIES=1",   # http://127.0.0.1 체험 전용: HTTPS 가 아니어도 로그인 쿠키가 저장되게 한다
        "-v", f"{tokens_path}:/run/secrets/tokens.json:ro", "--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "arg-api:tryit", quiet=True)
-    sh("docker", "run", "-d", "--name", WEB, "--network", NET, "-p", f"127.0.0.1:{WEB_PORT}:8080", "arg-web:tryit", quiet=True)
+    sh("docker", "run", "-d", "--name", WEB, "--network", NET, "-p", f"127.0.0.1:{WEB_PORT}:8080",
+       "-v", f"{(ROOT / 'deploy/helm/arg/files').as_posix()}:/etc/nginx/arg-locations:ro", "arg-web:tryit", quiet=True)
     wait_http(f"http://127.0.0.1:{API_PORT}/readyz", "ARG API")
     wait_http(f"http://127.0.0.1:{WEB_PORT}/", "ARG 웹")
 
-    say("5/6 자동 점검 20단계를 실행합니다(모델 호출 없음, 미리 저장된 결과로 흐름만 확인)")
+    say("5/6 자동 점검 38단계를 실행합니다(모델 호출 없음, 미리 저장된 결과로 흐름만 확인)")
     repo = ROOT.resolve().as_posix()
     cmd = ["docker", "run", "--rm", "--network", NET, "-v", f"{repo}:/repo:ro"]
     for k, v in tokens.items():
@@ -123,8 +127,7 @@ def main() -> int:
  자동 점검: {'모두 통과' if rc == 0 else '실패한 단계가 있습니다(위 FAIL 줄 확인)'}
 
  브라우저로 직접 보기:  http://127.0.0.1:{WEB_PORT}
-   - 처음 화면에서 토큰을 붙여 넣습니다. 승인 권한이 있는 토큰(approver)은 아래 파일에 있습니다.
-   - 토큰 파일: {STATE / 'tokens.env'}   (ARG_E2E_TOKEN_APPROVER= 뒤의 값)
+   - 로그인: 아이디 admin / 비밀번호 {admin_pw}   (이 체험에서만 쓰는 임시 값, --down 하면 사라집니다)
    - 화면에서 '프로젝트 E2E 데모'의 비교, 실패(fail) 판정, 승인 탭을 볼 수 있습니다.
  API 문서:           http://127.0.0.1:{API_PORT}/docs
  끝내고 싶을 때:     python scripts/try_it.py --down

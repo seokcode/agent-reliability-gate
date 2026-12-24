@@ -33,7 +33,7 @@ jobs:
         run: arg run --ref head --entry "$ENTRY" --cases cases/cases.jsonl --judge none --cross-judge none --repeats 3 --no-trace --out ../out/head.json
       - name: compare and gate
         run: |
-          arg compare out/base.json out/head.json --out out/comparison.json
+          arg compare out/base.json out/head.json --out-dir out --name comparison
           # 팀 정책 연결을 쓰면: arg gate out/comparison.json --attachments base/policies/attachments.yaml --repo "$GITHUB_REPOSITORY"
           #   --branch "${{ github.base_ref }}" --paths $(git -C head diff --name-only ${{ github.event.pull_request.base.sha }} HEAD)
           arg gate out/comparison.json --policy base/policies/default.yaml

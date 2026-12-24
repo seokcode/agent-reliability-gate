@@ -16,14 +16,13 @@ Open a private security advisory on this GitHub repository (Security tab). Do no
 - Third-party services are reached only through adapters (`tests/test_import_boundary.py`).
 
 ## Known gaps
-- Authentication is a token-hash file (and an opt-in dev token). OIDC is not implemented.
-- No rate limiting, and no TLS termination in this repository (TLS belongs to the ingress).
-- Container images: the publish workflow (`.github/workflows/publish-images.yml`) now scans each
-  published digest with Trivy (fails on fixable HIGH/CRITICAL), signs it with cosign keyless, and
-  attaches a syft SPDX SBOM attestation. App base images are `python:3.12-slim` and
-  `nginxinc/nginx-unprivileged:alpine`. **UNVERIFIED**: the workflow has not been run on GitHub yet,
-  so no signed/attested digest exists and the scan gate's real output is unconfirmed. Base images are
-  still pinned by tag, not digest.
+- Authentication is password login with a session cookie for people, and API keys or a token-hash file for machines. OIDC is not implemented.
+- Only failed logins are rate limited (`arg/api/ratelimit.py`, in process, single replica). There is no general request rate limiting, and no TLS termination in this repository (TLS belongs to the ingress).
+- Container images: the publish workflow (`.github/workflows/publish-images.yml`) scans each published digest with Trivy
+  (fails on fixable HIGH/CRITICAL), signs it with cosign keyless, and attaches a syft SPDX SBOM attestation. Verified on published
+  digests (`docs/image-supply-chain.md`). Base images are pinned by tag, not digest.
+- The chart's bundled PostgreSQL has a well-known default password. Set `localPostgres.password` for anything other than a laptop
+  (`docs/cloud/quickstart.md` does).
 - PostgreSQL backup image (`backup.image`, `postgres:17`): Trivy re-check (trivy 0.76, `--severity HIGH,CRITICAL
   --ignore-unfixed`) on 2026-10 found 26 fixable HIGH/CRITICAL, **all in `/usr/local/bin/gosu`'s Go `stdlib`**
   (1 CRITICAL CVE-2025-68121 + 25 HIGH; net/http, crypto/tls, mime, encoding/xml, etc.). PostgreSQL server

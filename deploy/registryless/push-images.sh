@@ -13,7 +13,7 @@
 #   ARG_BASTION_KEY      bastion SSH key 경로 (ARG_BASTION 사용 시)
 #   ARG_IMAGE_TAG        이미지 태그 (기본: git short SHA). 'latest'/'dev' 금지 권장
 #   ARG_STAGING_DIR      노드 임시 디렉토리 (기본: /var/lib/rancher/img-staging)
-#   ARG_WEB_API_URL      web 이미지에 박을 브라우저용 API 주소(= 접속 host). 비우면 정적 데모 모드로 빌드된다
+#   ARG_WEB_API_URL      (선택) API 가 웹과 다른 주소에 있을 때 web 이미지에 고정할 API 주소. 비우면 웹과 같은 주소를 쓴다
 #                        (로그인·탭·관측이 없는 App.tsx). 운영 콘솔(ApiApp.tsx)을 쓰려면 반드시 접속 host 를 준다.
 #
 # 사용: ARG_NODE_HOST=... ARG_PLATFORM=linux/amd64 ... ./deploy/registryless/push-images.sh
@@ -66,12 +66,8 @@ for spec in "${TARGETS[@]}"; do
   NAMES+=("$name")
   args=(buildx build --platform "$ARG_PLATFORM" -f "$ROOT/$file" -t "${name}:${TAG}" --load "$ROOT")
   [[ -n "$target" ]] && args=(buildx build --platform "$ARG_PLATFORM" -f "$ROOT/$file" --target "$target" -t "${name}:${TAG}" --load "$ROOT")
-  # web 은 브라우저가 호출할 API 주소를 빌드 시점에 박는다(#83/#96). 비우면 정적 데모 모드로 빌드되어
-  # 로그인·탭·관측이 없는 App.tsx 가 렌더된다(ApiApp.tsx 아님). 운영 콘솔을 쓰려면 ARG_WEB_API_URL 을 접속 host 로 준다.
-  if [[ "$name" == "arg-web" ]]; then
-    args+=(--build-arg "VITE_ARG_API_URL=${ARG_WEB_API_URL:-}")
-    [[ -z "${ARG_WEB_API_URL:-}" ]] && echo "   ⚠ ARG_WEB_API_URL 이 비어 있어 web 을 정적 데모 모드로 빌드한다(운영 콘솔 아님)"
-  fi
+  # web 은 기본으로 접속한 주소와 같은 곳의 API 를 부른다. API 가 다른 주소에 있을 때만 ARG_WEB_API_URL 로 고정한다.
+  [[ "$name" == "arg-web" ]] && args+=(--build-arg "VITE_ARG_API_URL=${ARG_WEB_API_URL:-/}")
   echo "   build ${name}:${TAG}"
   docker "${args[@]}" >/dev/null
 done

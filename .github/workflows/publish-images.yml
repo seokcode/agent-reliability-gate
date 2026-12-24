@@ -3,9 +3,6 @@
 # 게시 전에 release-gate(`make release-gate`: 시험·프론트 빌드·차트 검사·fixture gate 보고)가 통과해야 한다.
 # 게시 후 digest 를 Trivy 로 스캔(HIGH/CRITICAL 차단)하고, cosign keyless 로 서명하고, syft SBOM 을 attestation 으로 첨부한다.
 # 마지막으로 deploy 잡이 self-hosted runner(라벨 arg-deploy)에서 서명 검증 후 helm 으로 배포한다(#33). deploy 는 기본 꺼짐(vars.ARG_DEPLOY_ENABLED).
-# 아직 실행해 본 적 없음(UNVERIFIED): 이 저장소에서 처음 쓰이는 워크플로이며 GHCR 쓰기 권한(packages: write)과 서명용 id-token: write 가 필요하다.
-# 2026-11-16: GitHub 호스티드 러너를 쓰지 않는다. 빌드 잡(docker buildx)은 self-hosted 러너 파드에 Docker 가 없어 돌지 않으므로 이 워크플로는 꺼 두고,
-# 이미지는 deploy/registryless/push-images.sh 로 노드에 직접 넣는다(docs/ci-runner.md).
 name: publish-images
 on:
   push:
@@ -13,14 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       web_api_url:
-        description: "ARG Web 이미지에 고정할 ARG API 공개 주소(VITE_ARG_API_URL). 비우면 정적 데모 모드 이미지"
+        description: "ARG Web 이미지에 고정할 ARG API 공개 주소(VITE_ARG_API_URL). 기본값 / 는 웹과 같은 주소의 API 를 쓴다"
         required: false
-        default: ""
+        default: "/"
 permissions:
   contents: read
 jobs:
   release-gate:
-    # GitHub-hosted with a PostgreSQL service: the self-hosted runner image has no `make` (#354).
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -39,7 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4   # v4
       - name: 의존성 설치(requirements.lock)
         run: |
           pip install -r requirements.lock
@@ -48,7 +44,6 @@ jobs:
         run: make release-gate
   publish:
     needs: release-gate
-    # GitHub-hosted: the self-hosted runner pod has no Docker daemon, so buildx cannot run there (#354).
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,14 +59,14 @@ jobs:
           - { image: arg-pg-client, file: deploy/docker/Dockerfile.pg-client, target: "" }
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f   # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9   # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051   # v5
         with:
           images: ghcr.io/seokcode/${{ matrix.image }}
           tags: |
@@ -80,7 +75,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/seokcode/agent-reliability-gate
       - id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8   # v6
         with:
           context: .
           file: ${{ matrix.file }}
@@ -90,7 +85,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VITE_ARG_API_URL=${{ inputs.web_api_url }}
+            VITE_ARG_API_URL=${{ inputs.web_api_url || '/' }}
           # apt 보안 업데이트 단계가 캐시되면 새 수정판이 안 들어간다.
           no-cache: ${{ matrix.image == 'arg-pg-client' }}
           cache-from: type=gha
@@ -108,7 +103,7 @@ jobs:
           severity: HIGH,CRITICAL
       # cosign keyless 서명(#7): OIDC 로 digest 에 서명한다. 키 관리 없음.
       - name: cosign 설치
-        uses: sigstore/cosign-installer@v3.7.0
+        uses: sigstore/cosign-installer@dc72c7d5c4d10cd6bcb8cf6e3fd625a9e5e537da   # v3.7.0
       - name: 이미지 서명(keyless)
         env:
           IMAGE: ghcr.io/seokcode/${{ matrix.image }}
@@ -116,7 +111,7 @@ jobs:
         run: cosign sign --yes "${IMAGE}@${DIGEST}"
       # SBOM 생성 + GHCR attestation 첨부(#7)
       - name: SBOM 생성(syft)
-        uses: anchore/sbom-action@v0.17.9
+        uses: anchore/sbom-action@df80a981bc6edbc4e220a492d3cbe9f5547a6e75   # v0.17.9
         with:
           image: ghcr.io/seokcode/${{ matrix.image }}@${{ steps.build.outputs.digest }}
           format: spdx-json
@@ -173,7 +168,7 @@ jobs:
             echo "eval=$(cat digests/arg-eval-runner)"
             echo "web=$(cat digests/arg-web)"
           } >> "$GITHUB_OUTPUT"
-      - uses: sigstore/cosign-installer@v3.7.0
+      - uses: sigstore/cosign-installer@dc72c7d5c4d10cd6bcb8cf6e3fd625a9e5e537da   # v3.7.0
       - name: 서명 검증(배포 전 필수)
         env:
           API: ${{ steps.dg.outputs.api }}
@@ -187,7 +182,7 @@ jobs:
               --certificate-identity "$ident" \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" >/dev/null
           done
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4   # v4
       - name: helm 배포(digest 고정, atomic)
         env:
           API: ${{ steps.dg.outputs.api }}

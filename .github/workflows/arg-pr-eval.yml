@@ -20,7 +20,7 @@ concurrency:
 jobs:
   eval:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, arg-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       ARG_GATEWAY_URL: https://api.upstage.ai
@@ -44,7 +44,7 @@ jobs:
       - name: Check out the PR base next to the head
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: rm -rf "$RUNNER_TEMP/base" && git worktree prune && git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"   # self-hosted: workspace persists between runs
+        run: git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
       - name: Run base (PR base commit)
         working-directory: ${{ runner.temp }}/base
         run: >-
