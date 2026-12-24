@@ -13,7 +13,7 @@ cd frontend && npm ci && npm test && npm run build
 PostgreSQL tests are skipped and reported as UNVERIFIED unless `ARG_TEST_DATABASE_URL` is set; `ARG_REQUIRE_DB_TESTS=1` turns the skip into a failure.
 
 ## Pull requests
-- Tests run on GitHub-hosted runners. A maintainer has to approve the first workflow run of a new contributor.
+- Tests run on GitHub-hosted runners. A maintainer has to approve workflow runs from outside contributors.
 - Pull requests from forks get no secrets, so model-based checks are reported as `not_run` and the result is in the job summary instead of a comment.
 
 ## Rules
