@@ -54,5 +54,5 @@ def test_python_rows_do_not_hide_packages_that_are_not_installed(tmp_path):
 def test_render_lists_flagged_items_and_states_the_scope(tmp_path):
     md = li.render([{"eco": "python", "name": "x", "version": "1", "installed": "1", "license": "LGPL-3.0-only", "category": "약한 copyleft", "dev": False}],
                    [{"eco": "npm", "name": "y", "version": "2", "installed": None, "license": "MIT", "category": "허용형", "dev": True}])
-    assert "법률 판단이 아닙니다" in md and "LICENSE 선택은 하지 않았습니다" in md and "| python | x | 1 |" in md
+    assert "법률 판단이 아닙니다" in md and "Apache-2.0(`LICENSE`)" in md and "| python | x | 1 |" in md
     assert "이 표가 다루지 않는 것" in md

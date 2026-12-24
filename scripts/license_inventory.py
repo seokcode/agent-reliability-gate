@@ -96,7 +96,7 @@ def render(py: list[dict], npm: list[dict]) -> str:
     flagged = [r for r in allr if r["category"] != "허용형"]
     out = ["# 의존성 라이선스 인벤토리 (자동 생성)", "",
            "> `python scripts/license_inventory.py` 가 만든 파일입니다. **직접 고치지 마세요.** 기계적 1차 분류이며 법률 판단이 아닙니다.",
-           "> LICENSE 선택은 하지 않았습니다(이슈 #6: 소유권·법무 검토 후 결정). 이 표는 그 검토의 입력 자료입니다.", "",
+           "> 이 저장소의 라이선스는 Apache-2.0(`LICENSE`)입니다. 이 표는 의존성에 그와 맞지 않는 라이선스가 없는지 보는 자료입니다.", "",
            "## 범위와 방법",
            "- Python: `requirements.lock` 의 모든 핀 %d개. 설치된 패키지 메타데이터(License-Expression → Classifier → License)를 읽음. 설치되지 않아 못 읽은 것은 `불명`으로 표시." % len(py),
            "- npm: `frontend/package-lock.json` 의 모든 항목 %d개(lock 이 dev 로 표시하지 않은 것 %d, 표시한 것 %d). lock 의 `license` 필드를 읽음." % (len(npm), sum(not r["dev"] for r in npm), sum(r["dev"] for r in npm)),

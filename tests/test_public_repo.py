@@ -1,6 +1,7 @@
 """공개 저장소에서 처음 온 사용자가 쓰는 경로와, 외부 PR 이 우리 장비에서 돌지 않는다는 조건을 지킨다."""
 import importlib.util
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -73,3 +74,14 @@ def test_try_it_gives_a_login_that_the_web_screen_accepts(tmp_path, monkeypatch,
     out = capsys.readouterr().out
     assert admin[admin.index("--email") + 1] in out
     assert "토큰을 붙여 넣" not in out
+
+
+def test_license_is_apache_2_and_ships_with_the_package_and_images():
+    text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "Apache License" in text and "Version 2.0, January 2004" in text
+    notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert "LogChunks" in notice and "CC BY 4.0" in notice      # 제3자 데이터는 Apache 가 아니다
+    assert 'license = "Apache-2.0"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    for name in ("Dockerfile", "Dockerfile.web"):
+        docker = (ROOT / "deploy" / "docker" / name).read_text(encoding="utf-8")
+        assert re.search(r"^COPY .*\bLICENSE NOTICE\b", docker, re.M), name

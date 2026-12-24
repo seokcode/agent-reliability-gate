@@ -442,3 +442,8 @@
 - PR·시험 워크플로를 GitHub 호스티드 러너로 옮기고 운영 노드의 러너를 없앴다(`docs/ci-runner.md`). 외부 액션은 커밋으로 고정했다.
 - 전체 기록(커밋 516개, 이슈·PR·댓글, Actions 로그 281건·산출물 107건)을 gitleaks 로 검사했다. 실제 비밀값은 없었다(시험용 가짜 키, 이미지 태그만 잡힘).
 - 러너 사고(#501) 요약: 시험용 앱이 FastAPI 전역 캐시에 남아 pytest 메모리가 커졌고, swap 이 없는 운영 노드가 멈춰 운영 파드가 재시작했다. `tests/api/conftest.py` 가 시험마다 캐시를 비운다.
+
+## 2026-12-24 공개
+
+- 라이선스를 Apache-2.0 으로 정했다(`LICENSE`, `NOTICE`, `docs/license-notes.md`).
+- 다른 프로젝트(founder-skill)를 평가한 이슈 105건과 `docs/evaluations/founder-skill/` 를 공개 전에 뺐다. 모두 닫힌 상태였고 ARG 의 미해결 항목은 없었다. 문서는 git 기록에 남아 있다.

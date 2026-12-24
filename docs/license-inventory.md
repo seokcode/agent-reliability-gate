@@ -4,8 +4,8 @@
 > LICENSE 선택은 하지 않았습니다(이슈 #6: 소유권·법무 검토 후 결정). 이 표는 그 검토의 입력 자료입니다.
 
 ## 범위와 방법
-- Python: `requirements.lock` 의 모든 핀 96개. 설치된 패키지 메타데이터(License-Expression → Classifier → License)를 읽음. 설치되지 않아 못 읽은 것은 `불명`으로 표시.
-- npm: `frontend/package-lock.json` 의 모든 항목 519개(lock 이 dev 로 표시하지 않은 것 390, 표시한 것 129). lock 의 `license` 필드를 읽음.
+- Python: `requirements.lock` 의 모든 핀 99개. 설치된 패키지 메타데이터(License-Expression → Classifier → License)를 읽음. 설치되지 않아 못 읽은 것은 `불명`으로 표시.
+- npm: `frontend/package-lock.json` 의 모든 항목 521개(lock 이 dev 로 표시하지 않은 것 392, 표시한 것 129). lock 의 `license` 필드를 읽음.
 - 포함하지 않은 것: 컨테이너 베이스 이미지의 OS 패키지, 선택 설치 구성요소(LiteLLM·Langfuse·관측 스택 서버), 데이터셋. 이들은 아래 '이 표가 다루지 않는 것' 참고.
 - `requirements.lock` 에는 시험·도구 패키지(pytest 계열 등)도 들어 있어 런타임 배포물보다 넓은 범위입니다. npm 의 'dev 표시'는 lock 이 그렇게 적은 것만이며, 표시가 없어도 빌드 도구의 선택 의존(peer)일 수 있습니다.
 - 분류: 허용형(MIT/BSD/Apache/ISC/PSF·CC-BY 데이터 등; CC-BY 는 **저작자 표시 의무**가 있어 NOTICE 대상) · 약한 copyleft(LGPL/MPL/EPL 등) · 강한 copyleft·비상업(GPL/AGPL/SSPL/NC 등) · 불명. `A OR B` 식은 보수적으로 더 위험한 쪽으로 분류했습니다.
@@ -14,16 +14,16 @@
 
 | 구분 | 허용형 | 약한 copyleft | 강한 copyleft·비상업 | 불명 | 합계 |
 |---|---|---|---|---|---|
-| Python | 90 | 6 | 0 | 0 | 96 |
-| npm | 507 | 12 | 0 | 0 | 519 |
+| Python | 93 | 6 | 0 | 0 | 99 |
+| npm | 509 | 12 | 0 | 0 | 521 |
 
 ### 라이선스 표기별 개수 (상위)
 
 | 표기 | 개수 | 분류 |
 |---|---|---|
-| `MIT` | 465 | 허용형 |
+| `MIT` | 467 | 허용형 |
 | `Apache-2.0` | 47 | 허용형 |
-| `BSD-3-Clause` | 17 | 허용형 |
+| `BSD-3-Clause` | 18 | 허용형 |
 | `ISC` | 16 | 허용형 |
 | `MPL-2.0` | 13 | 약한 copyleft |
 | `MIT License` | 12 | 허용형 |
@@ -31,11 +31,12 @@
 | `BSD-2-Clause` | 8 | 허용형 |
 | `BSD License` | 5 | 허용형 |
 | `Apache Software License` | 4 | 허용형 |
+| `MIT-0` | 3 | 허용형 |
 | `Mozilla Public License 2.0 (MPL 2.0)` | 2 | 약한 copyleft |
 | `LGPL-3.0-only` | 2 | 약한 copyleft |
-| `MIT-0` | 2 | 허용형 |
 | `Python Software Foundation License` | 1 | 허용형 |
 | `Apache-2.0 AND MIT` | 1 | 허용형 |
+| `Apache-2.0 OR BSD-3-Clause` | 1 | 허용형 |
 | `Apache License 2.0` | 1 | 허용형 |
 | `Apache-2.0 OR BSD-2-Clause` | 1 | 허용형 |
 | `Apache-2.0 AND BSD-2-Clause` | 1 | 허용형 |
@@ -45,7 +46,6 @@
 | `MPL-2.0 AND MIT` | 1 | 약한 copyleft |
 | `PSF-2.0` | 1 | 허용형 |
 | `CC-BY-4.0` | 1 | 허용형 |
-| `CC0-1.0` | 1 | 허용형 |
 
 ## 검토가 필요한 항목 (허용형이 아닌 것 18개)
 
@@ -63,7 +63,7 @@
 | npm | lightningcss-linux-x64-musl | 1.33.0 | `MPL-2.0` | 약한 copyleft | 아니오 |
 | npm | lightningcss-win32-arm64-msvc | 1.33.0 | `MPL-2.0` | 약한 copyleft | 아니오 |
 | npm | lightningcss-win32-x64-msvc | 1.33.0 | `MPL-2.0` | 약한 copyleft | 아니오 |
-| python | certifi | 2026.7.22 | `Mozilla Public License 2.0 (MPL 2.0)` | 약한 copyleft | 아니오 |
+| python | certifi | 2026.10.23 | `Mozilla Public License 2.0 (MPL 2.0)` | 약한 copyleft | 아니오 |
 | python | psycopg | 3.3.6 | `LGPL-3.0-only` | 약한 copyleft | 아니오 |
 | python | psycopg-binary | 3.3.6 | `LGPL-3.0-only` | 약한 copyleft | 아니오 |
 | python | pytest-repeat | 0.9.4 | `Mozilla Public License 2.0 (MPL 2.0)` | 약한 copyleft | 아니오 |
@@ -83,7 +83,7 @@
 
 ## 전체 목록
 
-<details><summary>펼치기 (615개)</summary>
+<details><summary>펼치기 (620개)</summary>
 
 | 생태계 | 패키지 | 버전 | 라이선스 표기 | 분류 | lock 의 dev 표시 |
 |---|---|---|---|---|---|
@@ -200,7 +200,7 @@
 | npm | @jridgewell/sourcemap-codec | 1.6.0 | `MIT` | 허용형 | 아니오 |
 | npm | @jridgewell/trace-mapping | 0.3.31 | `MIT` | 허용형 | 아니오 |
 | npm | @napi-rs/lzma-linux-x64-gnu | 1.5.1 | `MIT` | 허용형 | 아니오 |
-| npm | @oxc-project/types | 0.154.0 | `MIT` | 허용형 | 아니오 |
+| npm | @oxc-project/types | 0.164.0 | `MIT` | 허용형 | 아니오 |
 | npm | @oxlint/binding-android-arm-eabi | 1.88.0 | `MIT` | 허용형 | 예 |
 | npm | @oxlint/binding-android-arm64 | 1.88.0 | `MIT` | 허용형 | 예 |
 | npm | @oxlint/binding-darwin-arm64 | 1.88.0 | `MIT` | 허용형 | 예 |
@@ -220,21 +220,22 @@
 | npm | @oxlint/binding-win32-arm64-msvc | 1.88.0 | `MIT` | 허용형 | 예 |
 | npm | @oxlint/binding-win32-ia32-msvc | 1.88.0 | `MIT` | 허용형 | 예 |
 | npm | @oxlint/binding-win32-x64-msvc | 1.88.0 | `MIT` | 허용형 | 예 |
-| npm | @rolldown/binding-android-arm-eabi | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-android-arm64 | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-darwin-arm64 | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-darwin-x64 | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-freebsd-x64 | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-linux-arm-gnueabihf | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-linux-arm64-gnu | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-linux-arm64-musl | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-linux-ppc64-gnu | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-linux-s390x-gnu | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-linux-x64-gnu | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-linux-x64-musl | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-openharmony-arm64 | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-win32-arm64-msvc | 1.2.14 | `MIT` | 허용형 | 아니오 |
-| npm | @rolldown/binding-win32-x64-msvc | 1.2.14 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-android-arm-eabi | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-android-arm64 | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-darwin-arm64 | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-darwin-x64 | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-freebsd-x64 | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-linux-arm-gnueabihf | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-linux-arm64-gnu | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-linux-arm64-musl | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-linux-ppc64-gnu | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-linux-s390x-gnu | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-linux-x64-gnu | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-linux-x64-musl | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-openharmony-arm64 | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-wasm32-wasi | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-win32-arm64-msvc | 1.6.0 | `MIT` | 허용형 | 아니오 |
+| npm | @rolldown/binding-win32-x64-msvc | 1.6.0 | `MIT` | 허용형 | 아니오 |
 | npm | @rolldown/pluginutils | 1.0.1 | `MIT` | 허용형 | 아니오 |
 | npm | @rollup/plugin-babel | 6.1.0 | `MIT` | 허용형 | 아니오 |
 | npm | @rollup/plugin-node-resolve | 16.0.3 | `MIT` | 허용형 | 아니오 |
@@ -341,7 +342,7 @@
 | npm | common-tags | 1.8.2 | `MIT` | 허용형 | 아니오 |
 | npm | convert-source-map | 2.0.0 | `MIT` | 허용형 | 아니오 |
 | npm | core-js-compat | 3.51.0 | `MIT` | 허용형 | 아니오 |
-| npm | cross-spawn | 7.0.6 | `MIT` | 허용형 | 아니오 |
+| npm | cross-spawn | 7.1.2 | `MIT` | 허용형 | 아니오 |
 | npm | crypto-random-string | 2.0.0 | `MIT` | 허용형 | 아니오 |
 | npm | css-tree | 3.2.1 | `MIT` | 허용형 | 예 |
 | npm | css.escape | 1.5.1 | `MIT` | 허용형 | 예 |
@@ -362,7 +363,7 @@
 | npm | dunder-proto | 1.0.1 | `MIT` | 허용형 | 아니오 |
 | npm | ejs | 3.1.10 | `Apache-2.0` | 허용형 | 아니오 |
 | npm | electron-to-chromium | 1.5.459 | `ISC` | 허용형 | 아니오 |
-| npm | entities | 8.1.0 | `BSD-2-Clause` | 허용형 | 예 |
+| npm | entities | 9.0.0 | `BSD-2-Clause` | 허용형 | 예 |
 | npm | es-abstract | 1.24.2 | `MIT` | 허용형 | 아니오 |
 | npm | es-abstract-get | 1.0.0 | `MIT` | 허용형 | 아니오 |
 | npm | es-define-property | 1.0.1 | `MIT` | 허용형 | 아니오 |
@@ -379,7 +380,7 @@
 | npm | expect-type | 1.4.0 | `Apache-2.0` | 허용형 | 예 |
 | npm | fast-deep-equal | 3.1.3 | `MIT` | 허용형 | 아니오 |
 | npm | fast-json-stable-stringify | 2.1.0 | `MIT` | 허용형 | 아니오 |
-| npm | fast-uri | 3.1.8 | `BSD-3-Clause` | 허용형 | 아니오 |
+| npm | fast-uri | 3.1.9 | `BSD-3-Clause` | 허용형 | 아니오 |
 | npm | fdir | 6.5.0 | `MIT` | 허용형 | 아니오 |
 | npm | filelist | 1.0.6 | `Apache-2.0` | 허용형 | 아니오 |
 | npm | for-each | 0.3.5 | `MIT` | 허용형 | 아니오 |
@@ -475,6 +476,7 @@
 | npm | minipass | 7.1.3 | `BlueOak-1.0.0` | 허용형 | 아니오 |
 | npm | ms | 2.1.3 | `MIT` | 허용형 | 아니오 |
 | npm | nanoid | 3.3.20 | `MIT` | 허용형 | 아니오 |
+| npm | napi-windows-process-start-time | 0.1.0 | `MIT` | 허용형 | 아니오 |
 | npm | node-releases | 2.0.59 | `MIT` | 허용형 | 아니오 |
 | npm | object-inspect | 1.13.4 | `MIT` | 허용형 | 아니오 |
 | npm | object-keys | 1.1.1 | `MIT` | 허용형 | 아니오 |
@@ -483,7 +485,7 @@
 | npm | own-keys | 1.0.2 | `MIT` | 허용형 | 아니오 |
 | npm | oxlint | 1.88.0 | `MIT` | 허용형 | 예 |
 | npm | package-json-from-dist | 1.0.1 | `BlueOak-1.0.0` | 허용형 | 아니오 |
-| npm | parse5 | 8.0.1 | `MIT` | 허용형 | 예 |
+| npm | parse5 | 8.1.1 | `MIT` | 허용형 | 예 |
 | npm | path-key | 3.1.1 | `MIT` | 허용형 | 아니오 |
 | npm | path-parse | 1.0.7 | `MIT` | 허용형 | 아니오 |
 | npm | path-scurry | 2.0.2 | `BlueOak-1.0.0` | 허용형 | 아니오 |
@@ -491,7 +493,7 @@
 | npm | picocolors | 1.1.1 | `ISC` | 허용형 | 아니오 |
 | npm | picomatch | 4.0.7 | `MIT` | 허용형 | 아니오 |
 | npm | possible-typed-array-names | 1.1.0 | `MIT` | 허용형 | 아니오 |
-| npm | postcss | 8.5.31 | `MIT` | 허용형 | 아니오 |
+| npm | postcss | 8.5.35 | `MIT` | 허용형 | 아니오 |
 | npm | pretty-bytes | 6.1.1 | `MIT` | 허용형 | 아니오 |
 | npm | pretty-bytes | 5.6.0 | `MIT` | 허용형 | 아니오 |
 | npm | pretty-format | 27.5.1 | `MIT` | 허용형 | 예 |
@@ -509,15 +511,15 @@
 | npm | regjsparser | 0.13.4 | `BSD-2-Clause` | 허용형 | 아니오 |
 | npm | require-from-string | 2.0.2 | `MIT` | 허용형 | 아니오 |
 | npm | resolve | 1.22.13 | `MIT` | 허용형 | 아니오 |
-| npm | rolldown | 1.2.14 | `MIT` | 허용형 | 아니오 |
+| npm | rolldown | 1.6.0 | `MIT` | 허용형 | 아니오 |
 | npm | rollup | 4.64.10 | `MIT` | 허용형 | 아니오 |
 | npm | safe-array-concat | 1.1.4 | `MIT` | 허용형 | 아니오 |
 | npm | safe-push-apply | 1.0.0 | `MIT` | 허용형 | 아니오 |
 | npm | safe-regex-test | 1.1.0 | `MIT` | 허용형 | 아니오 |
 | npm | saxes | 6.0.0 | `ISC` | 허용형 | 예 |
 | npm | scheduler | 0.28.0 | `MIT` | 허용형 | 아니오 |
-| npm | semver | 6.3.1 | `ISC` | 허용형 | 아니오 |
-| npm | serialize-javascript | 7.1.2 | `BSD-3-Clause` | 허용형 | 아니오 |
+| npm | semver | 6.3.2 | `ISC` | 허용형 | 아니오 |
+| npm | serialize-javascript | 7.1.6 | `BSD-3-Clause` | 허용형 | 아니오 |
 | npm | set-function-length | 1.2.2 | `MIT` | 허용형 | 아니오 |
 | npm | set-function-name | 2.0.2 | `MIT` | 허용형 | 아니오 |
 | npm | set-proto | 1.0.0 | `MIT` | 허용형 | 아니오 |
@@ -532,7 +534,7 @@
 | npm | smob | 1.6.2 | `MIT` | 허용형 | 아니오 |
 | npm | source-map | 0.8.0 | `BSD-3-Clause` | 허용형 | 아니오 |
 | npm | source-map | 0.6.1 | `BSD-3-Clause` | 허용형 | 아니오 |
-| npm | source-map-js | 1.2.2 | `BSD-3-Clause` | 허용형 | 아니오 |
+| npm | source-map-js | 1.3.0 | `BSD-3-Clause` | 허용형 | 아니오 |
 | npm | source-map-support | 0.5.21 | `MIT` | 허용형 | 아니오 |
 | npm | stackback | 0.0.2 | `MIT` | 허용형 | 예 |
 | npm | std-env | 4.3.0 | `MIT` | 허용형 | 예 |
@@ -548,7 +550,7 @@
 | npm | symbol-tree | 3.2.4 | `MIT` | 허용형 | 예 |
 | npm | temp-dir | 2.0.0 | `MIT` | 허용형 | 아니오 |
 | npm | tempy | 0.6.0 | `MIT` | 허용형 | 아니오 |
-| npm | terser | 5.51.2 | `BSD-2-Clause` | 허용형 | 아니오 |
+| npm | terser | 5.51.4 | `BSD-2-Clause` | 허용형 | 아니오 |
 | npm | tinybench | 2.9.0 | `MIT` | 허용형 | 예 |
 | npm | tinyexec | 1.3.1 | `MIT` | 허용형 | 예 |
 | npm | tinyglobby | 0.2.17 | `MIT` | 허용형 | 아니오 |
@@ -574,7 +576,7 @@
 | npm | universalify | 2.0.1 | `MIT` | 허용형 | 아니오 |
 | npm | upath | 1.2.0 | `MIT` | 허용형 | 아니오 |
 | npm | update-browserslist-db | 1.3.4 | `MIT` | 허용형 | 아니오 |
-| npm | vite | 8.3.4 | `MIT` | 허용형 | 아니오 |
+| npm | vite | 8.4.6 | `MIT` | 허용형 | 아니오 |
 | npm | vite-plugin-pwa | 2.0.0 | `MIT` | 허용형 | 아니오 |
 | npm | vitest | 4.1.12 | `MIT` | 허용형 | 예 |
 | npm | w3c-xmlserializer | 5.0.0 | `MIT` | 허용형 | 예 |
@@ -615,10 +617,12 @@
 | python | anyio | 4.15.1 | `MIT` | 허용형 | 아니오 |
 | python | attrs | 26.1.0 | `MIT` | 허용형 | 아니오 |
 | python | backoff | 2.2.1 | `MIT License` | 허용형 | 아니오 |
-| python | certifi | 2026.7.22 | `Mozilla Public License 2.0 (MPL 2.0)` | 약한 copyleft | 아니오 |
+| python | certifi | 2026.10.23 | `Mozilla Public License 2.0 (MPL 2.0)` | 약한 copyleft | 아니오 |
+| python | cffi | 2.1.1 | `MIT-0` | 허용형 | 아니오 |
 | python | charset-normalizer | 3.5.2 | `MIT` | 허용형 | 아니오 |
 | python | click | 8.3.3 | `BSD-3-Clause` | 허용형 | 아니오 |
 | python | colorama | 0.4.6 | `BSD License` | 허용형 | 아니오 |
+| python | cryptography | 50.0.2 | `Apache-2.0 OR BSD-3-Clause` | 허용형 | 아니오 |
 | python | deepeval | 4.2.8 | `Apache Software License` | 허용형 | 아니오 |
 | python | distro | 1.9.0 | `Apache Software License` | 허용형 | 아니오 |
 | python | execnet | 2.1.2 | `MIT` | 허용형 | 아니오 |
@@ -664,6 +668,7 @@
 | python | protobuf | 7.36.2 | `3-Clause BSD License` | 허용형 | 아니오 |
 | python | psycopg | 3.3.6 | `LGPL-3.0-only` | 약한 copyleft | 아니오 |
 | python | psycopg-binary | 3.3.6 | `LGPL-3.0-only` | 약한 copyleft | 아니오 |
+| python | pycparser | 3.12 | `BSD-3-Clause` | 허용형 | 아니오 |
 | python | pydantic | 2.13.5 | `MIT` | 허용형 | 아니오 |
 | python | pydantic-settings | 2.15.0 | `MIT` | 허용형 | 아니오 |
 | python | pydantic_core | 2.46.5 | `MIT` | 허용형 | 아니오 |

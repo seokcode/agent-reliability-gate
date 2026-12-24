@@ -9,7 +9,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-ins
 WORKDIR /app
 COPY requirements.lock ./
 RUN pip install -r requirements.lock
-COPY pyproject.toml alembic.ini ./
+COPY pyproject.toml alembic.ini LICENSE NOTICE ./
 COPY arg ./arg
 COPY migrations ./migrations
 COPY policies ./policies

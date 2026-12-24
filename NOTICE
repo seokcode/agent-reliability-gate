@@ -1,0 +1,10 @@
+ARG (Agent Reliability Gate)
+Copyright 2026 The Agent Reliability Gate authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party data that is NOT covered by the Apache License:
+- data/ci/real/ contains failure-log excerpts from the LogChunks dataset
+  (Brandt et al., Zenodo 10.5281/zenodo.3632351, MSR 2020), licensed under CC BY 4.0.
+  Changes made: only the failing section is kept, e-mail and token-like strings are
+  masked, and labels were added. See data/ci/real/SOURCES.md.

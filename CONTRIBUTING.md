@@ -1,6 +1,6 @@
 # Contributing
 
-No license has been selected yet (ownership and license review are pending), so please discuss before sending large changes.
+ARG is licensed under [Apache-2.0](LICENSE). By sending a pull request you agree that your contribution is licensed under the same terms (section 5 of the license).
 
 ## Setup
 ```bash
