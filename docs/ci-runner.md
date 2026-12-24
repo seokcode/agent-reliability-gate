@@ -34,4 +34,7 @@ kubectl -n arg-ci delete secret arg-ci-runner-reg        # 등록 뒤에는 필�
 ## 한계
 - 러너 1개라 PR 이 몰리면 줄을 선다(PR 1개당 시험·PR 점검·PR 평가 합쳐 약 10분).
 - 노드가 2 vCPU · 3.8GB 라 시험 중에는 운영 API 응답이 느려질 수 있다.
-- **운영 파드 재시작 사고(#501):** 2026-12-22 와 12-23 의 backend 시험(PostgreSQL 포함 pytest) 도중 k3s 저장소의 `Slow SQL` 이 62건·107건 쌓이고 API·웹·게이트웨이·DNS 파드가 재시작했다. 러너의 시험용 PostgreSQL 이 k3s 와 같은 디스크에 커밋마다 fsync 를 하고 있었다. 버리는 DB 이므로 2026-12-24 에 `fsync`·`synchronous_commit`·`full_page_writes` 를 껐다. 이 설정은 시험용 DB 에만 쓴다.
+- **운영 파드 재시작 사고(#501):** 2026-12-22 부터 backend 시험 후반마다 k3s `Slow SQL` 이 쌓이고(62·107·555건) API·웹·게이트웨이·DNS 파드가 재시작했다.
+  - 원인은 메모리다. FastAPI 의 전역 캐시가 시험마다 만든 앱을 붙잡아 pytest 가 계속 커졌고(로컬 813MB, PostgreSQL 시험 제외), swap 이 없는 노드가 파일 캐시를 버리고 디스크에서 되읽느라 k3s 저장소가 멈췄다. 측정값은 메모리 압박 full 5분 평균 21.7%, IO 압박 full 43%.
+  - 처음에는 시험용 PostgreSQL 의 fsync 를 의심해 껐지만 다음 실행에서 555건으로 재발했다. 틀린 진단이었다. 버리는 DB 라 설정은 그대로 둔다.
+  - 고침: `tests/api/conftest.py` 가 시험마다 캐시를 비운다(로컬 최고 340MB). `tests/api/test_app_memory.py` 가 재발을 잡는다.

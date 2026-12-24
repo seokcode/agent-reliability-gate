@@ -93,7 +93,7 @@ spec:
             - { name: POSTGRES_PASSWORD, value: ci-only-throwaway }    # test-only DB inside this pod, not reachable from outside
             - { name: POSTGRES_DB, value: arg }
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
-          # Throwaway test DB on the same disk as k3s. With fsync on, the PostgreSQL tests stalled k3s and restarted production pods (#501).
+          # Throwaway test DB on the same disk as k3s, so skip durability writes. This alone did not fix #501 (cause: test memory, docs/ci-runner.md).
           args: ["-c", "listen_addresses=127.0.0.1", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
           securityContext: { runAsUser: 999, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           resources:

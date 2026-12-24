@@ -2,6 +2,7 @@ import hashlib
 import json
 import pathlib
 
+import fastapi.dependencies.models
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -71,6 +72,16 @@ def engine(request, tmp_path, monkeypatch):
     command.upgrade(cfg, "head")        # 운영과 같은 경로(마이그레이션)로 스키마를 만든다
     yield eng
     eng.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _release_app():
+    """FastAPI 는 호출 가능 객체의 분류 결과를 모듈 전역 lru_cache 에 담아, 시험마다 만든 앱을 통째로 붙잡는다.
+    시험 전체에서 수백 MB 가 쌓여 CI 러너가 노드 메모리를 다 쓴다(#501). 운영은 앱이 하나라 해당 없다."""
+    yield
+    for f in vars(fastapi.dependencies.models).values():
+        if hasattr(f, "cache_clear"):
+            f.cache_clear()
 
 
 @pytest.fixture
