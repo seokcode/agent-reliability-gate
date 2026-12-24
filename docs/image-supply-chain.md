@@ -59,3 +59,16 @@ Zadara 노드에는 GHCR 자격 증명을 두지 않는다. 백업 CronJob과 �
 - 3개 모두 Trivy 통과, 서명·SBOM 검증 성공(run 51050953970). 4절 절차로 반입했고 매니페스트 변경은 이미지 digest 뿐이다.
 - `arg-pg-client` 는 Trivy 가 CVE-2026-150246(HIGH, `login.defs`, 수정판 `1:4.17.5-0+deb13u1`)으로 막아 게시 run 이 실패로 끝났다. 운영 백업은 2절의 12-10 digest 를 그대로 쓴다. 그 이미지의 `login.defs` 도 `1:4.17.4-2+deb13u1` 이라 같은 취약점 대상이다.
 - 확인: 배포 직전 DB 백업 성공, 스키마 0022·drift 없음, `/readyz` DB·게이트웨이 정상, 웹 200, 비로그인 API 401. 공개 URL e2e 는 돌리지 않았다.
+
+## 6. 2026-12-24 배포(run 51468437563, main `f05928e`, Helm rev 55)
+| 이미지 | digest |
+|---|---|
+| arg-api | `sha256:afe635b2c2be9dec562c84dd75cb8177e00899afd9016d49f276ca98372655f9` |
+| arg-eval-runner | `sha256:2019b487642841841cc32cfbdd4c7c9e71c25d3a35c02a69b458fde883dd6c4d` |
+| arg-web | `sha256:048a98e6f1c61193c717fe78d92bee63a7335f19b152e2961d323d8f82f5ccbf` |
+| arg-pg-client | `sha256:3703595aa0d7a25a2f65f1471adaeed7940d3a7aa637a7f19fcc8246e12ab696` |
+
+- 4개 모두 Trivy 통과, 서명·SBOM 검증 성공(run 51470373201). `arg-pg-client` 는 캐시 없이 빌드해 5절의 CVE-2026-150246 이 해소됐고(#500), 운영 백업도 이 digest 로 바꿨다.
+- 매니페스트 변경은 이미지 digest 4개뿐이다. 되돌릴 때는 rev 54.
+- 확인: 배포 직전 백업 성공, 새 `arg-pg-client` 로 백업 Job 성공, 스키마 0022, `/readyz` DB·게이트웨이 정상, 웹 200, 비로그인 API 401, 새 평가 이미지로 `solar-mini4` 5건 실제 실행 성공.
+- 하지 않은 것: 공개 URL e2e(`scripts/e2e.py`, 역할별 토큰 4개 필요), 새 백업 파일의 복구 시험.
