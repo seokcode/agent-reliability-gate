@@ -1,4 +1,4 @@
-# ARG 이미지를 GHCR 에 게시한다(docs/ghcr-publishing.md 의 규칙: 태그는 사람용, 배포는 digest).
+# ARG 이미지를 GHCR 에 게시한다(docs/image-supply-chain.md 의 규칙: 태그는 사람용, 배포는 digest).
 # 게시는 외부에 공개되는 동작이므로 push 마다 돌지 않고 태그(v*) 또는 수동 실행에서만 돈다.
 # 게시 전에 release-gate(`make release-gate`: 시험·프론트 빌드·차트 검사·fixture gate 보고)가 통과해야 한다.
 # 게시 후 digest 를 Trivy 로 스캔(HIGH/CRITICAL 차단)하고, cosign keyless 로 서명하고, syft SBOM 을 attestation 으로 첨부한다.

@@ -73,7 +73,7 @@
 
 ### 이 문구가 모델 프롬프트에 영향을 주는가 — 주지 않는다 (확인 근거)
 - `arg/datasets/labels.py` 의 `TAXONOMY`·`BOUNDARIES` 는 `tests/` 외에는 어디서도 import 되지 않는다(`grep -rn "TAXONOMY" arg` 결과는 정의 한 줄뿐).
-- 분류 에이전트 프롬프트는 `data/ci/prompts/*.txt`(ci_terse, ci_full, ci_full2a/2b, ci_full3, ci_fix)이며 이번에 바꾸지 않았다. 검증 벤치(P1X3 등)의 13라벨 프롬프트는 이 저장소 밖(`cloud_bro_4/data/external/gha/bench/`)에 있고 건드리지 않았다.
+- 분류 에이전트 프롬프트는 `data/ci/prompts/*.txt`(ci_terse, ci_full, ci_full2a/2b, ci_full3, ci_fix)이며 이번에 바꾸지 않았다. 검증 벤치(P1X3 등)의 13라벨 프롬프트는 이 저장소 밖(별도 작업 폴더)에 있고 건드리지 않았다.
 - 따라서 이번 변경은 문서·사람 라벨링 도구의 정의에만 반영되고, 기존 벤치마크 결과와의 비교 가능성은 유지된다.
 
 ### 프롬프트 반영 제안 (미적용 — 적용하면 모델 출력이 달라지므로 재측정이 필요하다)

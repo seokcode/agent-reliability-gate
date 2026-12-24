@@ -27,7 +27,7 @@ localPostgres:
     limits: { cpu: "1", memory: 512Mi }
 
 image:
-  # 배포는 digest 고정이 원칙이다(docs/ghcr-publishing.md). allowTag=true 는 로컬 개발에서만 쓴다.
+  # 배포는 digest 고정이 원칙이다(docs/image-supply-chain.md). allowTag=true 는 로컬 개발에서만 쓴다.
   allowTag: false
   pullPolicy: IfNotPresent
   pullSecrets: []                 # GHCR 가 private 이면 imagePullSecret 이름

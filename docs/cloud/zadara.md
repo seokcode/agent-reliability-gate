@@ -268,7 +268,6 @@ python3 scripts/e2e.py --api http://127.0.0.1:18000   # 38/38 통과 기대(결�
 5. 웹 '실행' 탭 → '새 실행'. 기본 판정은 없음이라 판정이 있는 결과와 비교하려면 판정 모델을 같은 값으로 준다.
 
 - `/readyz` 의 `model_gateway.healthy` 는 LiteLLM 이 아닌 게이트웨이(Upstage 등)에서 `false` 일 수 있다(`/health/liveliness` 없음). 준비 상태는 DB 로만 판단한다.
-- 검증 기록: [validation-real-data-2026-11-15.md](../validation-real-data-2026-11-15.md).
 
 ## 8. 웹 UI 공개 — HTTPS (Traefik Ingress + nip.io + Let's Encrypt)
 
@@ -325,31 +324,6 @@ sudo -u postgres psql -d arg -c "SELECT current_database(), version();"
 
 제한된 개발/검증용 배포 경로이며 production-ready를 의미하지 않는다.
 
-## 배포 기준과 상태 기록 (2026-12-24 README 에서 옮김)
-
-로컬 개발과 클라우드 배포는 모두 Kubernetes를 대상으로 합니다. 로컬 Kubernetes 클러스터의 설치·관리는 개발자가 담당하고, ARG 배포물은 기존 클러스터에 같은 OCI 이미지와 Kubernetes 배포 계약을 적용하는 방향입니다. Docker Compose와 Terraform은 배포 기준에서 제외합니다.
-
-목표 배포 흐름은 `source → CI/릴리스 게이트 → 이미지 레지스트리 → Kubernetes`입니다. 레지스트리는 provider 선택 사항이며(Zadara 경로에서는 GHCR, AWS는 ECR, GCP는 Artifact Registry), Local 개발 cluster와 클라우드 K3s/K8s에 같은 검증 digest를 배포합니다. 특정 클라우드 서비스를 필수로 두지 않습니다. 레지스트리 중립 원칙은 [core 런북](../runbook.md), provider별 절차는 [provider 가이드](README.md)를 참고하세요.
-
-첫 클라우드 인프라 제공자는 Zadara이며, **단일 노드 K3s에 ARG를 실제 배포하고 공개 HTTPS URL로 E2E 38/38을 검증**했습니다(2026-12-10, main `98aec25`, Helm rev 52, DB `sslmode=verify-full`; 같은 커밋 계열 `2a6c94a`로 로컬 OrbStack K8s 별도 namespace에서도 38/38)(helm install → `/readyz` database:true → E2E; [providers/zadara.md](zadara.md)). 단일 노드 비HA 개발·검증용 baseline이며 제품 운영 지원이나 고가용성을 의미하지 않습니다. Helm 차트(`deploy/helm/arg`)와 provider 가이드가 저장소에 있습니다. AWS/GCP는 미검증 템플릿([providers/](README.md))으로, 같은 core 런북을 각 클라우드에서 밟으면 됩니다.
-
-운영자 접속은 provider별로 다릅니다. Zadara 경로는 별도 bastion VM(SSH TCP 443, 승인된 운영자 `/32`만; K3s API 6443은 bastion 사설 IP에서만)을 거쳐 kubectl·PostgreSQL port-forward를 확인했습니다. 실제 주소와 로컬 전용 key 위치는 비공개 인프라 현황 시트의 `접속 정보` 탭에서 관리합니다. provider별 절차는 [provider 가이드](README.md)를 참고하세요.
-
-### 데이터와 보안 상태
-
-Zadara 배포의 PostgreSQL은 K3s 밖의 **DB 전용 VM**(같은 VPC 사설 IP, 공개 IP 없음)에 있습니다. Zadara에는 관리형 PostgreSQL이 없어 VM을 쓰며, 다른 클라우드는 관리형 DB를 우선합니다. 5432는 K3s 노드에서 오는 TLS(`hostssl`) 연결만 받고, 클라이언트는 전용 CA로 서버 인증서를 검증합니다(`sslmode=verify-full`, 2026-12-10). 앱 계정 `arg_app`의 연결 문자열은 Kubernetes Secret `arg-data/arg-db-external`에 있고, K3s Secret encryption을 활성화했습니다. 실제 비밀값은 Git과 공개 문서에 포함하지 않습니다([providers/zadara.md](zadara.md) 6절).
-
-이번 baseline에는 별도 외부 Secret Manager를 연동하지 않았습니다. 런타임 자격 증명은 K3s가 암호화하는 Kubernetes Secret으로 관리하며, 고객 관리형 암호화 키나 provider key custody는 확인되지 않았습니다.
-
-Zadara native built-in `gp2` Volume Type 설정은 encryption을 활성으로 보고합니다. zCompute EC2-compatible per-volume `Encrypted` 필드는 `false`로 반환되어 서로 일치하지 않으며, provider-managed key의 custody/고객별 키 통제 여부는 확인되지 않았습니다. 이를 고객 관리형 키 암호화로 표현하지 않습니다. PostgreSQL은 단일 인스턴스이며 HA는 없습니다. 백업은 DB VM 볼륨 스냅샷(수동), `pg_dump` CronJob(K3s 노드 PVC), 운영자가 클라우드 밖으로 복사하는 노드 밖 사본(`deploy/db/offnode-pull.sh`, 자동 주기 아님)입니다. 덤프에서 새 DB로 복구하는 리허설은 2026-12-10에 1회 했습니다(복원 1.95초). 절차와 한계는 [docs/db-protection.md](../db-protection.md)를 보세요.
-
-Zadara Kubernetes 파드에서 Upstage `solar-mini4` Chat Completions API 호출이 HTTP 200을 반환했습니다. API key는 `arg-system/upstage-api-key` Kubernetes Secret에 넣었고 테스트 응답 내용은 로그에 남기지 않았습니다. 이는 Zadara에서 외부 모델 API 연결이 되는 smoke 결과이며, 아직 ARG API에 모델 adapter가 통합된 것은 아닙니다.
-
-### 접속 안내
-
-실제 접속 절차와 점검 방법은 provider 가이드([providers/zadara.md](zadara.md))에 정리했습니다. 접속 주소와 승인된 자격증명은 내부 인프라 현황 시트의 `접속 정보` 탭에서 관리하고, 공개 Git에는 비밀값을 올리지 않습니다.
-
 ## 관련 자료
 
 - [core 런북](../runbook.md), [인프라 설계](../infra-design.md), [provider 가이드 개요](README.md)
-- 내부 접속 주소·작업 상태: Google Sheet **인프라 현황 → 접속 정보** 탭

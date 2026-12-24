@@ -19,5 +19,5 @@ PostgreSQL tests are skipped and reported as UNVERIFIED unless `ARG_TEST_DATABAS
 ## Rules
 - Keep LiteLLM, Langfuse and DeepEval behind adapters; `tests/test_import_boundary.py` enforces where they may be imported.
 - Never put keys, tokens, DB dumps, kubeconfig or customer data in the repository, docs, logs or telemetry.
-- Record each meaningful change and the reason in `docs/log/dev-log.md`; say what was **not** verified.
+- Put the reason for each meaningful change in the commit message or pull request, and say what was **not** verified.
 - Claude-assisted commits carry a `Co-Authored-By` trailer. Labels and scores produced by a model are provisional until a human confirms them.

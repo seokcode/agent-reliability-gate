@@ -37,7 +37,7 @@ arg gate out/cmp.json --policy policies/default.yaml     # 예시는 정답률�
 
 ## 현재 저장소 상태
 
-계획서의 P1–P8 코드를 구현했습니다. 지원 단계: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **Helm 차트·평가 Job 은 로컬 OrbStack K8s + Zadara 단일 노드 K3s 에서 E2E 38/38(2026-12-10) 로 `Validated(단일 노드)`** 입니다(멀티 노드·HA·관리형 K8s 는 여전히 미검증). 테스트 결과에는 실행 환경을 병기합니다(#9). 저장소 기준(`main`)과 인프라 브랜치·프로토타입 보관 결정은 [결정 기록](docs/decisions/2026-12-10-repo-source-of-truth.md)을 보세요.
+지원 단계: `Planned`(구현·배포·검증 증거 없음), `Preview`(로컬에서 동작, 대상 환경 검증 전), `Validated`(대상 환경에서 같은 핵심 E2E 통과). **Helm 차트·평가 Job 은 로컬 OrbStack K8s + Zadara 단일 노드 K3s 에서 E2E 38/38(2026-12-10) 로 `Validated(단일 노드)`** 입니다(멀티 노드·HA·관리형 K8s 는 여전히 미검증). 테스트 결과에는 실행 환경을 병기합니다(#9).
 
 ### 구현 상태
 
@@ -57,11 +57,11 @@ arg gate out/cmp.json --policy policies/default.yaml     # 예시는 정답률�
 | 이미지 게시 워크플로 `publish-images.yml` | Preview | 수동 실행으로 release-gate → 게시·스캔·서명까지 성공(run 48561460868). 자동 배포 job 은 꺼 둠 |
 | OIDC 로그인, Job 안의 LiteLLM·Langfuse 실제 호출 | **Planned** | 구현·검증 없음 |
 
-자세한 변경 이유는 [docs/log/dev-log.md](docs/log/dev-log.md), 실행 방법은 [docs/runbook.md](docs/runbook.md), **설치 후 첫 사용은 [docs/getting-started.md](docs/getting-started.md)**, **배포(로컬·클라우드·기존 DB/모니터링 연결)는 [docs/deployment.md](docs/deployment.md)**, provider별 절차는 [provider 가이드](docs/cloud/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [인프라 설계](docs/infra-design.md)가 있습니다. PostgreSQL 이미지 CVE 재검사 결과와 백업용 클라이언트 이미지는 [docs/image-supply-chain.md](docs/image-supply-chain.md) 2절에 있습니다.
+실행 방법은 [docs/runbook.md](docs/runbook.md), **설치 후 첫 사용은 [docs/getting-started.md](docs/getting-started.md)**, **배포(로컬·클라우드·기존 DB/모니터링 연결)는 [docs/deployment.md](docs/deployment.md)**, provider별 절차는 [provider 가이드](docs/cloud/README.md), 보안 규칙과 한계는 [SECURITY.md](SECURITY.md), 라이선스 점검 목록은 [docs/license-notes.md](docs/license-notes.md)를 보세요. 저장소에는 위 구현과 함께 [인프라 설계](docs/infra-design.md)가 있습니다. PostgreSQL 이미지 CVE 재검사 결과와 백업용 클라이언트 이미지는 [docs/image-supply-chain.md](docs/image-supply-chain.md) 2절에 있습니다.
 
 ## 라이선스
 
-[Apache License 2.0](LICENSE). 상업적 사용·수정·재배포가 가능합니다(라이선스와 저작권 고지를 유지해야 하고, 보증은 없습니다). `data/ci/real/` 의 로그 발췌는 LogChunks(CC BY 4.0)이며 [NOTICE](NOTICE) 를 따릅니다. 함께 설치해 쓰는 upstream 구성요소(LiteLLM·Langfuse 등)는 각자의 라이선스를 따릅니다.
+[Apache License 2.0](LICENSE). 상업적 사용·수정·재배포가 가능합니다(라이선스와 저작권 고지를 유지해야 하고, 보증은 없습니다). `data/ci/real/` 의 로그 발췌(`scenarios/s30`~`s32` 의 인용 포함)는 LogChunks(CC BY 4.0)이며 [NOTICE](NOTICE) 를 따릅니다. 함께 설치해 쓰는 upstream 구성요소(LiteLLM·Langfuse 등)는 각자의 라이선스를 따릅니다.
 
 ## 저장소 구성
 
@@ -76,7 +76,7 @@ arg gate out/cmp.json --policy policies/default.yaml     # 예시는 정답률�
 | `deploy/db/`, `deploy/monitoring/` | DB 백업·복구 확인 스크립트, scrape/OTLP 예시 |
 | `scripts/` | `try_it.py`(한 줄 체험), `e2e.py`(실행 중인 API에 대한 38단계 E2E), `make_dev_tokens.py`(개발용 토큰) |
 | `tests/` | pytest (`tests/api`, `tests/db`, Helm 차트, import 경계 등) |
-| `docs/` | 접속 가이드, GHCR 가이드, [인프라 설계](docs/infra-design.md), [런북](docs/runbook.md), [외부 DB 연결](docs/external-db.md), [모니터링·OTLP 연동](docs/monitoring.md), [지표→결정 매핑](docs/metrics-decision-map.md), [모델 게이트웨이](docs/model-gateway.md), [개발 기록](docs/log/dev-log.md), [라이선스 노트](docs/license-notes.md) |
+| `docs/` | 접속 가이드, GHCR 가이드, [인프라 설계](docs/infra-design.md), [런북](docs/runbook.md), [외부 DB 연결](docs/external-db.md), [모니터링·OTLP 연동](docs/monitoring.md), [지표→결정 매핑](docs/metrics-decision-map.md), [모델 게이트웨이](docs/model-gateway.md), [라이선스 노트](docs/license-notes.md) |
 | `.github/workflows/` | `arg.yml`(고정 fixture 비교·`arg gate` 보고), `publish-images.yml`(태그·수동 실행에서만 GHCR 게시) |
 
 ## 빠른 시작: 접속 → 로그인 → 판단 읽기

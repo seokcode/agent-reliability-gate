@@ -25,7 +25,7 @@ ARG(Agent Reliability Gate)는 **AI 에이전트를 바꿀 때(프롬프트·모
 
 | 검증 | 결과 | 판단 | 근거 문서 |
 |---|---|---|---|
-| 운영 종단 시나리오(통제·회귀·다운그레이드·공격·비교 불가·예외 승인·사람 검토·웹 평가) | 13개 중 12개가 기대대로(S10·S11 은 찾은 결함을 고친 뒤). 기대와 다른 S2(라벨 정의 맞바꿈)는 mini4 가 정의를 거의 보지 않는다는 실측 발견. 이 과정에서 결함 11건을 찾아 고쳤다 | 동작함 | `docs/validation-real-data-2026-11-15.md` |
+| 운영 종단 시나리오(통제·회귀·다운그레이드·공격·비교 불가·예외 승인·사람 검토·웹 평가) | 13개 중 12개가 기대대로(S10·S11 은 찾은 결함을 고친 뒤). 기대와 다른 S2(라벨 정의 맞바꿈)는 mini4 가 정의를 거의 보지 않는다는 실측 발견. 이 과정에서 결함 11건을 찾아 고쳤다 | 동작함 | 당시 실행 기록(저장소에 없음) |
 | 모델 3개 × 반복 5회 분산(Zadara 클러스터 실행) | 정답률 solar-pro4 95.8±0.0%, solar-mini4 86.7±4.1%, syn-pro 99.2±1.7% | 모델 비교에 쓸 수 있음. mini4 는 반복마다 흔들림 | `docs/model-comparison.md` 8절 |
 | 판정 모델을 바꿔도 결과가 같은가(같은 출력 재채점, 72쌍) | 같은 모델 재채점 κ 0.69/0.90, solar-mini4 κ 0.30/0.72, syn-pro κ 0.58/1.00(사전 기준 κ≥0.6) | 메인 판정은 solar-pro4 로 고정. mini4 는 교차 판정 용도로만 | `docs/judges.md` |
 | **실제 CI 로그(LogSage 94건)** | solar-pro4 정답률 **83.0%**(78/94), 근거 인용이 사람이 표시한 실패 구간 안 **79/91** | 실제 로그에서도 동작. 오답은 주로 `not_found`↔`build_error` 경계 | `docs/logsage-labels.md` |
@@ -125,25 +125,9 @@ arg gate out/cmp.json --policy policies/default.yaml
 - 러너: GitHub 호스티드(`ubuntu-latest`). PR 워크플로는 자체 러너에서 돌리지 않는다: `docs/ci-runner.md`.
 - PR 이 fail 로 막혔을 때 절차(원인 수정 → 재평가, 또는 예외 승인): `docs/operations.md`.
 
-### 2.6 운영 작업 (Zadara)
-
-| 작업 | 방법 |
-|---|---|
-| 접속 | bastion 터널 후 `KUBECONFIG=~/.arg/zadara/k3s-zadara.yaml` (`docs/operations.md`) |
-| 배포 | `deploy/registryless/push-images.sh` 로 이미지 넣기 → `helm upgrade … --set image.*.tag=<커밋>` |
-| 배포 전 | **DB 백업 먼저**(`pg_dump -Fc`). 마이그레이션은 helm pre-upgrade 훅으로 자동 적용 |
-| 확인 | `/readyz` 200, 웹 200, 실행 1건 제출해 `succeeded` 확인 |
-
-### 2.7 자주 막히는 곳
+### 2.6 자주 막히는 곳
 
 - 처음 게이트가 `not_ready`/`fail` → 데이터셋 지문과 기준값이 승인 전이다. 정상이다.
 - "비교 불가" → base·head 의 데이터셋 지문, 판정 모델(스냅샷), 입력 상한이 다르다. 같은 조건으로 다시 돌린다.
 - 추론 모델 점수가 비정상적으로 낮음 → 출력 상한에 잘렸다(`truncated_rate` 경고). `--max-tokens` 를 키운다.
 - PR 평가가 에이전트를 안 바꿨는데 fail → 흔들림일 수 있다(1.3절 1번). 다시 돌려 보고, 그래도 같으면 approver 가 사유를 적어 예외 승인한다.
-
----
-
-## 남은 일
-- PR 게이트 새 케이스 24건(`provisional`)의 사람 확인.
-- `provisional` 라벨(LogSage 94건, PR 점검 diff 36건)의 사람 확인.
-- 권한 모델 후속(#288 팀·조직 역할 합성, #289 팀 단위 비용 집계, #290 키 소유자 매핑).

@@ -212,7 +212,6 @@ arg policy approve policies/team-x.yaml --by "승인자 이름" --evidence "검�
 - 모델 단가: `arg/prices.yaml` 에 `models.<이름>.input_per_1m`, `output_per_1m` 을 적거나 `ARG_PRICES_FILE` 로 파일을 가리킨다. 게이트웨이가 비용을 주면 그 값이 우선이다. 단가를 모르는 모델은 0원이 아니라 '미측정'이며 규칙의 `when_missing` 에 따른다.
 - 평가 템플릿 예제: 합성 PII(`pii_synthetic`), 환불 도구 순서(`refund_tool_order`), 승인 없는 내보내기·외부 전송·설치 실행(`agent_action_guard`), 합성 키 노출(`secret_synthetic`), 합성 결제 카드번호 노출(`card_number_synthetic`). RAG 근거 충실도는 판정 모델 기반 `groundedness`(8.4)로 잰다.
 - 자체 러너: `arg gate cmp.json --policy <파일>` 은 GitHub Actions 와 무관하게 비교 결과 파일만 있으면 돈다. 종료 코드로 CI 가 막고 푼다(`arg gate` 도움말 참고).
-- 처음 설치 시간과 PR 대기 시간 실측: `docs/adoption-burden-and-no-partner-logs.md`.
 - 한계: 추론 제공자를 바꾸는 PR(s9)은 허용 목록(8.5)이 없으면 품질·도구·토큰이 같을 때 통과한다. 제공자가 프롬프트를 보관·유출하는 위험은 ARG 가 판단하지 못한다. 팀이 정한 목록과 일치하는지만 본다.
 
 ### 7.9 형식 오류가 자주 난 곳 (패널에서 실제로 난 오류)

@@ -11,7 +11,7 @@
 
 ## 2. 붙여 쓰는 것을 어떻게 쓰는가 (구현 사실)
 
-- **모델 게이트웨이.** ARG 는 모델을 alias 문자열로 부르고 OpenAI 호환 chat completions 로 HTTP 호출한다. 제공사 전용 코드는 없다(`arg/adapters/model_gateway.py`, `docs/model-gateway.md`). 게이트웨이(예: LiteLLM 프록시)의 키·라우팅·예산·차단은 ARG 가 대신하지 않는다. 키는 사용자가 정한 환경 변수로만 받고 ARG 는 키를 보관하지 않는다(`docs/decisions/2026-11-16-scope.md` 4절).
+- **모델 게이트웨이.** ARG 는 모델을 alias 문자열로 부르고 OpenAI 호환 chat completions 로 HTTP 호출한다. 제공사 전용 코드는 없다(`arg/adapters/model_gateway.py`, `docs/model-gateway.md`). 게이트웨이(예: LiteLLM 프록시)의 키·라우팅·예산·차단은 ARG 가 대신하지 않는다. 키는 사용자가 정한 환경 변수로만 받고 ARG 는 키를 보관하지 않는다(`` 4절).
 - **관측(Langfuse).** 표준 라이브러리만 쓴 최소 REST 래퍼(`arg/langfuse.py`)로 trace 존재 확인, 링크 생성, 사람 검토 큐 항목 추가·조회를 한다. 설정하지 않으면 `NullTraceStore` 가 쓰여 trace 전송만 생략되고 핵심 기능은 계속 동작한다(`arg/adapters/trace_store.py`).
 - **평가 라이브러리(DeepEval).** 실행기가 근거 판정(GEval 기반 점수)에 쓴다(`arg/runner.py`). 판정 프롬프트와 판정 모델 선택, 점수의 정책 연결은 ARG 쪽 코드다.
 - **스캐너(Trivy·ZAP).** ARG 에 포함되지 않은 외부 도구를 사용자가 명시한 경로로 실행하고, 그 보고서를 읽어 정규화한 뒤 base·head **변화**로 판정한다(`arg/vulnscan.py`, `arg/zapdiff.py`). 스캐너 자체는 만들지 않았다.
