@@ -71,7 +71,7 @@ ARG(Agent Reliability Gate)는 **AI 에이전트를 바꿀 때(프롬프트·모
 ### 2.2 CLI 로 처음 써 보기 (모델 호출 없이, 약 12초)
 
 ```bash
-git clone https://github.com/seokcode/agent-reliability-gate.git && cd agent-reliability-gate
+git clone https://github.com/cloudbro4-arg/agent-reliability-gate.git && cd agent-reliability-gate
 python -m venv .venv && source .venv/bin/activate
 pip install -e . --no-deps "pyyaml==6.0.3"
 mkdir -p out

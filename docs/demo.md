@@ -10,7 +10,7 @@ ARG 가 내 컴퓨터에서 실제로 동작하는지, 명령 한 줄로 띄우�
 ## 준비물 (두 가지)
 1. **Docker Desktop** — 설치 후 실행해 두세요(고래 아이콘이 멈춰 있을 때까지 기다리기).
 2. **Python 3** — 터미널에서 `python --version` 이 숫자를 보여 주면 됩니다. 추가 패키지는 설치하지 않습니다.
-3. 이 저장소를 내려받은 폴더(예: `git clone https://github.com/seokcode/agent-reliability-gate.git`).
+3. 이 저장소를 내려받은 폴더(예: `git clone https://github.com/cloudbro4-arg/agent-reliability-gate.git`).
 
 사용 포트: `18000`(API), `18080`(화면). 다른 프로그램이 쓰고 있으면 먼저 끄세요. 인터넷은 처음에 이미지를 받을 때만 필요합니다. 쓰는 저장 공간은 이미지 몇 GB 이하입니다.
 

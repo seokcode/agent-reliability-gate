@@ -22,7 +22,7 @@
 Python 3.12 이상(`pyproject.toml` 의 `requires-python >=3.12`)과 git 이 필요하다.
 
 ```bash
-git clone https://github.com/seokcode/agent-reliability-gate.git && cd agent-reliability-gate
+git clone https://github.com/cloudbro4-arg/agent-reliability-gate.git && cd agent-reliability-gate
 python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e . --no-deps "pyyaml==6.0.3"               # 비교·게이트·pr-check·web-check 에 충분하다
 ```

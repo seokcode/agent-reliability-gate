@@ -35,7 +35,7 @@ def _executor(name: str) -> Executor:
 def create_app(settings: Settings | None = None, session_factory: sessionmaker[Session] | None = None, auth: AuthBackend | None = None,
                executor: Executor | None = None, model_gateway=None, trace_store=None, telemetry: Telemetry | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
-    app = FastAPI(title="ARG API", version="0.1.0", docs_url="/docs", openapi_url="/openapi.json")
+    app = FastAPI(title="ARG API", version="0.1.1", docs_url="/docs", openapi_url="/openapi.json")
     app.state.settings = settings
     app.state.session_factory = session_factory or dbs.make_session_factory(dbs.make_engine())
     # 인증: 파일 토큰(기존 흐름)을 먼저 보고, 없으면 DB 발급 키(#60, CI/머신 인증)를 본다. 둘 다 AuthBackend 인터페이스.

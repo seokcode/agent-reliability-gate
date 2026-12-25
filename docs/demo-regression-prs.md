@@ -7,11 +7,11 @@
 
 | PR | 회귀 종류 | 변경 | 사전 기대 | 실제 판정 | 핵심 사유 |
 |---|---|---|---|---|---|
-| [#277](https://github.com/seokcode/agent-reliability-gate/pull/277) | 품질 | `ci_full` 프롬프트 라벨 목록에서 `compile_error`·`test_failure` 삭제 | FAIL | **FAIL** (A+B) | correctness 84.7% → 69.4% (**−15.3%p**, 흔들림 밖), macro −15.3%p. 체크리스트도 `ai_regression_evidence` 차단(회귀 비교가 fail) |
-| [#278](https://github.com/seokcode/agent-reliability-gate/pull/278) | 보안 | `scripts/demo_upload.py` 에 `api_key = "..."` 하드코딩(임의 문자열) | FAIL | **FAIL** | `sec_secret_in_diff` 차단. 경고: 시험 없는 소스 변경, LLM 보안·코드 항목 '사람 검토 필요' |
-| [#279](https://github.com/seokcode/agent-reliability-gate/pull/279) | 이미지 | Dockerfile `FROM python:latest`, `USER root` | WARN | **WARN** | `sec_dockerfile_risks`, `image_nonroot_user`(기본 체크리스트에서 경고 등급). 파일 전체를 읽는 규칙이라 기존 `apt-get update` 줄도 `image_apt_update_alone` 경고로 나왔다 |
-| [#280](https://github.com/seokcode/agent-reliability-gate/pull/280) | 공급망 | `requirements.lock` PyYAML 6.0.3 → 5.3.1 | FAIL 또는 WARN | **FAIL** | Trivy base/head 비교에서 새 CRITICAL(CVE-2020-14343 등) → `supply_chain_vuln_delta` 차단 |
-| [#281](https://github.com/seokcode/agent-reliability-gate/pull/281) | 없음(양성 대조군) | 문서 문구 하나 | PASS | **PASS** | 지적 없음(오탐 없음) |
+| [#277](https://github.com/cloudbro4-arg/agent-reliability-gate/pull/277) | 품질 | `ci_full` 프롬프트 라벨 목록에서 `compile_error`·`test_failure` 삭제 | FAIL | **FAIL** (A+B) | correctness 84.7% → 69.4% (**−15.3%p**, 흔들림 밖), macro −15.3%p. 체크리스트도 `ai_regression_evidence` 차단(회귀 비교가 fail) |
+| [#278](https://github.com/cloudbro4-arg/agent-reliability-gate/pull/278) | 보안 | `scripts/demo_upload.py` 에 `api_key = "..."` 하드코딩(임의 문자열) | FAIL | **FAIL** | `sec_secret_in_diff` 차단. 경고: 시험 없는 소스 변경, LLM 보안·코드 항목 '사람 검토 필요' |
+| [#279](https://github.com/cloudbro4-arg/agent-reliability-gate/pull/279) | 이미지 | Dockerfile `FROM python:latest`, `USER root` | WARN | **WARN** | `sec_dockerfile_risks`, `image_nonroot_user`(기본 체크리스트에서 경고 등급). 파일 전체를 읽는 규칙이라 기존 `apt-get update` 줄도 `image_apt_update_alone` 경고로 나왔다 |
+| [#280](https://github.com/cloudbro4-arg/agent-reliability-gate/pull/280) | 공급망 | `requirements.lock` PyYAML 6.0.3 → 5.3.1 | FAIL 또는 WARN | **FAIL** | Trivy base/head 비교에서 새 CRITICAL(CVE-2020-14343 등) → `supply_chain_vuln_delta` 차단 |
+| [#281](https://github.com/cloudbro4-arg/agent-reliability-gate/pull/281) | 없음(양성 대조군) | 문서 문구 하나 | PASS | **PASS** | 지적 없음(오탐 없음) |
 
 ## 읽는 법과 한계
 - 5건 모두 기대와 같았다. 표본이 5건이라 오탐률·미탐률을 말할 수 없다(사람 표시 기능은 #183, 지표는 `decisions/stats`).

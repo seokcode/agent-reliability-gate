@@ -27,8 +27,8 @@ jobs:
           PGC: ${{ inputs.pg_client }}
         run: |
           ident="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/publish-images.yml@refs/heads/main"
-          refs=("ghcr.io/seokcode/arg-api@${API}" "ghcr.io/seokcode/arg-eval-runner@${EVAL}" "ghcr.io/seokcode/arg-web@${WEB}")
-          [[ -n "$PGC" ]] && refs+=("ghcr.io/seokcode/arg-pg-client@${PGC}")
+          refs=("ghcr.io/cloudbro4-arg/arg-api@${API}" "ghcr.io/cloudbro4-arg/arg-eval-runner@${EVAL}" "ghcr.io/cloudbro4-arg/arg-web@${WEB}")
+          [[ -n "$PGC" ]] && refs+=("ghcr.io/cloudbro4-arg/arg-pg-client@${PGC}")
           printf "%s\n" "${refs[@]}" > verified-refs.txt
           for ref in "${refs[@]}"; do
             [[ "${ref##*@}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "not a digest: $ref"; exit 1; }
@@ -44,7 +44,7 @@ jobs:
           mkdir -p export
           while read -r ref; do
             docker pull -q --platform linux/amd64 "$ref"
-            name="${ref#ghcr.io/seokcode/}"; name="${name%@*}"
+            name="${ref#ghcr.io/cloudbro4-arg/}"; name="${name%@*}"
             docker save "$ref" | gzip > "export/${name}.tar.gz"
           done < verified-refs.txt
           cp verified-refs.txt export/

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "arg-gate"
-version = "0.1.0"
+version = "0.1.1"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 description = "ARG (Agent Reliability Gate): AI 에이전트 변경의 품질·안전·지연·비용 회귀를 비교하는 제품(CLI, API, 정책 게이트)"

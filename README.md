@@ -17,7 +17,7 @@
 | 노트북 Kubernetes·다른 클라우드 | Helm | [local.md](docs/local.md), [cloud/](docs/cloud/README.md) |
 
 ```bash
-git clone https://github.com/seokcode/agent-reliability-gate.git && cd agent-reliability-gate
+git clone https://github.com/cloudbro4-arg/agent-reliability-gate.git && cd agent-reliability-gate
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install .
 arg compare tests/fixtures/base.json tests/fixtures/head.json --out-dir out --name cmp

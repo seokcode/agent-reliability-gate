@@ -28,14 +28,14 @@
 백업·복구 Job은 처음부터 uid 999로 `bash /scripts/*.sh`를 실행해서 entrypoint와 `gosu`를 쓰지 않는다. pg_dump 17.12 클라이언트는 서버 17.11과 메이저 버전이 같다. DB VM의 PostgreSQL 서버는 컨테이너가 아니라 Ubuntu 패키지(17.11)다.
 
 ## 3. 서명 검증
-GHCR 패키지는 비공개다. 운영자 로컬 토큰에 `read:packages` 권한이 없으면 `cosign verify`가 DENIED된다. 그래서 검증은 Actions 안에서 한다.
+GHCR 패키지가 비공개인 동안에는 운영자 로컬 토큰에 `read:packages` 권한이 없으면 `cosign verify`가 DENIED된다. 그래서 검증은 Actions 안에서 한다.
 ```sh
 gh workflow run verify-images.yml -f api=<digest> -f eval=<digest> -f web=<digest> [-f pg_client=<digest>] [-f export=true]
 ```
-서명자를 `https://github.com/seokcode/agent-reliability-gate/.github/workflows/publish-images.yml@refs/heads/main`(OIDC 발급자 `https://token.actions.githubusercontent.com`)로 제한하고, 서명과 SPDX attestation을 모두 확인한다. `read:packages` 권한이 있는 머신에서는 같은 명령을 직접 실행할 수 있다.
+서명자를 `https://github.com/cloudbro4-arg/agent-reliability-gate/.github/workflows/publish-images.yml@refs/heads/main`(OIDC 발급자 `https://token.actions.githubusercontent.com`)로 제한하고, 서명과 SPDX attestation을 모두 확인한다. `read:packages` 권한이 있는 머신에서는 같은 명령을 직접 실행할 수 있다.
 ```sh
-cosign verify ghcr.io/seokcode/arg-api@<digest> \
-  --certificate-identity https://github.com/seokcode/agent-reliability-gate/.github/workflows/publish-images.yml@refs/heads/main \
+cosign verify ghcr.io/cloudbro4-arg/arg-api@<digest> \
+  --certificate-identity https://github.com/cloudbro4-arg/agent-reliability-gate/.github/workflows/publish-images.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 2026-12-10: run 48563312681(앱 이미지 3개), run 48563548424(4개 + export) 모두 성공했다.

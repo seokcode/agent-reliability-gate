@@ -31,9 +31,9 @@ image:
   allowTag: false
   pullPolicy: IfNotPresent
   pullSecrets: []                 # GHCR 가 private 이면 imagePullSecret 이름
-  api:  { repository: ghcr.io/seokcode/arg-api,  digest: "", tag: "" }
-  web:  { repository: ghcr.io/seokcode/arg-web,  digest: "", tag: "" }
-  eval: { repository: ghcr.io/seokcode/arg-eval-runner, digest: "", tag: "" }   # API 가 Job 으로 띄우는 평가 이미지(필수 digest)
+  api:  { repository: ghcr.io/cloudbro4-arg/arg-api,  digest: "", tag: "" }
+  web:  { repository: ghcr.io/cloudbro4-arg/arg-web,  digest: "", tag: "" }
+  eval: { repository: ghcr.io/cloudbro4-arg/arg-eval-runner, digest: "", tag: "" }   # API 가 Job 으로 띄우는 평가 이미지(필수 digest)
 
 api:
   replicas: 1                     # 단일 노드 non-HA 전제. 늘리기 전에 토큰 파일·DB 연결 수 확인
@@ -178,7 +178,7 @@ backup:
   enabled: false
   schedule: "17 18 * * *"         # UTC. 매일 03:17 KST
   retentionDays: 7
-  # pg_dump 클라이언트. 서버와 같은 메이저(17)를 쓴다. 운영은 보안 업데이트를 얹고 gosu 를 뺀 ghcr.io/seokcode/arg-pg-client 를 digest 로 고정한다(#354)
+  # pg_dump 클라이언트. 서버와 같은 메이저(17)를 쓴다. 운영은 보안 업데이트를 얹고 gosu 를 뺀 ghcr.io/cloudbro4-arg/arg-pg-client 를 digest 로 고정한다(#354)
   image: { repository: postgres, tag: "17", digest: "" }
   persistence:
     enabled: true

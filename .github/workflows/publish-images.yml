@@ -68,12 +68,12 @@ jobs:
       - id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051   # v5
         with:
-          images: ghcr.io/seokcode/${{ matrix.image }}
+          images: ghcr.io/cloudbro4-arg/${{ matrix.image }}
           tags: |
             type=sha,format=long,prefix=sha-
             type=ref,event=tag
           labels: |
-            org.opencontainers.image.source=https://github.com/seokcode/agent-reliability-gate
+            org.opencontainers.image.source=https://github.com/cloudbro4-arg/agent-reliability-gate
       - id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8   # v6
         with:
@@ -95,7 +95,7 @@ jobs:
       - name: Trivy 스캔(HIGH/CRITICAL 차단)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25   # v0.36.0
         with:
-          image-ref: ghcr.io/seokcode/${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          image-ref: ghcr.io/cloudbro4-arg/${{ matrix.image }}@${{ steps.build.outputs.digest }}
           format: table
           exit-code: "1"
           ignore-unfixed: true
@@ -106,25 +106,25 @@ jobs:
         uses: sigstore/cosign-installer@dc72c7d5c4d10cd6bcb8cf6e3fd625a9e5e537da   # v3.7.0
       - name: 이미지 서명(keyless)
         env:
-          IMAGE: ghcr.io/seokcode/${{ matrix.image }}
+          IMAGE: ghcr.io/cloudbro4-arg/${{ matrix.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "${IMAGE}@${DIGEST}"
       # SBOM 생성 + GHCR attestation 첨부(#7)
       - name: SBOM 생성(syft)
         uses: anchore/sbom-action@df80a981bc6edbc4e220a492d3cbe9f5547a6e75   # v0.17.9
         with:
-          image: ghcr.io/seokcode/${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          image: ghcr.io/cloudbro4-arg/${{ matrix.image }}@${{ steps.build.outputs.digest }}
           format: spdx-json
           output-file: sbom-${{ matrix.image }}.spdx.json
       - name: SBOM attestation(cosign)
         env:
-          IMAGE: ghcr.io/seokcode/${{ matrix.image }}
+          IMAGE: ghcr.io/cloudbro4-arg/${{ matrix.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign attest --yes --predicate sbom-${{ matrix.image }}.spdx.json --type spdxjson "${IMAGE}@${DIGEST}"
       - name: 불변 이미지 참조(배포에는 이 digest 를 쓴다)
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-          IMAGE: ghcr.io/seokcode/${{ matrix.image }}
+          IMAGE: ghcr.io/cloudbro4-arg/${{ matrix.image }}
         run: |
           echo "${IMAGE}@${DIGEST}" | tee -a "$GITHUB_STEP_SUMMARY"
       # digest 를 deploy 잡으로 넘긴다(matrix 잡 output 은 인스턴스별로 덮어써지므로 artifact 로 집계).
@@ -177,7 +177,7 @@ jobs:
         run: |
           # 이 저장소의 publish 워크플로가 서명한 digest 만 통과시킨다(keyless OIDC 신원 제한).
           ident="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/publish-images.yml@${GITHUB_REF}"
-          for ref in "ghcr.io/seokcode/arg-api@${API}" "ghcr.io/seokcode/arg-eval-runner@${EVAL}" "ghcr.io/seokcode/arg-web@${WEB}"; do
+          for ref in "ghcr.io/cloudbro4-arg/arg-api@${API}" "ghcr.io/cloudbro4-arg/arg-eval-runner@${EVAL}" "ghcr.io/cloudbro4-arg/arg-web@${WEB}"; do
             cosign verify "$ref" \
               --certificate-identity "$ident" \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" >/dev/null

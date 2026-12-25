@@ -76,6 +76,19 @@ def test_try_it_gives_a_login_that_the_web_screen_accepts(tmp_path, monkeypatch,
     assert "토큰을 붙여 넣" not in out
 
 
+def test_repository_and_image_addresses_name_one_owner():
+    # 저장소를 조직으로 옮겼다. 옛 소유자 주소가 남으면 게시가 거부되고 설치 때 이미지를 받지 못한다.
+    pattern = re.compile(r"ghcr\.io/([\w-]+)/(?=arg-|\$|\*|<)|github\.com/([\w-]+)/agent-reliability-gate")
+    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    owners = {}
+    for name in filter(None, tracked.split("\0")):
+        path = ROOT / name
+        if path.is_file():
+            for m in pattern.finditer(path.read_text(encoding="utf-8", errors="ignore")):
+                owners.setdefault(m[1] or m[2], set()).add(name)
+    assert set(owners) == {"cloudbro4-arg"}, owners
+
+
 def test_license_is_apache_2_and_ships_with_the_package_and_images():
     text = (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert "Apache License" in text and "Version 2.0, January 2004" in text

@@ -24,7 +24,7 @@ jobs:
         with: {ref: "${{ github.event.pull_request.head.sha }}", path: head}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install "arg-gate @ git+https://github.com/seokcode/agent-reliability-gate.git"
+      - run: pip install "arg-gate @ git+https://github.com/cloudbro4-arg/agent-reliability-gate.git"
       - name: base
         working-directory: base
         run: arg run --ref base --entry "$ENTRY" --cases ../head/cases/cases.jsonl --judge none --cross-judge none --repeats 3 --no-trace --out ../out/base.json

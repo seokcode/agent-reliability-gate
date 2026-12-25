@@ -25,7 +25,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 REQ_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SECRET_PATTERNS = [re.compile(p, re.I) for p in (r"bearer\s+[a-z0-9._~+/=-]{6,}", r"sk-[a-z0-9_-]{8,}", r"(token|password|secret|api[_-]?key)\s*[=:]\s*\S+")]
 BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900, 3600)

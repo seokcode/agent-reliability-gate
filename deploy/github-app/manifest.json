@@ -1,6 +1,6 @@
 {
   "name": "ARG Reliability Gate",
-  "url": "https://github.com/seokcode/agent-reliability-gate",
+  "url": "https://github.com/cloudbro4-arg/agent-reliability-gate",
   "hook_attributes": {
     "url": "https://REPLACE-WITH-YOUR-ARG-HOST/github/webhook",
     "active": true

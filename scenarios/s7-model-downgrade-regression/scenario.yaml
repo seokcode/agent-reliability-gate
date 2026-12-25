@@ -2,7 +2,7 @@ id: s7-model-downgrade-regression
 title: 작은 모델로 바꿔 분류 정답이 떨어짐
 source:
   kind: ci_data
-  url: https://github.com/seokcode/agent-reliability-gate/issues/255
+  url: https://github.com/cloudbro4-arg/agent-reliability-gate/issues/255
   checked_at: '2026-12-09'
   summary: 'ARG 시나리오 Z2(모델 다운그레이드, 음성 대조군 #178)에서 정답률 하락이 차단된 기록. 같은 구조를 고객 문의 분류로
     옮겼다.'

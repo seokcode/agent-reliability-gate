@@ -6,9 +6,9 @@ localPostgres:
   enabled: true
 image:
   allowTag: true   # 게시된 릴리스 태그를 쓴다. 운영은 digest 로 고정한다(docs/image-supply-chain.md)
-  api:  { tag: v0.1.0 }
-  web:  { tag: v0.1.0 }
-  eval: { tag: v0.1.0 }
+  api:  { tag: v0.1.1 }
+  web:  { tag: v0.1.1 }
+  eval: { tag: v0.1.1 }
 api:
   trustedProxies: "10.42.0.0/16"   # K3s 기본 파드 대역(내장 Traefik). traefik-client-ip.yaml 과 함께 실제 접속 IP 를 쓴다
 networkPolicy:

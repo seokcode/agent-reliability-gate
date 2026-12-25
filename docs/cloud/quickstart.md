@@ -19,7 +19,7 @@ curl -sfL https://get.k3s.io | sudo sh -s - --write-kubeconfig-mode 600
 mkdir -p ~/.kube && sudo cat /etc/rancher/k3s/k3s.yaml > ~/.kube/config && chmod 600 ~/.kube/config
 export KUBECONFIG=~/.kube/config
 curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
-git clone https://github.com/seokcode/agent-reliability-gate.git && cd agent-reliability-gate
+git clone https://github.com/cloudbro4-arg/agent-reliability-gate.git && cd agent-reliability-gate
 export HOST=arg.example.com      # 내 도메인 또는 <공인 IP>.nip.io
 ```
 
